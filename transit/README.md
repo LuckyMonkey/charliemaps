@@ -123,3 +123,35 @@ GTFS archive is stored in the dedicated data volume at `gtfs/MBTA_GTFS.zip` and
 the browser consumes the generated `web/public/data/network.json` projection.
 Realtime snapshots are server-side and delta-only; no fabricated vehicles or
 ETAs are rendered.
+
+## Neo4j static graph import
+
+The graph builder reads the same GTFS ZIP used by the network and schedule builders. It validates
+foreign keys, preserves GTFS service-day times past `24:00:00`, and uses feed checksum keys so a
+repeat import is idempotent. It does not remove an older batch.
+
+```bash
+nice -n 19 python3 tools/build-graph-import.py /path/to/MBTA_GTFS.zip --dry-run
+```
+
+Dry run prints JSON counts and never imports a Neo4j client or opens a socket. Unit tests use a
+small in-memory ZIP fixture:
+
+```bash
+nice -n 19 python3 tools/test_build_graph_import.py
+```
+
+For the Fridge `gis-graph` runtime, run from this checkout on the Fridge host after installing the
+official Python driver in the operator's approved environment (the repository does not vendor it):
+
+```bash
+export NEO4J_URI=bolt://gis-graph:7687 NEO4J_USER=neo4j
+read -rsp 'Neo4j password: ' NEO4J_PASSWORD; echo
+export NEO4J_PASSWORD
+nice -n 19 python3 tools/build-graph-import.py /srv/data/charliemaps-transit/gtfs/MBTA_GTFS.zip
+```
+
+The password must come from the existing Fridge secret/configuration; do not put it in `.env`, shell
+history, or Git. The command must be run from the host/network namespace that can resolve `gis-graph`.
+This checkout cannot verify that connection here. `transit/graph/schema.cypher` and
+`transit/graph/import.cypher` document the idempotent constraints, node keys, and relationships.
