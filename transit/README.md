@@ -141,6 +141,13 @@ small in-memory ZIP fixture:
 nice -n 19 python3 tools/test_build_graph_import.py
 ```
 
+Measured real-feed dry run (2026-11-26, read-only; no Neo4j connection):
+`/srv/data/charliemaps-transit/gtfs/MBTA_GTFS.zip` produced 276 stations (GTFS
+`location_type=1`), 7,759 stops (`location_type=0`), 172 lines, 1,211 patterns,
+and 8,724 transfers. The archive contains 10,292 total `Stop` rows when entrances,
+exits, and boarding areas are included. Wall time was 3:16.63 and peak resident
+memory was 4,694,364 kB (about 4.48 GiB); the process exited 0.
+
 For the Fridge `gis-graph` runtime, run from this checkout on the Fridge host after installing the
 official Python driver in the operator's approved environment (the repository does not vendor it):
 
