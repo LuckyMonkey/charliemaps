@@ -3,6 +3,7 @@ node_modules
 api/node_modules
 web/node_modules
 api/dist
+api/src/generated/prisma
 web/dist
 api/data/
 data/import-sources.json

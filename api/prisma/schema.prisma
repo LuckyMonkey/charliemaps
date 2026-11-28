@@ -1,0 +1,88 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Poi {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name           String
+  kind           String        @default("poi")
+  wikiSlug       String?       @map("wiki_slug")
+  props          Json          @default("{}")
+  geom           Unsupported("geography(Point,4326)")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  neighborhoodId String?       @map("neighborhood_id") @db.Uuid
+  neighborhood   Neighborhood? @relation(fields: [neighborhoodId], references: [id])
+  photos         Photo[]
+
+  @@index([kind])
+  @@index([neighborhoodId])
+  @@map("poi")
+}
+
+model Neighborhood {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name            String
+  geom            Unsupported("geography(Polygon,4326)")
+  bbox            Json            @default("{}")
+  tileSource      String          @default("tiled") @map("tile_source")
+  tileUrlTemplate String?         @map("tile_url_template")
+  iso             Json            @default("{}")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  pois            Poi[]
+  photos          Photo[]
+  fromPortals     Portal[]        @relation("fromNeighborhood")
+  toPortals       Portal[]        @relation("toNeighborhood")
+  startSessions   RouteSessionLog[] @relation("startNeighborhood")
+  endSessions     RouteSessionLog[] @relation("endNeighborhood")
+
+  @@map("neighborhood")
+}
+
+model Photo {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  filePath       String         @unique @map("file_path")
+  takenAt        DateTime?      @map("taken_at") @db.Timestamptz(6)
+  geom           Unsupported("geography(Point,4326)")?
+  exif           Json           @default("{}")
+  neighborhoodId String?        @map("neighborhood_id") @db.Uuid
+  poiId          String?        @map("poi_id") @db.Uuid
+  neighborhood   Neighborhood?  @relation(fields: [neighborhoodId], references: [id])
+  poi            Poi?           @relation(fields: [poiId], references: [id])
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([neighborhoodId])
+  @@map("photo")
+}
+
+model Portal {
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fromNeighborhoodId String        @map("from_neighborhood_id") @db.Uuid
+  kind               String
+  stationId          String?       @map("station_id")
+  toNeighborhoodId   String?       @map("to_neighborhood_id") @db.Uuid
+  geom               Unsupported("geography(Point,4326)")
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  fromNeighborhood   Neighborhood  @relation("fromNeighborhood", fields: [fromNeighborhoodId], references: [id])
+  toNeighborhood     Neighborhood? @relation("toNeighborhood", fields: [toNeighborhoodId], references: [id])
+
+  @@map("portal")
+}
+
+model RouteSessionLog {
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  startedAt          DateTime      @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt            DateTime?     @map("ended_at") @db.Timestamptz(6)
+  startNeighborhoodId String?      @map("start_neighborhood_id") @db.Uuid
+  endNeighborhoodId   String?      @map("end_neighborhood_id") @db.Uuid
+  segments           Json          @default("[]")
+  totalSeconds       Int           @default(0) @map("total_seconds")
+  startNeighborhood  Neighborhood? @relation("startNeighborhood", fields: [startNeighborhoodId], references: [id])
+  endNeighborhood    Neighborhood? @relation("endNeighborhood", fields: [endNeighborhoodId], references: [id])
+
+  @@map("route_session_log")
+}
