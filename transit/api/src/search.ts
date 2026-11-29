@@ -109,8 +109,9 @@ export function dotFor(color: string, mode: string) {
 }
 
 /** fridge.run search node answer (fridge-go src/search.php): {app, items:[{title,type,link,detail,path}]}. */
-export function searchNode(q: string) {
+export function searchNode(q: string, limit = 30) {
   const mins = (t: number) => { const m = Math.round((t * 1000 - Date.now()) / 60000); return m <= 0 ? 'now' : `${m} min`; };
+  // Keep the existing fridge.run search-node payload intact for the current UI.
   const items = searchWithArrivals(q, 20, 8).map(h => {
     const link = h.type === 'route' ? `/transit/?line=${encodeURIComponent(h.id)}` : `/transit/?station=${encodeURIComponent(h.id)}`;
     const rapid = h.lines.filter(l => l.mode !== 'bus');
@@ -127,7 +128,17 @@ export function searchNode(q: string) {
       path: h.type === 'route' ? ['Routes', h.detail] : [h.type === 'stop' ? 'Bus stops' : 'Stations'],
     };
   });
-  return { app: 'transit', items };
+  // FaaS consumers get stable, metadata-only results in the shared provider shape.
+  const results = search(q, Math.max(1, Math.min(30, limit))).map(h => ({
+    id: `charlie-maps:${h.type}:${encodeURIComponent(h.id)}`,
+    type: h.type,
+    title: h.name,
+    summary: h.detail,
+    application: 'charlie-maps',
+    href: h.type === 'route' ? `/transit/?line=${encodeURIComponent(h.id)}` : `/transit/?station=${encodeURIComponent(h.id)}`,
+    path: h.type === 'route' ? ['Routes', h.detail] : [h.type === 'stop' ? 'Bus stops' : 'Stations'],
+  }));
+  return { app: 'transit', items, q, results, partial: false };
 }
 
 // ---- GeoJSON for other apps ---------------------------------------------------------------------

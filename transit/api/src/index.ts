@@ -81,7 +81,12 @@ app.get('/api/search', (req, res) => {
   res.json({ q, results: searchWithArrivals(q, limit, req.query.next === '0' ? 0 : 6) });
 });
 // fridge.run search node (go.fridge.run search asks GET /transit/__search?s=)
-app.get('/__search', (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(searchNode(qs(req.query.s || req.query.q))); });
+app.get('/__search', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const requested = Number(req.query.limit);
+  const limit = Number.isFinite(requested) && requested > 0 ? Math.min(30, Math.floor(requested)) : 30;
+  res.json(searchNode(qs(req.query.s || req.query.q), limit));
+});
 
 // ---- journey planning: schedule first, realtime only on request -----------------------------------
 app.get('/api/plan', (req, res) => {
