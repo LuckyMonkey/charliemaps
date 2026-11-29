@@ -102,7 +102,7 @@ All JSON, `Cache-Control: no-store`, every realtime answer carries `asOf` (feed 
 | `GET /api/plan?from=&to=[&at=epoch]` | itineraries from the timetable (schedule only) |
 | `GET /api/plan/live?legs=trip\|from\|to\|dep\|arr\|route,...` | realtime check of planned legs: delay, cancelled, replacement, vehicle, alerts |
 | `GET /api/geo/{lines,stations,vehicles}.geojson` | GeoJSON for other fridge apps (WingMaps' Charlie Maps plugin) |
-| `GET /__search?s=[&limit=]` | legacy fridge.run `app`/`items` plus FaaS `q`/`results` metadata; limit is capped at 30 |
+| `GET /__search?s=[&limit=][&cursor=]` | legacy fridge.run `app`/`items` plus FaaS metadata results and opaque bounded-page cursor; limit is capped at 30 |
 | `GET /api/events` | SSE: `vehicles` (every fresh snapshot, ~15 s), `alerts`, `predictions` pings |
 
 The collector polls `VehiclePositions` every 15 s, `TripUpdates` every 30 s and `Alerts` every 60 s,

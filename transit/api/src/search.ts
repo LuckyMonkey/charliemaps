@@ -34,7 +34,7 @@ function latlon(x: number, y: number) {
   return { lat: +(p.lat0 - y / p.ky).toFixed(6), lon: +(p.lon0 + x / p.kx).toFixed(6) };
 }
 
-export function search(q: string, limit = 12): SearchHit[] {
+export function search(q: string, limit = 12, offset = 0): SearchHit[] {
   if (!build()) return [];
   const net = scheduleNetwork()!;
   const n = norm(q).slice(0, 80);
@@ -76,7 +76,7 @@ export function search(q: string, limit = 12): SearchHit[] {
     }
   }
   out.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-  return out.slice(0, limit);
+  return out.slice(Math.max(0, offset), Math.max(0, offset) + limit);
 }
 
 /** Search + the next departures (live) for the first few stations and stops. */
@@ -109,7 +109,19 @@ export function dotFor(color: string, mode: string) {
 }
 
 /** fridge.run search node answer (fridge-go src/search.php): {app, items:[{title,type,link,detail,path}]}. */
-export function searchNode(q: string, limit = 30) {
+export function searchNode(q: string, limit = 30, cursor = '') {
+  let offset = 0;
+  if (cursor) {
+    try {
+      const page = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as { v?: number; q?: string; offset?: number };
+      if (page.v !== 1 || page.q !== q || !Number.isSafeInteger(page.offset) || (page.offset ?? -1) < 0 || (page.offset ?? 0) > 10_000) {
+        return { error: 'invalid_cursor' };
+      }
+      offset = page.offset!;
+    } catch {
+      return { error: 'invalid_cursor' };
+    }
+  }
   const mins = (t: number) => { const m = Math.round((t * 1000 - Date.now()) / 60000); return m <= 0 ? 'now' : `${m} min`; };
   // Keep the existing fridge.run search-node payload intact for the current UI.
   const items = searchWithArrivals(q, 20, 8).map(h => {
@@ -129,7 +141,10 @@ export function searchNode(q: string, limit = 30) {
     };
   });
   // FaaS consumers get stable, metadata-only results in the shared provider shape.
-  const results = search(q, Math.max(1, Math.min(30, limit))).map(h => ({
+  const pageSize = Math.max(1, Math.min(30, limit));
+  const page = search(q, pageSize + 1, offset);
+  const hasMore = page.length > pageSize;
+  const results = page.slice(0, pageSize).map(h => ({
     id: `charlie-maps:${h.type}:${encodeURIComponent(h.id)}`,
     type: h.type,
     title: h.name,
@@ -138,7 +153,10 @@ export function searchNode(q: string, limit = 30) {
     href: h.type === 'route' ? `/transit/?line=${encodeURIComponent(h.id)}` : `/transit/?station=${encodeURIComponent(h.id)}`,
     path: h.type === 'route' ? ['Routes', h.detail] : [h.type === 'stop' ? 'Bus stops' : 'Stations'],
   }));
-  return { app: 'transit', items, q, results, partial: false };
+  const next_cursor = hasMore
+    ? Buffer.from(JSON.stringify({ v: 1, q, offset: offset + pageSize })).toString('base64url')
+    : null;
+  return { app: 'transit', items, q, results, next_cursor };
 }
 
 // ---- GeoJSON for other apps ---------------------------------------------------------------------

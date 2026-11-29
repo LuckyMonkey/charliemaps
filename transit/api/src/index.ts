@@ -85,7 +85,10 @@ app.get('/__search', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const requested = Number(req.query.limit);
   const limit = Number.isFinite(requested) && requested > 0 ? Math.min(30, Math.floor(requested)) : 30;
-  res.json(searchNode(qs(req.query.s || req.query.q), limit));
+  const cursor = qs(req.query.cursor);
+  const result = searchNode(qs(req.query.s || req.query.q), limit, cursor);
+  if ('error' in result) { res.status(400).json(result); return; }
+  res.json(result);
 });
 
 // ---- journey planning: schedule first, realtime only on request -----------------------------------
