@@ -7,6 +7,10 @@ RUN npm run build
 
 FROM node:22-alpine AS app
 WORKDIR /app
+ARG VCS_REF
+LABEL org.opencontainers.image.source="https://github.com/LuckyMonkey/charliemaps" \
+      org.opencontainers.image.version="0.4.1" \
+      org.opencontainers.image.revision=$VCS_REF
 ENV NODE_ENV=production
 COPY api/package.json ./
 RUN npm install --include=dev --ignore-scripts
