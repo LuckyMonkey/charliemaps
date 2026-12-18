@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { driver, graphReady } from './graph.js';
+import { builtInDir, feedDir, feedInfo, watchFeed } from './feed.js';
 import {
   alertedRoutes, alertsFor, arrivalsAt, bus, realtimeState, startRealtimeCollector, stopRealtimeCollector, vehicleSnapshot,
 } from './realtime.js';
@@ -72,6 +73,13 @@ app.get('/api/alerts', (req, res) => res.json(alertsFor({
   station: typeof req.query.station === 'string' ? req.query.station : undefined,
 })));
 app.get('/api/realtime', (_req, res) => res.json(realtimeState()));
+app.get(['/api/feed', '/api/v1/feed'], (_req, res) => {
+  const f = feedInfo();
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date()).replace(/-/g, '');
+  const daysLeft = f.end ? Math.round((Date.UTC(+f.end.slice(0, 4), +f.end.slice(4, 6) - 1, +f.end.slice(6)) - Date.UTC(+today.slice(0, 4), +today.slice(4, 6) - 1, +today.slice(6))) / 86400000) : null;
+  res.json({ version: f.version, start: f.start, end: f.end, builtAt: f.builtAt, source: f.source,
+    ageS: f.builtAt ? Math.round((Date.now() - Date.parse(f.builtAt)) / 1000) : null, daysLeft, stale: daysLeft === null || daysLeft < 0 || today < f.start });
+});
 
 // ---- search ----------------------------------------------------------------------------------------
 const qs = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -186,7 +194,9 @@ function page(req: Request, res: Response) {
 
 app.get(['/', '/index.html'], page);
 app.use('/data', (req, res, next) => { if (/^\/(schedule|server)\.json/.test(req.path)) { res.status(404).end(); return; } next(); });
-app.use('/data', express.static(path.join(webRoot, 'data'), { maxAge: '10m' }));
+// network.json follows the current feed; everything else under /data (the basemap) comes with the image.
+app.get('/data/network.json', (_req, res) => { res.setHeader('Cache-Control', 'public, max-age=600'); res.sendFile(path.join(feedDir(), 'network.json')); });
+app.use('/data', express.static(builtInDir(), { maxAge: '10m' }));
 app.use('/assets', express.static(path.join(webRoot, 'assets'), { immutable: true, maxAge: '365d' }));
 app.use((req, res, next) => { if (req.path.startsWith('/data/')) { res.status(404).end(); return; } next(); });
 app.use(express.static(webRoot, { index: false, maxAge: '1h' }));
@@ -198,6 +208,7 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 
 const server = app.listen(port, '0.0.0.0', () => console.log('Charlie Maps API on :' + port));
 startRealtimeCollector();
+watchFeed();
 setTimeout(() => { const t = Date.now(); if (plannerReady()) { plan('place-pktrm', 'place-harsq', Math.floor(Date.now() / 1000), serverIndex()?.stopParent ?? {}, 1); console.log(`planner warm in ${Date.now() - t} ms`); } }, 2000);
 async function close() {
   stopRealtimeCollector();

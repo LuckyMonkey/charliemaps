@@ -5,7 +5,7 @@
 // an in-memory derived index; GTFS remains the source.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { dataDir } from './schedule.js';
+import { feedDir, onFeedChange } from './feed.js';
 
 type Raw = {
   stations: [string, string, number, number, number, number][];
@@ -30,7 +30,7 @@ let tripIndex = new Map<string, number>();
 
 function load() {
   if (raw) return raw;
-  const file = path.join(dataDir, 'schedule.json');
+  const file = path.join(feedDir(), 'schedule.json');
   raw = JSON.parse(readFileSync(file, 'utf8')) as Raw;
   stationIndex = new Map(raw.stations.map((s, i) => [s[0], i]));
   tripTimeStart = new Int32Array(raw.trips.id.length + 1);
@@ -42,6 +42,9 @@ function load() {
   tripIndex = new Map(raw.trips.id.map((id, i) => [id, i]));
   return raw;
 }
+
+// A new feed: drop the timetable and the day's connections, then load the new one in the background.
+onFeedChange(() => { raw = null; cached = null; setTimeout(() => { try { load(); } catch (e) { console.error('planner reload', e); } }, 0); });
 
 export function plannerReady() {
   try { load(); return true; } catch { return false; }

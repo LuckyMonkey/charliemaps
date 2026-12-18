@@ -3,10 +3,8 @@
 // realtime feeds. Both are read once at start and are read-only.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-export const dataDir = process.env.TRANSIT_DATA_DIR || (process.env.TRANSIT_WEB_ROOT && path.join(process.env.TRANSIT_WEB_ROOT, 'data'))
-  || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist/data');
+import { feedDir, onFeedChange } from './feed.js';
 
 export type NetStation = { id: string; name: string; x: number; y: number; muni: string; acc: boolean; parent: boolean; lines: number[]; modes: string[] };
 export type NetPattern = { id: string; name: string; dir: number; to: string; typical: boolean; stops: number[]; shape?: number[] };
@@ -33,19 +31,20 @@ let lineById = new Map<string, number>();
 
 function load() {
   try {
-    network = JSON.parse(readFileSync(path.join(dataDir, 'network.json'), 'utf8')) as Network;
+    network = JSON.parse(readFileSync(path.join(feedDir(), 'network.json'), 'utf8')) as Network;
     stationById = new Map(network.stations.map((s, i) => [s.id, i]));
     lineById = new Map(network.lines.map((l, i) => [l.id, i]));
   } catch (error) {
     console.error('schedule projection unavailable', error instanceof Error ? error.message : error);
   }
   try {
-    index = JSON.parse(readFileSync(path.join(dataDir, 'server.json'), 'utf8')) as ServerIndex;
+    index = JSON.parse(readFileSync(path.join(feedDir(), 'server.json'), 'utf8')) as ServerIndex;
   } catch (error) {
     console.error('server index unavailable', error instanceof Error ? error.message : error);
   }
 }
 load();
+onFeedChange(load);
 
 export const scheduleNetwork = () => network;
 export const serverIndex = () => index;
