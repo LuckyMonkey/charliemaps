@@ -5,9 +5,11 @@ import { BASE, loadBasemap, loadNetwork, project } from './data';
 import type { Hit, PersonMarker, Trace, Vehicle, View } from './MapView';
 import { MapView, sliceTrack } from './MapView';
 import { useFocusedLine } from './timetable';
-import { plugins, registerPlugin, type PluginContext } from './plugins/registry';
+import { plugins, registerPlugin, type Me, type PlaceRef, type PluginContext } from './plugins/registry';
 import { Planner } from './plugins/planner';
-import { Share, Trips } from './plugins/account';
+import { Trips } from './plugins/trips';
+import { Share, useIncoming } from './plugins/share';
+import SchematicView from './plugins/schematic/SchematicView';
 
 // How it works (owner, 2026-11-15):
 //  map -> click a line -> the map folds into that line's vertical diagram (stations morph into place)
@@ -29,7 +31,7 @@ const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: '
 const mins = (s: number) => (s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
 const untilNow = (t: number) => { const m = Math.round((t * 1000 - Date.now()) / 60000); return m <= 0 ? 'now' : m < 60 ? `${m} min` : clock(t); };
 
-type Pick = { id: string; name: string; kind: 'station' | 'stop' };
+type Pick = PlaceRef;
 type Sel = { line: string | null; branch: number; station: string | null; a: Pick | null; b: Pick | null };
 type Arrival = { route: string; to: string; time: number; platform: string; status: string };
 type AlertItem = { id: string; effect: string; severity: number; header: string; description: string; timeframe: string; url: string };
@@ -48,7 +50,7 @@ type LiveLeg = { instead: { trip: string; dep: number; arr: number | null; vehic
   vehicle: { label: string; station: string | null; status: string } | null; alerts: { id: string; header: string; severity: number; effect: string }[] };
 
 // ---- URL ----------------------------------------------------------------------------------------
-const pickParam = (p: Pick | null) => (p ? `${p.kind === 'stop' ? 's' : 'p'}:${p.id}` : '');
+const pickParam = (p: Pick | null) => (p ? (p.kind === 'point' ? p.id : `${p.kind === 'stop' ? 's' : 'p'}:${p.id}`) : '');
 function readUrl(net: Network | null): { sel: Sel; view: View | undefined } {
   const q = new URLSearchParams(location.search);
   const at = (q.get('at') ?? '').split(',').map(Number);
@@ -56,6 +58,7 @@ function readUrl(net: Network | null): { sel: Sel; view: View | undefined } {
     if (!v) return null;
     const id = v.replace(/^[sp]:/, '');
     const st = net?.stationById.get(id);
+    if (id.startsWith('ll:')) return { id, name: 'Your location', kind: 'point' };
     return { id, name: st?.name ?? id, kind: v.startsWith('s:') || st?.rank === 4 ? 'stop' : 'station' };
   };
   return {
@@ -101,7 +104,10 @@ export default function App() {
   const [layers, setLayers] = useState<Set<Layer>>(() => new Set(['subway', 'rail', 'ferry', 'bus', 'live']));
   const big = false;
   const [vehicles, setVehicles] = useState<{ live: boolean; asOf: number | null; list: Vehicle[] }>({ live: false, asOf: null, list: [] });
-  const [alerted] = useState<Record<string, number>>({});
+  const [alerted, setAlerted] = useState<Record<string, number>>({});
+  const [me, setMe] = useState<Me | null>(null);
+  const [mapMode, setMapMode] = useState<'geographic' | 'schematic'>(() => (localStorage.getItem('charliemaps.view') === 'schematic' ? 'schematic' : 'geographic'));
+  const [schLine, setSchLine] = useState<string | null>(null);
   const [tip, setTip] = useState<{ hit: Hit; x: number; y: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [sheet, setSheet] = useState<'peek' | 'half' | 'full'>('half');
@@ -109,8 +115,21 @@ export default function App() {
   const [traces, setTraces] = useState<Trace[]>([]);
   const [followId, setFollowId] = useState<string | null>(null);
   const [following, setFollowing] = useState(true);
-  const focused = useFocusedLine(net, sel.line);
-  const { data: shares } = useJson<{ incoming?: { id: string; name: string; lat: number; lon: number; ts: number }[] }>(`${BASE}api/v1/shares`, 15_000);
+  // Timetable first: only the focused line's vehicles run, and only it asks for realtime.
+  const focusLine = sel.line ?? (mapMode === 'schematic' ? schLine : null);
+  const focused = useFocusedLine(net, focusLine);
+  const incoming = useIncoming(me?.signedIn ?? false);
+  useEffect(() => { fetch(`${BASE}api/v1/me`).then(r => (r.ok ? r.json() : null)).then(d => setMe(d ?? { signedIn: false })).catch(() => setMe({ signedIn: false })); }, []);
+  // Line badges: one shared, cached alerts answer every five minutes.
+  useEffect(() => {
+    const load = () => fetch(`${BASE}api/v1/lines`).then(r => (r.ok ? r.json() : null))
+      .then(d => d && setAlerted(Object.fromEntries((d.lines as { id: string; alert: number }[]).filter(l => l.alert).map(l => [l.id, l.alert]))))
+      .catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 300_000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => { try { localStorage.setItem('charliemaps.view', mapMode); } catch { /* private mode */ } }, [mapMode]);
   const mapRef = useRef<MapView | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<View | null>(null);
@@ -206,6 +225,12 @@ export default function App() {
     m.selectedStation = station;
     const pins: { label: 'A' | 'B'; x: number; y: number }[] = [];
     for (const [k, p] of [['A', sel.a], ['B', sel.b]] as const) {
+      if (p?.id.startsWith('ll:')) {
+        const [lat, lon] = p.id.slice(3).split(',').map(Number);
+        const [x, y] = project(net, lat, lon);
+        pins.push({ label: k, x, y });
+        continue;
+      }
       const st = p ? net.stationById.get(p.id) : null;
       if (st) pins.push({ label: k, x: st.sx, y: st.sy });
     }
@@ -250,20 +275,21 @@ export default function App() {
 
   // Timetable positions are always shown for the focused line; live is only the difference from them.
   useEffect(() => {
-    if (!net || !sel.line) { setVehicles({ live: false, asOf: null, list: [] }); return; }
+    if (!net || !focusLine) { setVehicles({ live: false, asOf: null, list: [] }); return; }
     setVehicles({ live: !!focused.live?.live, asOf: focused.live?.asOf ?? null, list: focused.vehicles.map(v => {
       const [lat, lon] = [0, 0];
-      return { id: v.trip, label: v.label ?? v.headsign, route: sel.line!, dir: null, lat, lon, bearing: null,
+      return { id: v.trip, label: v.label ?? v.headsign, route: focusLine, dir: null, lat, lon, bearing: null,
         status: v.source, station: v.from, ts: Date.now(), x: v.x, y: v.y, source: v.source, delay: v.delay, added: v.added } as Vehicle;
     }) });
-  }, [focused.vehicles, focused.live, net, sel.line]);
+  }, [focused.vehicles, focused.live, net, focusLine]);
   useEffect(() => {
     if (!mapRef.current || !net) return;
-    const people: PersonMarker[] = (shares?.incoming ?? []).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon)).map(p => {
-      const [x, y] = project(net, p.lat, p.lon); return { id: p.id, name: p.name, x, y, ts: p.ts };
+    const people: PersonMarker[] = incoming.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon)).map(p => {
+      const [x, y] = project(net, p.lat, p.lon);
+      return { id: p.id, name: p.name || p.from, x, y, ts: p.ts };
     });
     mapRef.current.setPeople(people);
-  }, [shares, net]);
+  }, [incoming, net]);
 
   const toggleLayer = useCallback((layer: Layer) => setLayers(prev => {
     const next = new Set(prev);
@@ -273,6 +299,15 @@ export default function App() {
   const fitBox = useCallback((box: [number, number, number, number]) => mapRef.current?.fit(box, true, 0.4), []);
 
   const lineOpen = !!line;
+
+  const ctx: PluginContext | null = net ? {
+    net, sel: { line: sel.line, station: sel.station, a: sel.a, b: sel.b }, me, layers, alerted, vehicles,
+    actions: {
+      setPlaces: (a, b) => { setTraces([]); update({ a, b, line: null, station: null }); },
+      openLine, toggleLayer,
+    },
+    map: { traces: setTraces, fit: fitBox },
+  } : null;
 
   if (error) return <div className="cm-empty card"><p>{error}</p></div>;
 
@@ -290,8 +325,8 @@ export default function App() {
         onPick={p => { setMorph(null); pick(p); }} />}
       {!lineOpen && <aside className={`card cm-panel${panelOpen ? '' : ' closed'}${big ? ' big' : ''} sheet-${sheet}`} aria-label="Charlie Maps">
         <div className="cm-panel-top">
-          <button className="link cm-grip" onClick={() => { const next = sheet === 'peek' ? 'half' : sheet === 'half' ? 'full' : 'peek'; setSheet(next); setPanelOpen(next !== 'peek'); }} aria-expanded={panelOpen} aria-label="Change planner sheet height"><span /></button>
-          <TripBar sel={sel} onClear={k => update(k === 'a' ? { a: sel.b, b: null } : { b: null })} onSwap={() => update({ a: sel.b, b: sel.a })} onReset={() => { setTraces([]); update({ a: null, b: null }); }} />
+          <button className="link cm-grip" onClick={() => { const next = sheet === 'peek' ? 'half' : sheet === 'half' ? 'full' : 'peek'; setSheet(next); setPanelOpen(next !== 'peek'); }}
+            aria-expanded={panelOpen} aria-label={`Sheet: ${sheet}. Change its height`}><span /></button>
         </div>
         {panelOpen && <div className="cm-panel-body">
           {followId
@@ -299,11 +334,25 @@ export default function App() {
                 onLine={id => { setFollowId(null); openLine(id); }} onClose={() => setFollowId(null)} />
             : station
               ? <StationChooser net={net} station={station} sel={sel} onPick={pick} onLine={openLine} onClose={() => update({ station: null })} onCancel={() => update({ station: null })} />
-              : <RegisteredPanels net={net} sel={sel} layers={layers} alerted={alerted} vehicles={vehicles}
-                actions={{ pick: place => { if (place) pick(place); }, swap: () => update({ a: sel.b, b: sel.a }), openLine,
-                  toggleLayer: key => { if (LAYERS.some(([id]) => id === key)) toggleLayer(key as Layer); } }} onTraces={setTraces} fit={fitBox} />}
+              : <RegisteredPanels ctx={ctx!} />}
         </div>}
       </aside>}
+      <div className="cm-views" role="group" aria-label="Map view">
+        {plugins().filter(p => p.view).map(p => (
+          <button key={p.id} className={`btn small${mapMode === p.view!.id ? ' primary' : ''}`} aria-pressed={mapMode === p.view!.id}
+            onClick={() => { setMapMode(p.view!.id as typeof mapMode); setSchLine(null); }}>{p.view!.title}</button>
+        ))}
+      </div>
+      {mapMode === 'schematic' && !lineOpen && <div className="cm-schematic-host">
+        <SchematicHost ctx={ctx!} line={schLine} vehicles={focused.vehicles}
+          onLine={id => setSchLine(l => (l === id ? null : id))} onStation={id => update({ station: id })} />
+        {schLine && <div className="cm-sch-focus card">
+          <b>{net.lineById.get(schLine)?.name}</b>
+          <span className="muted"> · {focused.vehicles.length} running{focused.live?.live ? ' · live' : ' · from the timetable'}</span>
+          <button className="link" onClick={() => openLine(schLine)}>Open</button>
+          <button className="link" aria-label="Clear" onClick={() => setSchLine(null)}>×</button>
+        </div>}
+      </div>}
       {!lineOpen && <div className="cm-zoom" role="group" aria-label="Zoom">
         <button className="btn small" onClick={() => mapRef.current?.zoomAt(1.6)} aria-label="Zoom in" title="Zoom in">＋</button>
         <button className="btn small" onClick={() => mapRef.current?.zoomAt(1 / 1.6)} aria-label="Zoom out" title="Zoom out">－</button>
@@ -324,21 +373,25 @@ function FeedWarning() {
   return <div className="cm-feed-warning" role="status">Timetable out of date{data.end ? ` (ends ${data.end})` : ''}</div>;
 }
 
-function RegisteredPanels({ net, sel, layers, alerted, vehicles, actions, onTraces, fit }: {
-  net: Network; sel: Sel; layers: Set<Layer>; alerted: Record<string, number>;
-  vehicles: { live: boolean; asOf: number | null; list: Vehicle[] }; actions: PluginContext['actions']; onTraces: (t: Trace[]) => void; fit: (b: [number, number, number, number]) => void;
-}) {
-  const ctx: PluginContext = { net, sel, actions };
-  return <div className="cm-registered-panels">{plugins().map(plugin => {
-    if (!plugin.panel) return null;
-    const Panel = plugin.panel;
-    if (plugin.id === 'planner') return <section key={plugin.id}><Planner {...ctx} onTraces={onTraces} fit={fit} /></section>;
-    if (plugin.id === 'layers') return <section key={plugin.id}><Layers layers={layers} toggle={key => actions.toggleLayer(key)} /></section>;
-    if (plugin.id === 'lines') return <section key={plugin.id}><LineList net={net} alerted={alerted} onLine={actions.openLine} /></section>;
-    if (plugin.id === 'alerts') return <section key={plugin.id}>{Object.keys(alerted).length > 0 && <p className="notice warn">⚠️ {Object.keys(alerted).length} service alert{Object.keys(alerted).length === 1 ? '' : 's'}</p>}</section>;
-    if (plugin.id === 'vehicles') return <section key={plugin.id}>{vehicles.live && <p className="cm-sub muted">📡 {vehicles.list.length} live vehicles</p>}</section>;
-    return <section key={plugin.id}><Panel {...ctx} /></section>;
+function RegisteredPanels({ ctx }: { ctx: PluginContext }) {
+  return <div className="cm-registered-panels">{plugins().filter(p => p.panel).map(p => {
+    const Panel = p.panel!;
+    return <Panel key={p.id} {...ctx} />;
   })}</div>;
+}
+
+/** The T map with the context's selection, the line's disruptions (suspensions drawn with their shuttle). */
+function SchematicHost({ ctx, line, vehicles, onLine, onStation }: {
+  ctx: PluginContext; line: string | null; vehicles: ReturnType<typeof useFocusedLine>['vehicles'];
+  onLine: (id: string) => void; onStation: (id: string) => void;
+}) {
+  const { data } = useJson<{ alerts: { effect: string; lifecycle: string; routes: string[]; stations: string[] }[] }>(`${BASE}api/v1/alerts`, 300_000);
+  const disrupted = useMemo(() => (data?.alerts ?? [])
+    .filter(a => (a.effect === 'SUSPENSION' || a.effect === 'SHUTTLE') && a.lifecycle !== 'UPCOMING' && a.stations.length > 1)
+    .flatMap(a => a.routes.map(route => ({ route, stations: a.stations }))), [data]);
+  return <SchematicView net={ctx.net} alerted={ctx.alerted} vehicles={vehicles} disrupted={disrupted}
+    focus={{ line: line ?? ctx.sel.line, station: ctx.sel.station, a: ctx.sel.a?.id ?? null, b: ctx.sel.b?.id ?? null }}
+    onLine={onLine} onStation={onStation} />;
 }
 
 // ---- the bar search (the house fsearch box, in the app bar) -------------------------------------------
@@ -411,26 +464,6 @@ function BarSearch({ onChoose, next }: { onChoose: (r: Result) => void; next: 'A
 }
 
 // ---- A -> B -------------------------------------------------------------------------------------------
-function TripBar({ sel, onClear, onSwap, onReset }: { sel: Sel; onClear: (k: 'a' | 'b') => void; onSwap: () => void; onReset: () => void }) {
-  // One field at a time: first "from", then "to"; once both are set, one line with Swap and Start over.
-  if (sel.a && sel.b) return <div className="cm-trip both">
-    <div className="cm-trip-line"><span className="cm-pin a">A</span><span className="cm-slot-name">{sel.a.name}</span>
-      <span className="cm-arrow">→</span><span className="cm-pin b">B</span><span className="cm-slot-name">{sel.b.name}</span></div>
-    <div className="cm-trip-tools">
-      <button className="btn small" onClick={onSwap}>⇅ Swap</button>
-      <button className="btn small" onClick={() => onClear('b')}>Change B</button>
-      <button className="btn small" onClick={onReset}>✕ Start over</button>
-    </div>
-  </div>;
-  if (sel.a) return <div className="cm-trip">
-    <div className="cm-trip-done"><span className="cm-pin a">A</span><span className="cm-slot-name">{sel.a.name}</span></div>
-    <div className="cm-slot next"><span className="cm-pin b">B</span><span className="cm-slot-hint">Where to? Open a line, tap a station, or search.</span></div>
-    <div className="cm-trip-tools"><button className="btn small" onClick={onReset}>✕ Cancel</button></div>
-  </div>;
-  return <div className="cm-trip">
-    <div className="cm-slot next"><span className="cm-pin a">A</span><span className="cm-slot-hint">Where from? Open a line, tap a station, or search.</span></div>
-  </div>;
-}
 
 const Layers = memo(function Layers({ layers, toggle }: { layers: Set<Layer>; toggle: (l: Layer) => void }) {
   return <div className="cm-layers" role="group" aria-label="Show on the map">
@@ -864,16 +897,17 @@ function LiveOnLine({ net, line, stops, dir, vehicles, rows, strip }: {
 
 // The registry is deliberately data-only: App owns the map state and each panel receives the
 // narrow contract. A later schematic plugin can register another view without changing App.
-const EmptyPanel = () => null;
+function LayersPanel({ layers, actions }: PluginContext) { return <Layers layers={layers} toggle={actions.toggleLayer} />; }
+function LinesPanel({ net, alerted, actions }: PluginContext) { return <LineList net={net} alerted={alerted} onLine={actions.openLine} />; }
+const NoView = () => null;
 function registerWebPlugins() {
   registerPlugin({ id: 'planner', title: 'Plan', order: 10, icon: '🧭', panel: Planner });
-  registerPlugin({ id: 'layers', title: 'Layers', order: 20, panel: EmptyPanel });
-  registerPlugin({ id: 'lines', title: 'Lines', order: 30, panel: EmptyPanel });
-  registerPlugin({ id: 'alerts', title: 'Alerts', order: 40, panel: EmptyPanel });
-  registerPlugin({ id: 'vehicles', title: 'Live vehicles', order: 50, panel: EmptyPanel });
-  registerPlugin({ id: 'trips', title: 'Saved trips', order: 60, panel: Trips });
-  registerPlugin({ id: 'share', title: 'Share', order: 70, panel: Share });
-  registerPlugin({ id: 'geographic', title: 'Map', order: 100, view: { id: 'geographic', title: 'Map', component: EmptyPanel as React.ComponentType<{ net: Network }> } });
+  registerPlugin({ id: 'share', title: 'Share', order: 20, panel: Share });
+  registerPlugin({ id: 'trips', title: 'Saved trips', order: 30, panel: Trips });
+  registerPlugin({ id: 'layers', title: 'Layers', order: 40, panel: LayersPanel });
+  registerPlugin({ id: 'lines', title: 'Lines', order: 50, panel: LinesPanel });
+  registerPlugin({ id: 'geographic', title: 'Map', order: 100, view: { id: 'geographic', title: 'Map', component: NoView } });
+  registerPlugin({ id: 'schematic', title: 'T map', order: 110, view: { id: 'schematic', title: 'T map', component: NoView } });
 }
 registerWebPlugins();
 

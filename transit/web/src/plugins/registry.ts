@@ -1,22 +1,35 @@
-import type { ComponentType, ReactNode } from 'react';
-import type { Network } from '../data';
+// The page's plugins: panels in the side sheet and whole map views (the geographic map, the T map). App owns the
+// state and hands every plugin the same context; a plugin registers itself and needs no change to App.
+import type { ComponentType } from 'react';
+import type { Layer, Network } from '../data';
+import type { Trace, Vehicle } from '../MapView';
 
-export type PluginSelection = {
-  line: string | null;
-  station: string | null;
-  a: { id: string; name: string; kind: 'station' | 'stop' } | null;
-  b: { id: string; name: string; kind: 'station' | 'stop' } | null;
-};
+/** A place for From/To: a station, a stop, or a position ("ll:lat,lon"). */
+export type PlaceRef = { id: string; name: string; kind: 'station' | 'stop' | 'point'; detail?: string };
+export type Me = { signedIn: boolean; handle?: string; name?: string };
+
+export type PluginSelection = { line: string | null; station: string | null; a: PlaceRef | null; b: PlaceRef | null };
 
 export type PluginActions = {
-  pick: (place: PluginSelection['a']) => void;
-  swap: () => void;
+  /** set From and To together (null clears one) */
+  setPlaces: (a: PlaceRef | null, b: PlaceRef | null) => void;
   openLine: (id: string) => void;
-  toggleLayer: (layer: string) => void;
+  toggleLayer: (layer: Layer) => void;
 };
 
-export type PluginContext = { net: Network; sel: PluginSelection; actions: PluginActions };
-export type MapViewPlugin = { id: string; title: string; component: ComponentType<{ net: Network }> };
+export type PluginContext = {
+  net: Network;
+  sel: PluginSelection;
+  actions: PluginActions;
+  me: Me | null;
+  layers: Set<Layer>;
+  alerted: Record<string, number>;
+  vehicles: { live: boolean; asOf: number | null; list: Vehicle[] };
+  /** draw on the geographic map */
+  map: { traces: (t: Trace[]) => void; fit: (box: [number, number, number, number]) => void };
+};
+
+export type MapViewPlugin = { id: string; title: string; component: ComponentType<PluginContext & { onStation: (id: string) => void }> };
 export type WebPlugin = {
   id: string;
   title: string;
@@ -24,7 +37,6 @@ export type WebPlugin = {
   icon?: string;
   panel?: ComponentType<PluginContext>;
   view?: MapViewPlugin;
-  mapLayer?: (ctx: { net: Network }) => ReactNode;
 };
 
 const items: WebPlugin[] = [];
@@ -37,4 +49,3 @@ export function registerPlugin(plugin: WebPlugin): void {
 }
 
 export function plugins(): readonly WebPlugin[] { return items; }
-
