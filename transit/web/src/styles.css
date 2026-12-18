@@ -522,3 +522,14 @@ body.cm .cm-go .k-foot { padding-bottom: max(10px, env(safe-area-inset-bottom));
   .k-foot { padding-right: 78px; }                       /* the fridge theme button sits bottom-right */
   .cm-maphint { top: 54px; }
 }
+/* 0.5.1 fixes: the panel's button skin must not reach these */
+html body.cm .cm-stops button, html body.cm .cm-plist button { background: transparent; box-shadow: none; border: 0; }
+html body.cm .cm-stops button:hover, html body.cm .cm-stops button:focus-visible { background: color-mix(in srgb, var(--line) 12%, transparent); }
+html body .k-foot button.k-back, html body .k-foot button.k-cancel { background: transparent !important; box-shadow: none !important; text-shadow: none !important; }
+html body .k-foot button.k-back { color: #fff !important; border-color: #fff !important; }
+html body .k-foot button.k-cancel { color: var(--k-cancel) !important; border-color: var(--k-cancel) !important; }
+body.cm .cm-trip .k-foot { margin: 0; }
+/* a leg: its line badge on top, then the words (the badge never covers the time) */
+body.cm .cm-trip .cm-legs li.ride { flex-direction: column; align-items: flex-start; gap: 6px; }
+body.cm .cm-trip .cm-leg-ico { width: auto; flex: none; text-align: left; }
+body.cm .cm-trip .cm-leg-body { width: 100%; }
