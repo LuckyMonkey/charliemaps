@@ -323,3 +323,69 @@ export function plan(fromId: string, toId: string, atEpochS: number, stopParent:
 }
 
 export function tripKnown(tripId: string) { load(); return tripIndex.has(tripId); }
+
+// ---- One line's timetable for a service day (the page runs scheduled vehicles from it) -----------------------
+
+export type LineDay = {
+  route: string; date: string; midnight: number; feed: string;
+  stations: string[]; patterns: number[][]; profiles: number[][];
+  /** [trip id, pattern, profile, start (s after midnight; yesterday's late trips are negative), headsign] */
+  trips: [string, number, number, number, string][];
+};
+const lineDays = new Map<string, LineDay>();
+onFeedChange(() => lineDays.clear());
+
+/** Every trip of a route on the service day of epochS, with times per stop as offsets from the trip start. */
+export function lineDay(route: string, epochS: number, feedVersion = ''): LineDay | null {
+  const r = load();
+  if (!r.routes[route]) return null;
+  const day = localDay(epochS);
+  const key = `${route}|${day.date}`;
+  const hit = lineDays.get(key);
+  if (hit) return hit;
+  const today = activeServices(day);
+  const yesterday = activeServices(localDay(day.midnight + 12 * 3600, -1));
+  const stationMap = new Map<number, number>();
+  const patternMap = new Map<number, number>();
+  const profileMap = new Map<string, number>();
+  const out: LineDay = { route, date: day.date, midnight: day.midnight, feed: feedVersion, stations: [], patterns: [], profiles: [], trips: [] };
+  const T = r.trips;
+  for (let t = 0; t < T.id.length; t++) {
+    if (T.route[t] !== route) continue;
+    const shifts: number[] = [];
+    if (today.has(T.service[t])) shifts.push(0);
+    if (yesterday.has(T.service[t]) && T.start[t] >= 24 * 3600 - 4 * 3600) shifts.push(-86400);
+    if (!shifts.length) continue;
+    let pi = patternMap.get(T.pattern[t]);
+    if (pi === undefined) {
+      pi = out.patterns.length;
+      patternMap.set(T.pattern[t], pi);
+      out.patterns.push(r.patterns[T.pattern[t]].map(si => {
+        let li = stationMap.get(si);
+        if (li === undefined) { li = out.stations.length; stationMap.set(si, li); out.stations.push(r.stations[si][0]); }
+        return li;
+      }));
+    }
+    const n = r.patterns[T.pattern[t]].length;
+    const offsets = [0];
+    for (let k = 0; k + 1 < n; k++) offsets.push(offsets[k] + r.times[tripTimeStart[t] + k]);
+    const pk = offsets.join(',');
+    let prof = profileMap.get(pk);
+    if (prof === undefined) { prof = out.profiles.length; profileMap.set(pk, prof); out.profiles.push(offsets); }
+    for (const shift of shifts) {
+      const start = T.start[t] + shift;
+      if (start + offsets[offsets.length - 1] < 0) continue; // finished before today began
+      out.trips.push([T.id[t], pi, prof, start, r.headsigns[T.headsign[t]] ?? '']);
+    }
+  }
+  out.trips.sort((a, b) => a[3] - b[3]);
+  if (lineDays.size > 96) lineDays.delete(lineDays.keys().next().value as string);
+  lineDays.set(key, out);
+  return out;
+}
+
+/** Whether the timetable knows this trip id (realtime trips it does not know were added by MBTA). */
+export function knownTrip(id: string) {
+  load();
+  return tripIndex.has(id);
+}

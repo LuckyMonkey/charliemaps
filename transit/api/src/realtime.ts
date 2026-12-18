@@ -1,5 +1,8 @@
 // One shared collector for the MBTA GTFS-realtime (enhanced JSON) feeds. Browsers never call
-// MBTA: they read the compact projections below through /api/* and /api/events.
+// MBTA: they read the compact projections below through /api/*.
+// Timetable first: the page runs every train and bus from the cached timetable. Realtime is only the
+// difference from it, and is fetched only while someone asks: a feed polls while it was wanted in the last
+// MBTA_IDLE_MS (a focused line, a trip check, a followed vehicle) and goes quiet otherwise.
 // Rules (docs/ARCHITECTURE.md): source timestamps are kept, stale data is never "live",
 // predictions never overwrite the schedule, nothing is guessed.
 import { EventEmitter } from 'node:events';
@@ -7,7 +10,7 @@ import { serverIndex } from './schedule.js';
 
 type FeedKey = 'vehicles' | 'trip-updates' | 'alerts';
 type FeedState = {
-  key: FeedKey; url: string; status: 'starting' | 'fresh' | 'unchanged' | 'error';
+  key: FeedKey; url: string; status: 'idle' | 'starting' | 'fresh' | 'unchanged' | 'error';
   fetchedAt: string | null; feedTime: string | null; etag?: string; error?: string; everyMs: number;
 };
 
@@ -46,6 +49,10 @@ let tripTime = 0;
 let alerts: Alert[] = [];
 let alertsTime = 0;
 let stopped = false;
+let enabled = false;
+const IDLE_MS = Number(process.env.MBTA_IDLE_MS) || 120_000;
+const lastWanted = new Map<FeedKey, number>();
+const inflight = new Map<FeedKey, Promise<void>>();
 export const bus = new EventEmitter();
 bus.setMaxListeners(200);
 
@@ -190,20 +197,56 @@ async function poll(key: FeedKey): Promise<void> {
   }
 }
 
+function run(key: FeedKey) {
+  const p = poll(key).finally(() => { inflight.delete(key); schedule(key); });
+  inflight.set(key, p);
+}
+
+/** Mark feeds as wanted now; an idle feed starts polling at once. */
+function touch(...keys: FeedKey[]) {
+  if (!enabled || stopped) return;
+  const now = Date.now();
+  for (const k of keys) {
+    lastWanted.set(k, now);
+    if (!timers.has(k) && !inflight.has(k)) run(k);
+  }
+}
+
+/**
+ * Want feeds. The cache is shared by everyone: whatever we already hold (up to WARM_MS old) is answered at once,
+ * with its as-of time, while a refresh runs in the background for the next ask. Only an empty cache waits
+ * (up to waitMs) for MBTA.
+ */
+const WARM_MS = Number(process.env.MBTA_WARM_MS) || 3_600_000;
+export async function want(keys: FeedKey[], waitMs = 6000) {
+  touch(...keys);
+  const pending = keys.filter(k => {
+    const at = states.get(k)?.fetchedAt;
+    return !at || Date.now() - Date.parse(at) > WARM_MS;
+  }).map(k => inflight.get(k)).filter((p): p is Promise<void> => !!p);
+  if (pending.length) await Promise.race([Promise.all(pending), new Promise(r => setTimeout(r, waitMs))]);
+}
+
 function schedule(key: FeedKey) {
+  timers.delete(key);
   if (stopped) return;
+  if (Date.now() - (lastWanted.get(key) ?? 0) > IDLE_MS) {
+    const st = states.get(key);
+    if (st) states.set(key, { ...st, status: 'idle' });
+    return; // nobody is looking: no more calls until someone asks
+  }
   const base = FEEDS[key].everyMs;
   const fails = failures.get(key) ?? 0;
   // Exponential backoff with jitter on errors, capped at 5 minutes.
   const wait = fails ? Math.min(300_000, base * 2 ** fails) * (0.75 + Math.random() * 0.5) : base;
-  timers.set(key, setTimeout(async () => { await poll(key); schedule(key); }, wait));
+  timers.set(key, setTimeout(() => { timers.delete(key); run(key); }, wait));
 }
 
 export function startRealtimeCollector(): void {
   if (process.env.MBTA_REALTIME_ENABLED === '0') return;
+  enabled = true;
   for (const key of Object.keys(FEEDS) as FeedKey[]) {
-    states.set(key, { key, url: FEEDS[key].url, everyMs: FEEDS[key].everyMs, status: 'starting', fetchedAt: null, feedTime: null });
-    void poll(key).then(() => schedule(key));
+    states.set(key, { key, url: FEEDS[key].url, everyMs: FEEDS[key].everyMs, status: 'idle', fetchedAt: null, feedTime: null });
   }
 }
 
@@ -215,21 +258,24 @@ export function stopRealtimeCollector(): void {
 const fresh = (t: number) => t > 0 && nowS() - t <= STALE_AFTER_S;
 
 export function realtimeState() {
-  return { mode: 'deltas-only', staleAfterSeconds: STALE_AFTER_S, feeds: Array.from(states.values()) };
+  return { mode: 'on-demand', idleAfterSeconds: IDLE_MS / 1000, staleAfterSeconds: STALE_AFTER_S, feeds: Array.from(states.values()) };
 }
 
 export function vehicleSnapshot(route?: string) {
+  touch('vehicles');
   const list = route ? vehicles.filter(v => v.route === route) : vehicles;
   return { asOf: vehiclesTime || null, live: fresh(vehiclesTime), count: list.length, vehicles: list };
 }
 
 export function arrivalsAt(station: string, limit = 24) {
+  touch('trip-updates');
   const now = nowS() - 30;
   const list = (arrivalsByStation.get(station) ?? []).filter(a => a.time >= now).slice(0, limit);
   return { asOf: tripTime || null, live: fresh(tripTime), station, arrivals: list };
 }
 
 export function alertsFor(opts: { route?: string; station?: string }) {
+  touch('alerts');
   let list = alerts;
   if (opts.route) list = list.filter(a => a.routes.includes(opts.route as string));
   if (opts.station) list = list.filter(a => a.stations.includes(opts.station as string));
@@ -238,6 +284,7 @@ export function alertsFor(opts: { route?: string; station?: string }) {
 
 /** Routes with at least one active alert that disrupts service (for the line list badges). */
 export function alertedRoutes() {
+  touch('alerts');
   const quiet = new Set(['STATION_ISSUE', 'ACCESS_ISSUE', 'FACILITY_ISSUE', 'ELEVATOR_CLOSURE', 'ESCALATOR_CLOSURE', 'PARKING_ISSUE', 'POLICY_CHANGE', 'SUMMARY', 'STOP_MOVE', 'STOP_MOVED']);
   const out: Record<string, number> = {};
   for (const a of alerts) {
@@ -252,6 +299,7 @@ export function alertedRoutes() {
  * the MBTA prediction, if any. delta = predicted - scheduled (s). No prediction is "no data", never "on time".
  */
 export function legDeltas(legs: { trip: string; from: string; to: string; dep: number; arr: number; route: string }[]) {
+  touch('trip-updates', 'vehicles', 'alerts');
   const live = fresh(tripTime);
   return {
     asOf: tripTime || null, live,
@@ -291,6 +339,7 @@ export function legDeltas(legs: { trip: string; from: string; to: string; dep: n
 
 /** One vehicle: where it is and its next stops (MBTA predictions for its trip), for "follow this train". */
 export function vehicleDetail(id: string) {
+  touch('vehicles', 'trip-updates');
   const v = vehicles.find(x => x.id === id || x.label === id);
   if (!v) return null;
   const p = tripPredictions.get(v.trip);
@@ -316,4 +365,38 @@ export function nextByRoute(station: string, groups = 4) {
     if (out.length >= groups) break;
   }
   return out;
+}
+
+/**
+ * The realtime difference for one focused line: where its vehicles are and the predicted calls of its trips.
+ * The page compares these with the timetable it already holds (scheduled time vs predicted time = delay);
+ * trips MBTA added (shuttles, extra trains) come with added: true because the timetable does not know them.
+ */
+const lineMemo = new Map<string, { stamp: string; value: unknown }>();
+export async function lineLive(route: string, known?: (trip: string) => boolean) {
+  await want(['vehicles', 'trip-updates', 'alerts']);
+  // Computed once per feed update and shared by everyone focusing the same line.
+  const stamp = `${vehiclesTime}|${tripTime}|${alertsTime}`;
+  const memo = lineMemo.get(route);
+  if (memo && memo.stamp === stamp) return memo.value;
+  const value = lineLiveBuild(route, known);
+  if (lineMemo.size > 200) lineMemo.clear();
+  lineMemo.set(route, { stamp, value });
+  return value;
+}
+
+function lineLiveBuild(route: string, known?: (trip: string) => boolean) {
+  const now = nowS() - 30;
+  const trips: { trip: string; cancelled: boolean; added: boolean; vehicle: string | null; to: string; next: { station: string; time: number; status: string }[] }[] = [];
+  for (const [trip, p] of tripPredictions) {
+    if (p.route !== route) continue;
+    const next = p.order.filter(s => s.time >= now).slice(0, 10);
+    if (!next.length && !p.cancelled) continue;
+    trips.push({ trip, cancelled: p.cancelled, added: known ? !known(trip) : false, vehicle: p.vehicle, to: p.to, next });
+  }
+  return {
+    route, asOf: tripTime || null, live: fresh(tripTime) && fresh(vehiclesTime), ageS: tripTime ? nowS() - tripTime : null,
+    vehicles: vehicles.filter(v => v.route === route), trips,
+    alerts: alerts.filter(a => a.routes.includes(route)).slice(0, 6),
+  };
 }

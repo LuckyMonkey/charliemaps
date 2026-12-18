@@ -8,4 +8,10 @@ export type Context = {
   feedDir: () => string;
   onFeedChange(fn: () => void): void;
 };
-export type Plugin = { name: string; mount(router: Router, ctx: Context): void; start?(ctx: Context): void; stop?(): void; health?(): unknown };
+export type Plugin = {
+  name: string;
+  mount(router: Router, ctx: Context): void;
+  start?(ctx: Context): void;
+  stop?(): void;
+  health?(): unknown;
+};
