@@ -341,7 +341,7 @@ html .cm-near:hover, html .cm-near:focus-visible { border-color: #c99700; backgr
 .cm-fsearch .fsearch-list { min-width: 0; }
 @media (max-width: 760px) {
   body.cm, .cm-layout { overflow-x: hidden; max-width: 100vw; }
-  .cm-layout > .appbar { min-width: 0; }
+  html body.cm .appbar { min-width: 0; }
   .cm-bar-search .fsearch { width: 100%; }
   .cm-ls-head { padding: 12px 14px 8px; }
   .cm-ls-head .cm-title { font-size: 21px; padding-right: 84px; }
@@ -447,11 +447,11 @@ body.cm .cm-sch-focus { background: var(--k-panel); border: 2px solid var(--k-ru
   .cm-panel.sheet-peek ~ .cm-schematic-host { bottom: 24%; }
   .cm-panel.sheet-full ~ .cm-schematic-host { bottom: 0; }
   /* the bar: brand and buttons on one row, search under it */
-  .cm-layout > .appbar { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 8px; padding: 6px 10px; }
-  .cm-layout > .appbar .brand .house, .cm-layout > .appbar .me-chip, .cm-layout > .appbar .signout .lbl { display: none; }
-  .cm-layout > .appbar .brand img { width: 30px; height: auto; }
-  .cm-layout > .appbar .app-name { font-size: 19px; }
-  .cm-layout > .appbar .me { display: flex; gap: 6px; align-items: center; grid-column: 2; grid-row: 1; }
-  .cm-layout > .appbar .back-btn img { height: 30px; width: auto; }
-  .cm-layout > .appbar .cm-bar-search { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+  html body.cm .appbar { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 8px; padding: 6px 10px; }
+  html body.cm .appbar .brand .house, body.cm .appbar .me-chip, body.cm .appbar .signout .lbl { display: none; }
+  html body.cm .appbar .brand img { width: 30px; height: auto; }
+  html body.cm .appbar .app-name { font-size: 19px; }
+  html body.cm .appbar .me { display: flex; gap: 6px; align-items: center; grid-column: 2; grid-row: 1; }
+  html body.cm .appbar .back-btn img { height: 30px; width: auto; }
+  html body.cm .appbar .cm-bar-search { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
 }

@@ -54,7 +54,9 @@ export default function SchematicView({ net, alerted, focus, vehicles = [], disr
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  useEffect(() => { if (!view) fit(); }, [size]); // eslint-disable-line react-hooks/exhaustive-deps
+  // refit whenever the box changes size (the sheet moved, the phone turned) until the person pans or zooms
+  const touched = useRef(false);
+  useEffect(() => { if (!view || !touched.current) fit(); }, [size]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const s = view?.s ?? 20;
   const sc = (p: Pt): Pt => [p[0] * s, p[1] * s];
@@ -79,12 +81,12 @@ export default function SchematicView({ net, alerted, focus, vehicles = [], disr
   const labels = useMemo(() => placeLabels(map, s, large), [map, s, large]);
 
   // ---- pan and zoom -------------------------------------------------------------------------------------------
-  const zoomAt = (factor: number, cx: number, cy: number) => setView(v => {
+  const zoomAt = (factor: number, cx: number, cy: number) => { touched.current = true; return setView(v => {
     if (!v) return v;
     const ns = Math.max(MIN_S, Math.min(MAX_S, v.s * factor));
     const k = ns / v.s;
     return { s: ns, tx: cx - (cx - v.tx) * k, ty: cy - (cy - v.ty) * k };
-  });
+  }); };
   const local = (e: { clientX: number; clientY: number }) => {
     const r = box.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -106,7 +108,7 @@ export default function SchematicView({ net, alerted, focus, vehicles = [], disr
       if (before > 0) zoomAt(after / before, (p.x + other.x) / 2, (p.y + other.y) / 2);
     } else {
       const dx = p.x - prev.x, dy = p.y - prev.y;
-      if (Math.abs(dx) + Math.abs(dy) > 2) moved.current = true;
+      if (Math.abs(dx) + Math.abs(dy) > 2) { moved.current = true; touched.current = true; }
       setView(v => (v ? { ...v, tx: v.tx + dx, ty: v.ty + dy } : v));
     }
     pointers.current.set(e.pointerId, p);
@@ -202,7 +204,7 @@ export default function SchematicView({ net, alerted, focus, vehicles = [], disr
       <div className="sch-tools">
         <button className="btn small" aria-label="Zoom in" onClick={() => zoomAt(1.4, size.w / 2, size.h / 2)}>+</button>
         <button className="btn small" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.4, size.w / 2, size.h / 2)}>−</button>
-        <button className="btn small" aria-label="Fit the whole map" onClick={fit}>⤢</button>
+        <button className="btn small" aria-label="Fit the whole map" onClick={() => { touched.current = false; fit(); }}>⤢</button>
         <button className={`btn small${large ? ' primary' : ''}`} aria-pressed={large} aria-label="Large labels" onClick={() => setLarge(x => !x)}>Aa</button>
       </div>
     </div>
