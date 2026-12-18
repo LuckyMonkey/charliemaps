@@ -84,8 +84,8 @@ def check(folder: Path, info: dict):
     missing = [r for r in RAPID if r not in ids]
     if missing or len(net["lines"]) < 100 or len(net["stations"]) < 5000:
         raise ValueError(f"network too small or missing {missing}: {len(net['lines'])} lines, {len(net['stations'])} stations")
-    if len(srv.get("stopParent", {})) < 5000:
-        raise ValueError("server index too small")
+    if len(srv.get("stopName", {})) < 5000 or len(srv.get("routes", {})) < 100:
+        raise ValueError(f"server index too small: {len(srv.get('stopName', {}))} stops, {len(srv.get('routes', {}))} routes")
     with open(folder / "schedule.json") as f:
         sched = json.load(f)
     if len(sched["trips"]["id"]) < 50000:
@@ -116,7 +116,11 @@ def main():
             for tool in ("build-network-data.py", "build-schedule.py"):
                 subprocess.run([sys.executable, "-I", str(TOOLS / tool), str(zpath), str(tmp)], check=True,
                                stdout=subprocess.DEVNULL, timeout=1800)
-            check(tmp, info)
+            try:
+                check(tmp, info)
+            except Exception:
+                shutil.rmtree(tmp, ignore_errors=True)  # a refused build must not fill the disk
+                raise
             os.replace(tmp, folder)
         else:
             check(folder, info)

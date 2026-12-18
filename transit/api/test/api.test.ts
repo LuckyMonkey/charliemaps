@@ -88,9 +88,14 @@ test('planner uses the real winter feed', async () => {
   const { serverIndex } = await import('../src/schedule.js');
   const stopParent = serverIndex()?.stopParent ?? {};
   const at = Math.floor(Date.parse('2026-12-18T13:00:00Z') / 1000);
+  // The Blue Line is suspended Orient Heights–Bowdoin on this day: the trip must ride the replacement shuttle.
+  const orient = planRequest({ from: 'place-orhte', to: 'place-pktrm', at, count: 1, stopParent });
+  assert.ok(!('error' in orient) && orient.itineraries.length > 0);
+  const shuttle = orient.itineraries[0].legs.find((l: any) => l.shuttle === true) as any;
+  assert.ok(shuttle, 'a shuttle leg');
+  assert.equal(shuttle.replaces, 'Blue Line');
   const airport = planRequest({ from: 'place-aport', to: 'place-pktrm', at, count: 1, stopParent });
   assert.ok(!('error' in airport) && airport.itineraries.length > 0);
-  assert.ok(airport.itineraries[0].legs.some((l: any) => l.shuttle === true));
   const coordinate = planRequest({ from: 'll:42.3734,-71.1189', to: 'place-pktrm', at, count: 1, stopParent });
   assert.ok(!('error' in coordinate) && coordinate.itineraries[0].legs[0].kind === 'walk');
   const arrive = planRequest({

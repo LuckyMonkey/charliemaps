@@ -195,7 +195,7 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
     const route = r.trips.route[trip];
     const ri = r.routes[route] ?? [route, '', 'other', '#7C878E', '#FFFFFF'];
     const shuttle = ri[2] === 'shuttle' || /shuttle/i.test(`${route} ${ri[0]} ${ri[1]}`);
-    const replaces = shuttle ? (/blue/i.test(`${route} ${ri[0]} ${ri[1]}`) ? 'Blue Line' : ri[0].replace(/\s*shuttle\s*[-:]?\s*/i, '').trim() || undefined) : undefined;
+    const replaces = shuttle ? replacedLine(pat) : undefined;
     legs.push({
       kind: 'ride', route, routeName: ri[0], short: ri[1], mode: ri[2], color: ri[3], text: ri[4], trip: r.trips.id[trip],
       headsign: r.headsigns[r.trips.headsign[trip]], from: place(c.from[enter]), to: place(s), dep: c.dep[enter], arr: c.arr[exit], stops,
@@ -281,9 +281,7 @@ export function planRequest(req: PlanRequest) {
       }
       itineraries = best ? [best] : [];
     } else {
-      // Keep enough alternatives to surface a rail-replacement service even when a stale
-      // parallel rail route has an earlier timetable departure.
-      const base = plan(o.s.id, t.s.id, req.at + o.walk, req.stopParent, Math.max(wanted + 1, 20));
+      const base = plan(o.s.id, t.s.id, req.at + o.walk, req.stopParent, wanted + 1);
       if ('error' in base) continue;
       itineraries = base.itineraries;
     }
@@ -292,11 +290,8 @@ export function planRequest(req: PlanRequest) {
       if (!out.some(x => x.dep === it.dep && x.arr === it.arr)) out.push(it);
     }
   }
-  out.sort((a, b) => {
-    const as = a.legs.some(l => l.kind === 'ride' && l.shuttle) ? 0 : 1;
-    const bs = b.legs.some(l => l.kind === 'ride' && l.shuttle) ? 0 : 1;
-    return as - bs || a.arr - b.arr || a.dep - b.dep;
-  });
+  // Earliest arrival first; of two arriving together, the one that leaves later (less waiting).
+  out.sort((a, b) => a.arr - b.arr || b.dep - a.dep);
   if (req.mode === 'arrive' && req.arriveAt) out.sort((a, b) => b.dep - a.dep);
   return { from: fromPoint ?? stationPlace(req.from, req.stopParent), to: toPoint ?? stationPlace(req.to, req.stopParent), at: req.mode === 'arrive' ? req.arriveAt : req.at, mode: req.mode ?? 'depart', source: 'schedule' as const, itineraries: out.slice(0, wanted) };
 }
@@ -388,4 +383,29 @@ export function lineDay(route: string, epochS: number, feedVersion = ''): LineDa
 export function knownTrip(id: string) {
   load();
   return tripIndex.has(id);
+}
+
+// ---- which line a rail-replacement shuttle stands in for -----------------------------------------------------
+
+const RAPID_ROUTES = ['Red', 'Orange', 'Blue', 'Green-B', 'Green-C', 'Green-D', 'Green-E', 'Mattapan'];
+let rapidAt: Map<number, Set<string>> | null = null;
+onFeedChange(() => { rapidAt = null; });
+
+/** The rapid transit line serving most of a shuttle pattern's stations ("Blue Line"), from the timetable itself. */
+function replacedLine(stations: number[]): string | undefined {
+  const r = load();
+  if (!rapidAt) {
+    rapidAt = new Map();
+    const seen = new Set<number>();
+    r.trips.route.forEach((route, t) => {
+      if (!RAPID_ROUTES.includes(route) || seen.has(r.trips.pattern[t])) return;
+      seen.add(r.trips.pattern[t]);
+      for (const si of r.patterns[r.trips.pattern[t]]) (rapidAt!.get(si) ?? rapidAt!.set(si, new Set()).get(si)!).add(route.startsWith('Green') ? 'Green' : route);
+    });
+  }
+  const count = new Map<string, number>();
+  for (const si of stations) for (const route of rapidAt.get(si) ?? []) count.set(route, (count.get(route) ?? 0) + 1);
+  const best = [...count.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (!best || best[1] < 2) return undefined;
+  return best[0] === 'Green' ? 'Green Line' : best[0] === 'Mattapan' ? 'Mattapan Trolley' : r.routes[best[0]]?.[0] ?? best[0];
 }
