@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""refresh-feed: keep Charlie Maps' timetable current. Run by the charliemaps-feed CronJob (every 6 hours).
+
+Downloads MBTA_GTFS.zip only when it changed (ETag / Last-Modified), builds network.json, server.json and
+schedule.json into <root>/<version>/ with the app's own builders, checks them, and only then points <root>/current
+at the new folder (one atomic rename). The API notices within a minute and reloads. Keeps the current version and
+the two before it; writes <root>/status.json. Exit 0 when the feed is current (changed or not), 1 on failure: a bad
+or partial feed never replaces a good one.
+
+Env: FEED_ROOT (default /data/feed), GTFS_DIR (/data/gtfs), GTFS_URL (MBTA's), TZ_NAME (America/New_York).
+"""
+import datetime
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(os.environ.get("FEED_ROOT", "/data/feed"))
+GTFS = Path(os.environ.get("GTFS_DIR", "/data/gtfs"))
+URL = os.environ.get("GTFS_URL", "https://cdn.mbta.com/MBTA_GTFS.zip")
+TOOLS = Path(__file__).resolve().parent
+TODAY = datetime.datetime.now(ZoneInfo(os.environ.get("TZ_NAME", "America/New_York"))).strftime("%Y%m%d")
+RAPID = ("Red", "Orange", "Blue", "Green-B", "Green-C", "Green-D", "Green-E", "Mattapan")
+
+
+def status(**kw):
+    ROOT.mkdir(parents=True, exist_ok=True)
+    kw["checkedAt"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    tmp = ROOT / ".status.json"
+    tmp.write_text(json.dumps(kw, indent=1))
+    os.replace(tmp, ROOT / "status.json")
+    print(json.dumps(kw))
+
+
+def download() -> Path:
+    """The current archive in GTFS_DIR (downloaded only if MBTA's copy changed)."""
+    GTFS.mkdir(parents=True, exist_ok=True)
+    zpath, meta_path = GTFS / "MBTA_GTFS.zip", GTFS / "MBTA_GTFS.meta.json"
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() and zpath.exists() else {}
+    req = urllib.request.Request(URL, headers={"User-Agent": "charlie-maps-feed (fridge.run)"})
+    if meta.get("etag"):
+        req.add_header("If-None-Match", meta["etag"])
+    if meta.get("lastModified"):
+        req.add_header("If-Modified-Since", meta["lastModified"])
+    try:
+        with urllib.request.urlopen(req, timeout=180) as r:
+            tmp = GTFS / ".MBTA_GTFS.zip.tmp"
+            with open(tmp, "wb") as f:
+                shutil.copyfileobj(r, f, 1 << 20)
+            zipfile.ZipFile(tmp).testzip()
+            os.replace(tmp, zpath)
+            meta = {"etag": r.headers.get("ETag", ""), "lastModified": r.headers.get("Last-Modified", ""), "fetchedAt": int(time.time())}
+            meta_path.write_text(json.dumps(meta))
+    except urllib.error.HTTPError as e:
+        if e.code != 304:
+            raise
+    return zpath
+
+
+def feed_info(zpath: Path) -> dict:
+    with zipfile.ZipFile(zpath) as z:
+        rows = io.TextIOWrapper(z.open("feed_info.txt"), "utf-8-sig").read().splitlines()
+    import csv
+    return next(csv.DictReader(rows))
+
+
+def check(folder: Path, info: dict):
+    """Refuse a feed that would make the planner wrong: not in service today, too small, rapid transit missing."""
+    if not (info["feed_start_date"] <= TODAY <= info["feed_end_date"]):
+        raise ValueError(f"feed {info['feed_start_date']}..{info['feed_end_date']} does not cover today {TODAY}")
+    net = json.loads((folder / "network.json").read_text())
+    srv = json.loads((folder / "server.json").read_text())
+    ids = {l["id"] for l in net["lines"]}
+    missing = [r for r in RAPID if r not in ids]
+    if missing or len(net["lines"]) < 100 or len(net["stations"]) < 5000:
+        raise ValueError(f"network too small or missing {missing}: {len(net['lines'])} lines, {len(net['stations'])} stations")
+    if len(srv.get("stopParent", {})) < 5000:
+        raise ValueError("server index too small")
+    with open(folder / "schedule.json") as f:
+        sched = json.load(f)
+    if len(sched["trips"]["id"]) < 50000:
+        raise ValueError(f"only {len(sched['trips']['id'])} trips")
+
+
+def current_target() -> str:
+    try:
+        return os.readlink(ROOT / "current")
+    except OSError:
+        return ""
+
+
+def main():
+    try:
+        zpath = download()
+        info = feed_info(zpath)
+        digest = hashlib.sha256(zpath.read_bytes()).hexdigest()[:12]
+        slug = re.sub(r"[^a-z0-9]+", "-", info.get("feed_version", "feed").lower()).strip("-")[:60] + "-" + digest
+        folder = ROOT / slug
+        if current_target() == slug and (folder / "schedule.json").exists():
+            status(result="unchanged", version=info.get("feed_version", ""), folder=slug)
+            return 0
+        if not (folder / "schedule.json").exists():
+            tmp = ROOT / f".{slug}.tmp"
+            shutil.rmtree(tmp, ignore_errors=True)
+            tmp.mkdir(parents=True)
+            for tool in ("build-network-data.py", "build-schedule.py"):
+                subprocess.run([sys.executable, "-I", str(TOOLS / tool), str(zpath), str(tmp)], check=True,
+                               stdout=subprocess.DEVNULL, timeout=1800)
+            check(tmp, info)
+            os.replace(tmp, folder)
+        else:
+            check(folder, info)
+        link = ROOT / ".current.tmp"
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        os.symlink(slug, link)
+        os.replace(link, ROOT / "current")
+        # keep the current folder and the two newest others
+        others = sorted((p for p in ROOT.iterdir() if p.is_dir() and not p.name.startswith(".") and p.name != slug),
+                        key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in others[2:]:
+            shutil.rmtree(old, ignore_errors=True)
+        status(result="installed", version=info.get("feed_version", ""), folder=slug, start=info["feed_start_date"], end=info["feed_end_date"])
+        return 0
+    except Exception as e:  # noqa: BLE001 - every failure is reported and leaves the current feed alone
+        status(result="failed", error=f"{type(e).__name__}: {e}"[:400], current=current_target())
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

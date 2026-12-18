@@ -9,8 +9,8 @@ import {
   alertedRoutes, alertsFor, arrivalsAt, bus, realtimeState, startRealtimeCollector, stopRealtimeCollector, vehicleSnapshot,
 } from './realtime.js';
 import { lineDetail, lineSummaries, scheduleNetwork, serverIndex, stationDetail } from './schedule.js';
-import { legDeltas, vehicleDetail } from './realtime.js';
-import { plan, plannerReady } from './planner.js';
+import { legDeltas, lineLive, vehicleDetail } from './realtime.js';
+import { knownTrip, lineDay, plan, plannerReady } from './planner.js';
 import { linesGeoJSON, searchNode, searchWithArrivals, stationsGeoJSON } from './search.js';
 
 const app = express();
@@ -56,6 +56,23 @@ app.get('/api/stations/:id', (req, res) => {
   const station = stationDetail(req.params.id);
   if (!station) { res.status(404).json({ error: 'unknown_station' }); return; }
   res.json({ ...station, arrivals: arrivalsAt(station.id), alerts: alertsFor({ station: station.id }) });
+});
+// Timetable first: one line's day, for the page to run its scheduled vehicles (cacheable for the day).
+app.get(['/api/lines/:id/day', '/api/v1/lines/:id/day'], (req, res) => {
+  const at = Number(req.query.at) || Math.floor(Date.now() / 1000);
+  const f = feedInfo();
+  const day = lineDay(req.params.id, at, f.version);
+  if (!day) { res.status(404).json({ error: 'unknown line' }); return; }
+  const tag = `"${f.version.replace(/[^\w.-]/g, '')}-${day.route}-${day.date}"`;
+  res.setHeader('ETag', tag);
+  res.setHeader('Cache-Control', 'private, max-age=3600'); // shared in the server's memory; never in a CDN (behind sign-in)
+  if (req.headers['if-none-match'] === tag) { res.status(304).end(); return; }
+  res.json(day);
+});
+// Realtime only for a focused line: the difference from the timetable (asks MBTA only while someone looks).
+app.get(['/api/lines/:id/live', '/api/v1/lines/:id/live'], async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await lineLive(req.params.id, knownTrip));
 });
 app.get('/api/vehicles/:id', (req, res) => {
   const d = vehicleDetail(req.params.id);
