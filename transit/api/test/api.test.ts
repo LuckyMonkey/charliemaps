@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import express from 'express';
+import { identity, writable } from '../src/plugins/auth.js';
+import share from '../src/plugins/share.js';
+
+test('identity and CSRF rules', () => {
+  const req: any = { get: (k: string) => ({ 'x-fridge-user': 'alice', 'x-fridge-name': 'Alice', 'x-fridge-id': 'id1', 'x-fridge-groups': 'member' }[k.toLowerCase()]) };
+  assert.deepEqual(identity(req), { signedIn: true, handle: 'alice', name: 'Alice', id: 'id1', groups: ['member'] });
+  assert.equal(writable({ get: (k: string) => ({ 'x-requested-with': 'charliemaps', host: 'maps.test', origin: 'https://maps.test' }[k.toLowerCase()]) } as any), true);
+  assert.equal(writable({ get: (k: string) => ({ 'x-requested-with': 'nope', host: 'maps.test' }[k.toLowerCase()]) } as any), false);
+  assert.equal(writable({ get: (k: string) => ({ 'x-requested-with': 'charliemaps', host: 'maps.test', origin: 'https://evil.test' }[k.toLowerCase()]) } as any), false);
+});
+
+test('share expiry, recipients, and rate limit', async () => {
+  const app = express(); app.use(express.json());
+  const ctx: any = { identity: (req: any) => ({ signedIn: Boolean(req.get('x-fridge-user')), handle: req.get('x-fridge-user'), name: req.get('x-fridge-user') }), bus: {}, feedDir: () => '', onFeedChange: () => {} };
+  const router = express.Router(); share.mount(router, ctx); app.use(router);
+  const server = app.listen(0); await new Promise<void>(r => server.once('listening', () => r())); const port = (server.address() as any).port;
+  const headers = { 'content-type': 'application/json', 'x-requested-with': 'charliemaps', host: `127.0.0.1:${port}` };
+  const make = (user: string, body: any) => fetch(`http://127.0.0.1:${port}/shares`, { method: 'POST', headers: { ...headers, 'x-fridge-user': user }, body: JSON.stringify(body) });
+  const created = await make('alice', { to: ['bob'], minutes: 1 }); assert.equal(created.status, 201); const id = (await created.json()).id;
+  const hidden = await fetch(`http://127.0.0.1:${port}/shares`, { headers: { ...headers, 'x-fridge-user': 'carol' } }); assert.deepEqual((await hidden.json()).incoming, []);
+  const visible = await fetch(`http://127.0.0.1:${port}/shares`, { headers: { ...headers, 'x-fridge-user': 'bob' } }); assert.equal((await visible.json()).incoming.length, 0);
+  const pos = { lat: 42.37, lon: -71.1 }; const put = () => fetch(`http://127.0.0.1:${port}/shares/${id}/position`, { method: 'PUT', headers: { ...headers, 'x-fridge-user': 'alice' }, body: JSON.stringify(pos) });
+  assert.equal((await put()).status, 204); assert.equal((await put()).status, 429); const incoming = await fetch(`http://127.0.0.1:${port}/shares`, { headers: { ...headers, 'x-fridge-user': 'bob' } }); assert.equal((await incoming.json()).incoming.length, 1); server.close();
+});
+
+test('planner uses the real winter feed', async () => {
+  process.env.TRANSIT_DATA_DIR = '/home/fridge/work/.cm-gtfs/out';
+  const { planRequest } = await import('../src/planner.js');
+  const { serverIndex } = await import('../src/schedule.js');
+  const stopParent = serverIndex()?.stopParent ?? {};
+  const at = Math.floor(Date.parse('2026-12-18T13:00:00Z') / 1000);
+  const airport = planRequest({ from: 'place-aport', to: 'place-pktrm', at, count: 1, stopParent });
+  assert.ok(!('error' in airport) && airport.itineraries.length > 0);
+  assert.ok(airport.itineraries[0].legs.some((l: any) => l.shuttle === true));
+  const coordinate = planRequest({ from: 'll:42.3734,-71.1189', to: 'place-pktrm', at, count: 1, stopParent });
+  assert.ok(!('error' in coordinate) && coordinate.itineraries[0].legs[0].kind === 'walk');
+  const arrive = planRequest({ from: 'place-aport', to: 'place-pktrm', at: at + 3600, mode: 'arrive', arriveAt: at + 3600, count: 1, stopParent });
+  assert.ok(!('error' in arrive) && arrive.itineraries.length > 0 && arrive.itineraries[0].arr <= at + 3600);
+});

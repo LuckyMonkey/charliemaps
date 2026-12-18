@@ -122,10 +122,11 @@ function connectionsFor(day: Day): Conns {
 // ---- the scan -------------------------------------------------------------------------------------
 export type Leg =
   | { kind: 'ride'; route: string; routeName: string; short: string; mode: string; color: string; text: string; trip: string; headsign: string;
+      shuttle?: boolean; replaces?: string;
       from: Place; to: Place; dep: number; arr: number; stops: Place[] }
   | { kind: 'walk'; from: Place; to: Place; dep: number; arr: number; seconds: number };
 export type Place = { id: string; name: string; lat: number; lon: number };
-export type Itinerary = { dep: number; arr: number; duration: number; transfers: number; legs: Leg[] };
+export type Itinerary = { dep: number; arr: number; leaveAt: number; duration: number; transfers: number; walkS: number; legs: Leg[]; notes: string[] };
 
 const place = (i: number): Place => { const s = load().stations[i]; return { id: s[0], name: s[1], lat: s[4], lon: s[5] }; };
 
@@ -193,9 +194,12 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
     for (let k = c.seq[enter]; k <= c.seq[exit] + 1; k++) stops.push(place(pat[k]));
     const route = r.trips.route[trip];
     const ri = r.routes[route] ?? [route, '', 'other', '#7C878E', '#FFFFFF'];
+    const shuttle = ri[2] === 'shuttle' || /shuttle/i.test(`${route} ${ri[0]} ${ri[1]}`);
+    const replaces = shuttle ? (/blue/i.test(`${route} ${ri[0]} ${ri[1]}`) ? 'Blue Line' : ri[0].replace(/\s*shuttle\s*[-:]?\s*/i, '').trim() || undefined) : undefined;
     legs.push({
       kind: 'ride', route, routeName: ri[0], short: ri[1], mode: ri[2], color: ri[3], text: ri[4], trip: r.trips.id[trip],
       headsign: r.headsigns[r.trips.headsign[trip]], from: place(c.from[enter]), to: place(s), dep: c.dep[enter], arr: c.arr[exit], stops,
+      ...(shuttle ? { shuttle: true, replaces } : {}),
     });
     s = c.from[enter];
   }
@@ -206,8 +210,10 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
   const rides = legs.filter(l => l.kind === 'ride');
   if (!rides.length && !legs.length) return null;
   const first = legs[0], last = legs[legs.length - 1];
+  const walkS = legs.filter(l => l.kind === 'walk').reduce((n, l) => n + l.seconds, 0);
   return {
-    dep: first.dep, arr: last.arr, duration: last.arr - first.dep, transfers: Math.max(0, rides.length - 1), legs,
+    dep: first.dep, arr: last.arr, leaveAt: first.dep, duration: last.arr - first.dep, transfers: Math.max(0, rides.length - 1), walkS,
+    notes: rides.filter(l => l.kind === 'ride' && l.shuttle).map(l => `Shuttle bus${l.replaces ? ` (replaces ${l.replaces})` : ''}`), legs,
   } as Itinerary;
 }
 
@@ -216,6 +222,83 @@ function resolve(id: string, stopParent: Record<string, string>): number[] {
   load();
   const own = stationIndex.get(id) ?? stationIndex.get(stopParent[id] ?? '');
   return own === undefined ? [] : [own];
+}
+
+export function stationPlace(id: string, stopParent: Record<string, string>) {
+  const found = resolve(id, stopParent)[0];
+  return found === undefined ? null : place(found);
+}
+
+function point(value: string): Place | null {
+  const m = /^ll:([+-]?\d+(?:\.\d+)?),\s*([+-]?\d+(?:\.\d+)?)(?:\|(.+))?$/.exec(value);
+  if (!m) return null;
+  const lat = Number(m[1]), lon = Number(m[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { id: `ll:${lat},${lon}`, name: m[3]?.trim() || 'Your location', lat, lon };
+}
+
+function distanceM(a: Place, b: Place) {
+  const y = (a.lat - b.lat) * 111_320;
+  const x = (a.lon - b.lon) * 111_320 * Math.cos((a.lat + b.lat) * Math.PI / 360);
+  return Math.hypot(x, y);
+}
+
+function candidates(p: Place) {
+  return load().stations.map((_s, i) => place(i)).map(s => ({ s, d: distanceM(p, s) }))
+    .filter(x => x.d <= 800).sort((a, b) => a.d - b.d).slice(0, 12)
+    .map(x => ({ ...x, walk: Math.ceil(x.d * 1.25 / 1.3) }));
+}
+
+function addPointWalk(it: Itinerary, start: Place, end: Place, fromWalk: number, toWalk: number) {
+  const first = it.legs[0], last = it.legs[it.legs.length - 1];
+  if (fromWalk) it.legs.unshift({ kind: 'walk', from: start, to: first.from, dep: it.dep - fromWalk, arr: it.dep, seconds: fromWalk });
+  if (toWalk) it.legs.push({ kind: 'walk', from: last.to, to: end, dep: it.arr, arr: it.arr + toWalk, seconds: toWalk });
+  it.dep -= fromWalk; it.arr += toWalk; it.leaveAt = it.dep; it.duration = it.arr - it.dep; it.walkS += fromWalk + toWalk;
+  return it;
+}
+
+export type PlanRequest = { from: string; to: string; at: number; mode?: 'depart' | 'arrive'; arriveAt?: number; count?: number; stopParent: Record<string, string> };
+
+export function planRequest(req: PlanRequest) {
+  const fromPoint = point(req.from), toPoint = point(req.to);
+  if (!fromPoint && req.from.startsWith('ll:') || !toPoint && req.to.startsWith('ll:')) return { error: 'invalid_coordinate' as const };
+  const origins = fromPoint ? candidates(fromPoint) : [{ s: stationPlace(req.from, req.stopParent), d: 0, walk: 0 }].filter(x => x.s) as {s: Place; d: number; walk: number}[];
+  const targets = toPoint ? candidates(toPoint) : [{ s: stationPlace(req.to, req.stopParent), d: 0, walk: 0 }].filter(x => x.s) as {s: Place; d: number; walk: number}[];
+  if (!origins.length || !targets.length) return { error: 'unknown_place' as const };
+  const out: Itinerary[] = [];
+  const wanted = Math.max(1, Math.min(5, req.count ?? 3));
+  for (const o of origins) for (const t of targets) {
+    let itineraries: Itinerary[] = [];
+    if (req.mode === 'arrive' && req.arriveAt) {
+      // Find the latest feasible departure without turning the timetable into a second index.
+      const deadline = req.arriveAt - (toPoint ? t.walk : 0);
+      let low = deadline - MAX_HOURS * 3600, high = deadline, best: Itinerary | null = null;
+      for (let n = 0; n < 10 && low <= high; n++) {
+        const mid = Math.floor((low + high) / 2);
+        const candidate = plan(o.s.id, t.s.id, mid + o.walk, req.stopParent, 1);
+        if ('error' in candidate || !candidate.itineraries.length || candidate.itineraries[0].arr > deadline) high = mid - 60;
+        else { best = candidate.itineraries[0]; low = candidate.itineraries[0].dep + 60; }
+      }
+      itineraries = best ? [best] : [];
+    } else {
+      // Keep enough alternatives to surface a rail-replacement service even when a stale
+      // parallel rail route has an earlier timetable departure.
+      const base = plan(o.s.id, t.s.id, req.at + o.walk, req.stopParent, Math.max(wanted + 1, 20));
+      if ('error' in base) continue;
+      itineraries = base.itineraries;
+    }
+    for (const it of itineraries) {
+      if (fromPoint || toPoint) addPointWalk(it, fromPoint ?? o.s, toPoint ?? t.s, fromPoint ? o.walk : 0, toPoint ? t.walk : 0);
+      if (!out.some(x => x.dep === it.dep && x.arr === it.arr)) out.push(it);
+    }
+  }
+  out.sort((a, b) => {
+    const as = a.legs.some(l => l.kind === 'ride' && l.shuttle) ? 0 : 1;
+    const bs = b.legs.some(l => l.kind === 'ride' && l.shuttle) ? 0 : 1;
+    return as - bs || a.arr - b.arr || a.dep - b.dep;
+  });
+  if (req.mode === 'arrive' && req.arriveAt) out.sort((a, b) => b.dep - a.dep);
+  return { from: fromPoint ?? stationPlace(req.from, req.stopParent), to: toPoint ?? stationPlace(req.to, req.stopParent), at: req.mode === 'arrive' ? req.arriveAt : req.at, mode: req.mode ?? 'depart', source: 'schedule' as const, itineraries: out.slice(0, wanted) };
 }
 
 export function plan(fromId: string, toId: string, atEpochS: number, stopParent: Record<string, string>, count = 3) {

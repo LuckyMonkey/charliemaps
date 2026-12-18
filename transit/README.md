@@ -85,6 +85,10 @@ Both write to `web/public/data/` and ship in the image. Rail-replacement shuttle
 
 ## API
 
+The v1 JSON API is available under `/api/v1` (the existing `/api` routes remain aliases): `/me`, `/feed`, `/network`,
+`/search`, `/plan`, `/plan/live`, `/trips`, `/shares`, `/geo/*`, and `/events`. Signed-in writes require the
+`X-Requested-With: charliemaps` header and same-host Origin when supplied.
+
 All JSON, `Cache-Control: no-store`, every realtime answer carries `asOf` (feed timestamp) and `live`
 (false when the feed is older than 3 minutes; then no times are shown).
 
