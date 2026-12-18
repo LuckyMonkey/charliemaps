@@ -1,7 +1,7 @@
 // The planner: From and To, when, then trip cards ("Leave in 6 min") and the chosen trip step by step.
 // Plans come from the timetable (api/v1/plan); only an opened trip asks for live times (api/v1/plan/live).
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { project, type Network } from '../data';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { project, type Line, type Network } from '../data';
 import { sliceTrack, type Trace } from '../MapView';
 import { getJson } from './api';
 import type { PlaceRef, PluginContext } from './registry';
@@ -107,6 +107,7 @@ export function Planner(ctx: PluginContext) {
   const [when, setWhen] = useState<When>({ mode: 'now', time: '' });
   const [chosen, setChosen] = useState<number | null>(null);
   const [go, setGo] = useState(false);
+  const [picking, setPicking] = useState<'a' | 'b' | null>(null);
   const plan = usePlan(sel.a, sel.b, when);
   const now = useNow(15_000);
   const trips = useTrips(me?.signedIn ?? false);
@@ -119,16 +120,20 @@ export function Planner(ctx: PluginContext) {
     actions.setPlaces(k === 'a' ? p : sel.a, k === 'b' ? p : sel.b);
   };
 
+  if (picking) return <PlacePicker net={net} label={picking === 'a' ? 'From' : 'To'} trips={trips.list}
+    onPick={p => { choose(picking, p); setPicking(null); }} onClose={() => setPicking(null)}
+    onMap={() => { actions.pickOnMap(picking); setPicking(null); }} />;
+
   return (
     <section className="cm-planner" aria-label="Plan a trip">
       <div className="cm-places">
-        <PlaceField label="From" value={sel.a} onPick={p => choose('a', p)} trips={trips.list} autoFocus={false} />
+        <PlaceField label="From" value={sel.a} onOpen={() => setPicking('a')} onClear={() => choose('a', null)} />
         <button className="btn small cm-swap" onClick={() => actions.setPlaces(sel.b, sel.a)} aria-label="Swap From and To" title="Swap">⇅</button>
-        <PlaceField label="To" value={sel.b} onPick={p => choose('b', p)} trips={trips.list} autoFocus={false} />
+        <PlaceField label="To" value={sel.b} onOpen={() => setPicking('b')} onClear={() => choose('b', null)} />
       </div>
       <WhenPicker when={when} onChange={setWhen} />
 
-      {!sel.a && !sel.b && <div className="cm-hello"><Ribbons /><p>Where to?</p></div>}
+      {!sel.a && !sel.b && <button className="cm-hello" onClick={() => setPicking('b')}><Ribbons /><span>Where to?</span></button>}
       {!sel.a && !sel.b && me?.signedIn && <NextCommutes trips={trips.list} now={now} onOpen={t => {
         actions.setPlaces(placeOf(t.from), placeOf(t.to));
         if (t.arriveBy) setWhen({ mode: 'arrive', time: t.arriveBy });
@@ -152,28 +157,50 @@ export function Planner(ctx: PluginContext) {
 export const placeOf = (p: SavedTrip['from']): PlaceRef =>
   p.id ? { id: p.id, name: p.label, kind: p.id.startsWith('place-') ? 'station' : 'stop' } : { id: `ll:${p.lat},${p.lon}`, name: p.label, kind: 'point' };
 
-// ---- From / To --------------------------------------------------------------------------------------------
-function PlaceField({ label, value, onPick, trips }: { label: string; value: PlaceRef | null; onPick: (p: PlaceRef | null) => void; trips: SavedTrip[]; autoFocus: boolean }) {
-  const [q, setQ] = useState('');
-  const [open, setOpen] = useState(false);
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [active, setActive] = useState(0);
+// ---- From / To ----------------------------------------------------------------------------------------------
+// A field is a button: tapping it opens the chooser (lines and their stations, saved and recent places, your location,
+// the map). The keyboard only comes up when the person taps Search.
+function PlaceField({ label, value, onOpen, onClear }: { label: 'From' | 'To'; value: PlaceRef | null; onOpen: () => void; onClear: () => void }) {
+  return (
+    <div className={`cm-place${value ? ' set' : ''}`}>
+      <button className="cm-place-btn" onClick={onOpen} aria-label={`${label}: ${value?.name ?? 'not chosen'}. Change`}>
+        <span className={`cm-place-dot ${label === 'From' ? 'a' : 'b'}`} aria-hidden="true" />
+        <span className="cm-place-text">{value ? value.name : label === 'From' ? 'Where from?' : 'Where to?'}</span>
+      </button>
+      {value && <button className="link cm-place-clear" onClick={onClear} aria-label={`Clear ${label}`}>×</button>}
+    </div>
+  );
+}
+
+const SUBWAY_ORDER = ['Red', 'Orange', 'Blue', 'Green-B', 'Green-C', 'Green-D', 'Green-E', 'Mattapan'];
+const GROUPS: { mode: Line['mode']; title: string; icon: string }[] = [
+  { mode: 'silver', title: 'Silver Line', icon: '🚌' },
+  { mode: 'rail', title: 'Commuter Rail', icon: '🚆' },
+  { mode: 'ferry', title: 'Ferry', icon: '⛴️' },
+];
+
+/** A line's stations in riding order: the longest pattern first, then what its branches add. */
+function lineStations(line: Line): number[] {
+  const out0 = line.patterns.filter(p => p.dir === 0);
+  const typical = out0.filter(p => p.typical);
+  const use = (typical.length ? typical : out0.length ? out0 : line.patterns).slice().sort((a, b) => b.stops.length - a.stops.length);
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const p of use) for (const s of p.stops) if (!seen.has(s)) { seen.add(s); out.push(s); }
+  return out;
+}
+
+type PickView = { kind: 'home' } | { kind: 'search' } | { kind: 'group'; mode: Line['mode'] } | { kind: 'line'; id: string };
+
+function PlacePicker({ net, label, trips, onPick, onClose, onMap }: {
+  net: Network; label: 'From' | 'To'; trips: SavedTrip[]; onPick: (p: PlaceRef) => void; onClose: () => void; onMap: () => void;
+}) {
+  const [stack, setStack] = useState<PickView[]>([{ kind: 'home' }]);
+  const view = stack[stack.length - 1];
+  const push = (v: PickView) => setStack(s => [...s, v]);
+  const back = () => (stack.length > 1 ? setStack(s => s.slice(0, -1)) : onClose());
   const [locating, setLocating] = useState<'idle' | 'busy' | 'denied'>('idle');
-  const input = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const term = q.trim();
-    if (term.length < 2) { setResults([]); return; }
-    const ctl = new AbortController();
-    const t = window.setTimeout(() => {
-      getJson<{ results: SearchResult[] }>(`api/v1/search?q=${encodeURIComponent(term)}&next=0&limit=8`, { signal: ctl.signal })
-        .then(d => { setResults((d.results ?? []).filter(r => r.type !== 'route')); setActive(0); })
-        .catch(() => undefined);
-    }, 180);
-    return () => { ctl.abort(); clearTimeout(t); };
-  }, [q]);
-
-  // Offered before typing: your location, saved places, recent ones.
   const offers = useMemo(() => {
     const seen = new Set<string>();
     const out: PlaceRef[] = [];
@@ -182,60 +209,128 @@ function PlaceField({ label, value, onPick, trips }: { label: string; value: Pla
       if (!seen.has(r.id)) { seen.add(r.id); out.push({ ...r, name: p.label }); }
     }
     for (const r of recentPlaces()) if (!seen.has(r.id)) { seen.add(r.id); out.push(r); }
-    return out.slice(0, 8);
-  }, [trips, open]); // eslint-disable-line react-hooks/exhaustive-deps
+    return out.slice(0, 6);
+  }, [trips]);
+  const subway = useMemo(() => SUBWAY_ORDER.map(id => net.lineById.get(id)).filter((l): l is Line => !!l), [net]);
 
-  const list: PlaceRef[] = q.trim().length >= 2
-    ? results.map(r => ({ id: r.id, name: r.name, kind: r.type === 'stop' ? 'stop' : 'station', detail: r.detail }))
-    : offers;
-
-  const pick = (p: PlaceRef | null) => { onPick(p); setQ(''); setOpen(false); input.current?.blur(); };
   const locate = () => {
     if (!navigator.geolocation) { setLocating('denied'); return; }
     setLocating('busy');
     navigator.geolocation.getCurrentPosition(
-      pos => { setLocating('idle'); pick({ id: `ll:${pos.coords.latitude.toFixed(5)},${pos.coords.longitude.toFixed(5)}`, name: 'Your location', kind: 'point' }); },
+      pos => { setLocating('idle'); onPick({ id: `ll:${pos.coords.latitude.toFixed(5)},${pos.coords.longitude.toFixed(5)}`, name: 'Your location', kind: 'point' }); },
       () => setLocating('denied'),
       { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 },
     );
   };
-  const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(list.length - 1, a + 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)); }
-    else if (e.key === 'Enter' && list[active]) { e.preventDefault(); pick(list[active]); }
-    else if (e.key === 'Escape') { setOpen(false); input.current?.blur(); }
+  const station = (si: number) => {
+    const s = net.stations[si];
+    onPick({ id: s.id, name: s.name, kind: s.rank === 4 ? 'stop' : 'station' });
   };
 
+  const line = view.kind === 'line' ? net.lineById.get(view.id) : undefined;
+  const title = view.kind === 'line' && line ? lineName(line)
+    : view.kind === 'group' ? GROUPS.find(g => g.mode === view.mode)?.title ?? ''
+    : view.kind === 'search' ? 'Search' : label === 'From' ? 'Where from?' : 'Where to?';
+
   return (
-    <div className={`cm-place${open ? ' open' : ''}`}>
-      <label>
-        <span className="cm-place-label">{label}</span>
-        <input ref={input} value={open ? q : value?.name ?? ''} placeholder={label === 'From' ? 'Where from?' : 'Where to?'}
-          onFocus={() => { setOpen(true); setQ(''); }} onBlur={() => window.setTimeout(() => setOpen(false), 150)}
-          onChange={e => setQ(e.target.value)} onKeyDown={onKey} role="combobox" aria-expanded={open} aria-autocomplete="list" />
-      </label>
-      {value && !open && <button className="link cm-place-clear" onClick={() => onPick(null)} aria-label={`Clear ${label}`}>×</button>}
-      {open && (
-        <ul className="cm-place-list" role="listbox">
-          {q.trim().length < 2 && (
-            <li><button onMouseDown={e => e.preventDefault()} onClick={locate}>
-              📍 {locating === 'busy' ? 'Finding you…' : 'Your location'}
-              {locating === 'denied' && <small className="cm-place-note">Location is off. Allow it in the browser to use this.</small>}
+    <section className="cm-picker" aria-label={`Choose ${label}`}>
+      <header className="cm-picker-head">
+        <button className="cm-icon-btn" onClick={back} aria-label={stack.length > 1 ? 'Back' : 'Close'}>{stack.length > 1 ? '‹' : '×'}</button>
+        <h2>{title}</h2>
+        <span className={`cm-place-dot ${label === 'From' ? 'a' : 'b'}`} aria-hidden="true" />
+      </header>
+
+      {view.kind === 'home' && <>
+        <button className="cm-search-btn" onClick={() => push({ kind: 'search' })}>🔍 <span>Search stations, stops and bus routes</span></button>
+        <div className="cm-quick">
+          <button onClick={locate} disabled={locating === 'busy'}>📍 {locating === 'busy' ? 'Finding you…' : 'Your location'}</button>
+          <button onClick={onMap}>🗺️ On the map</button>
+        </div>
+        {locating === 'denied' && <p className="cm-place-note">Location is off. Allow it in the browser to use this.</p>}
+        {offers.length > 0 && <>
+          <h3 className="cm-h">Saved and recent</h3>
+          <ul className="cm-plist">{offers.map(p => (
+            <li key={p.id}><button onClick={() => onPick(p)}>
+              <span className="cm-plist-ico">{p.kind === 'stop' ? '🚏' : p.kind === 'point' ? '📍' : '🕘'}</span>
+              <span className="cm-plist-name">{p.name}</span>
             </button></li>
-          )}
-          {list.map((p, i) => (
-            <li key={p.id} aria-selected={i === active}>
-              <button onMouseDown={e => e.preventDefault()} onClick={() => pick(p)}>
-                <span>{p.kind === 'stop' ? '🚏' : p.kind === 'point' ? '📍' : '🚉'} {p.name}</span>
-                {p.detail && <small>{p.detail}</small>}
-              </button>
-            </li>
+          ))}</ul>
+        </>}
+        <h3 className="cm-h">Subway</h3>
+        <div className="cm-linegrid">{subway.map(l => (
+          <button key={l.id} onClick={() => push({ kind: 'line', id: l.id })}>
+            <span className="cm-linebar" style={{ background: l.color }} aria-hidden="true" />
+            <span>{lineName(l)}</span>
+          </button>
+        ))}</div>
+        <h3 className="cm-h">More</h3>
+        <ul className="cm-plist">
+          {GROUPS.map(g => (
+            <li key={g.mode}><button onClick={() => push({ kind: 'group', mode: g.mode })}>
+              <span className="cm-plist-ico">{g.icon}</span><span className="cm-plist-name">{g.title}</span><span className="cm-chev">›</span>
+            </button></li>
           ))}
-          {q.trim().length >= 2 && !results.length && <li className="muted cm-place-empty">No match yet…</li>}
+          <li><button onClick={() => push({ kind: 'search' })}>
+            <span className="cm-plist-ico">🚏</span><span className="cm-plist-name">Bus: find a route or stop</span><span className="cm-chev">›</span>
+          </button></li>
         </ul>
-      )}
-    </div>
+      </>}
+
+      {view.kind === 'group' && <ul className="cm-plist">
+        {net.lines.filter(l => l.mode === view.mode).sort((a, b) => lineName(a).localeCompare(lineName(b))).map(l => (
+          <li key={l.id}><button onClick={() => push({ kind: 'line', id: l.id })}>
+            <span className="cm-linebar" style={{ background: l.color }} aria-hidden="true" />
+            <span className="cm-plist-name">{lineName(l)}</span><span className="cm-chev">›</span>
+          </button></li>
+        ))}
+      </ul>}
+
+      {view.kind === 'line' && line && <ol className="cm-stops" style={{ '--line': line.color } as CSSProperties}>
+        {lineStations(line).map(si => {
+          const s = net.stations[si];
+          return <li key={si} className={s.transfer ? 'transfer' : ''}><button onClick={() => station(si)}>
+            <span className="cm-stop-dot" aria-hidden="true" /><span className="cm-plist-name">{s.name}</span>
+          </button></li>;
+        })}
+      </ol>}
+
+      {view.kind === 'search' && <PlaceSearch net={net} onPick={onPick} onLine={id => push({ kind: 'line', id })} />}
+    </section>
   );
+}
+
+const lineName = (l: Line) => (l.mode === 'bus' ? `${l.short} ${l.name !== l.short ? `· ${l.name}` : ''}`.trim() : l.mode === 'silver' ? `${l.short} ${l.name}` : l.name);
+
+/** Only opened on purpose, so the keyboard may come up here. */
+function PlaceSearch({ net, onPick, onLine }: { net: Network; onPick: (p: PlaceRef) => void; onLine: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) { setResults([]); return; }
+    const ctl = new AbortController();
+    setBusy(true);
+    const t = window.setTimeout(() => {
+      getJson<{ results: SearchResult[] }>(`api/v1/search?q=${encodeURIComponent(term)}&next=0&limit=10`, { signal: ctl.signal })
+        .then(d => { setResults(d.results ?? []); setBusy(false); })
+        .catch(() => setBusy(false));
+    }, 180);
+    return () => { ctl.abort(); clearTimeout(t); };
+  }, [q]);
+  return <>
+    <input className="cm-search-input" type="search" autoFocus value={q} onChange={e => setQ(e.target.value)}
+      placeholder="Station, stop or bus number" aria-label="Search stations, stops and bus routes" enterKeyHint="search" />
+    <ul className="cm-plist">{results.map(r => (
+      <li key={`${r.type}:${r.id}`}><button onClick={() => (r.type === 'route' ? (net.lineById.has(r.id) ? onLine(r.id) : undefined)
+        : onPick({ id: r.id, name: r.name, kind: r.type === 'stop' ? 'stop' : 'station', detail: r.detail }))}>
+        <span className="cm-plist-ico">{r.type === 'route' ? '🛤️' : r.type === 'stop' ? '🚏' : '🚉'}</span>
+        <span className="cm-plist-name">{r.name}{r.detail && <small>{r.detail}</small>}</span>
+        {r.type === 'route' && <span className="cm-chev">›</span>}
+      </button></li>
+    ))}</ul>
+    {q.trim().length >= 2 && !busy && !results.length && <p className="muted cm-place-note">Nothing found yet.</p>}
+  </>;
 }
 
 function WhenPicker({ when, onChange }: { when: When; onChange: (w: When) => void }) {

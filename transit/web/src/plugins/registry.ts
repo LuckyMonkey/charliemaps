@@ -14,6 +14,8 @@ export type PluginActions = {
   /** set From and To together (null clears one) */
   setPlaces: (a: PlaceRef | null, b: PlaceRef | null) => void;
   openLine: (id: string) => void;
+  /** Choose From ('a') or To ('b') by tapping a station or a line on the map. */
+  pickOnMap: (k: 'a' | 'b') => void;
   toggleLayer: (layer: Layer) => void;
 };
 

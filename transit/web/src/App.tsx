@@ -112,6 +112,10 @@ export default function App() {
   const [tip, setTip] = useState<{ hit: Hit; x: number; y: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [sheet, setSheet] = useState<'peek' | 'half' | 'full'>('half');
+  // "On the map" from the planner: the next station picked fills this field
+  const [mapTarget, setMapTarget] = useState<'a' | 'b' | null>(null);
+  const mapTargetRef = useRef<'a' | 'b' | null>(null);
+  mapTargetRef.current = mapTarget;
   const [morph, setMorph] = useState<{ line: string; origins: Record<number, [number, number]> } | null>(null);
   const [traces, setTraces] = useState<Trace[]>([]);
   const [followId, setFollowId] = useState<string | null>(null);
@@ -181,6 +185,8 @@ export default function App() {
   /** A or B chosen: back to the map; with both, the plan. */
   const pick = useCallback((p: Pick) => {
     const cur = selRef.current;
+    const t = mapTargetRef.current;
+    if (t) { setMapTarget(null); setSheet('half'); setPanelOpen(true); update({ [t]: p, line: null, station: null } as Partial<Sel>); return; }
     if (cur.a?.id === p.id && !cur.b) { update({ line: null, station: null }); return; } // same place twice
     const next: Partial<Sel> = { line: null, station: null };
     if (!cur.a) next.a = p; else next.b = p;
@@ -300,12 +306,15 @@ export default function App() {
   const fitBox = useCallback((box: [number, number, number, number]) => mapRef.current?.fit(box, true, 0.4), []);
 
   const lineOpen = !!line;
+  const forceTarget = mapTarget ? (mapTarget === 'a' ? 'A' : 'B') as 'A' | 'B' : undefined;
+  useEffect(() => { if (sel.station && sheet === 'peek') { setSheet('half'); setPanelOpen(true); } }, [sel.station]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctx: PluginContext | null = net ? {
     net, sel: { line: sel.line, station: sel.station, a: sel.a, b: sel.b }, me, layers, alerted, vehicles,
     actions: {
       setPlaces: (a, b) => { setTraces([]); update({ a, b, line: null, station: null }); },
       openLine, toggleLayer,
+      pickOnMap: k => { setMapTarget(k); setSheet('peek'); setPanelOpen(true); update({ line: null, station: null }); },
     },
     map: { traces: setTraces, fit: fitBox },
   } : null;
@@ -318,7 +327,12 @@ export default function App() {
     {!net && <div className="cm-loading"><Ribbons /><span><Mark /> Loading the MBTA map…</span></div>}
     {net && <>
       <BarSearch onChoose={choose} next={sel.a ? 'B' : 'A'} />
-      {line && <LineStage key={line.id} net={net} line={line} branch={sel.branch} sel={sel} vehicles={vehicles} alerted={alerted}
+      {mapTarget && !line && !station && <div className="cm-maphint" role="status">
+        <span className={`cm-place-dot ${mapTarget}`} aria-hidden="true" />
+        <span>Tap a station or a line for <b>{mapTarget === 'a' ? 'From' : 'To'}</b></span>
+        <button className="link" onClick={() => { setMapTarget(null); setSheet('half'); }}>Cancel</button>
+      </div>}
+      {line && <LineStage key={line.id} net={net} line={line} branch={sel.branch} sel={sel} forceTarget={forceTarget} vehicles={vehicles} alerted={alerted}
         origins={morph?.line === line.id ? morph.origins : null}
         mapPos={st => (mapRef.current ? mapRef.current.screenOf(st) : null)}
         onBranch={b => update({ branch: b }, false)}
@@ -335,7 +349,7 @@ export default function App() {
             ? <VehiclePanel net={net} id={followId} following={following} onFollow={() => setFollowing(true)}
                 onLine={id => { setFollowId(null); openLine(id); }} onClose={() => setFollowId(null)} />
             : station
-              ? <StationChooser net={net} station={station} sel={sel} onPick={pick} onLine={openLine} onClose={() => update({ station: null })} onCancel={() => update({ station: null })} />
+              ? <StationChooser net={net} station={station} sel={sel} forceTarget={forceTarget} onPick={pick} onLine={openLine} onClose={() => update({ station: null })} onCancel={() => update({ station: null })} />
               : <RegisteredPanels ctx={ctx!} />}
         </div>}
       </aside>}
@@ -502,8 +516,8 @@ const LineList = memo(function LineList({ net, alerted, onLine }: { net: Network
 });
 
 // ---- the line, straightened ---------------------------------------------------------------------------
-function LineStage({ net, line, branch, sel, vehicles, alerted, origins, mapPos, onBranch, onClose, onPick }: {
-  net: Network; line: Line; branch: number; sel: Sel; vehicles: { live: boolean; list: Vehicle[] }; alerted: Record<string, number>;
+function LineStage({ net, line, branch, sel, forceTarget, vehicles, alerted, origins, mapPos, onBranch, onClose, onPick }: {
+  net: Network; line: Line; branch: number; sel: Sel; forceTarget?: 'A' | 'B'; vehicles: { live: boolean; list: Vehicle[] }; alerted: Record<string, number>;
   origins: Record<number, [number, number]> | null; mapPos: (st: Station) => [number, number] | null;
   onBranch: (b: number) => void; onClose: () => void; onPick: (p: Pick) => void;
 }) {
@@ -570,7 +584,7 @@ function LineStage({ net, line, branch, sel, vehicles, alerted, origins, mapPos,
       <p className="cm-sub muted">{MODE_LABEL[line.mode]}{line.frequent ? ' · frequent service' : ''}
         {vehicles.live ? ` · ${here.length} ${line.mode === 'bus' ? 'buses' : line.mode === 'ferry' ? 'boats' : 'trains'} running now` : ''}
         {alerted[line.id] ? ' · ⚠️ service alert' : ''}</p>
-      <p className="cm-sub">Pick a station to {sel.a ? <>end at (<b>B</b>)</> : <>start from (<b>A</b>)</>}.</p>
+      <p className="cm-sub">Pick a station to {(forceTarget ?? (sel.a ? 'B' : 'A')) === 'B' ? <>end at (<b>B</b>)</> : <>start from (<b>A</b>)</>}.</p>
       {choices.length > 1 && <div className="tabs cm-tabs" role="tablist" aria-label="Branches">
         {choices.map(({ p, i }) => <a key={p.id} role="tab" href="#" aria-current={i === current.i ? 'page' : undefined} aria-selected={i === current.i}
           onClick={e => { e.preventDefault(); setOpen(null); onBranch(i); }}>{line.mode === 'bus' ? `to ${p.to || p.name}` : p.name}</a>)}
@@ -595,7 +609,7 @@ function LineStage({ net, line, branch, sel, vehicles, alerted, origins, mapPos,
             </span>
           </button>
           {open === k && <div className="cm-ls-choose">
-            <StationChooser net={net} station={s} sel={sel} onPick={p => leave(() => onPick(p))} onCancel={() => setOpen(null)} compact />
+            <StationChooser net={net} station={s} sel={sel} forceTarget={forceTarget} onPick={p => leave(() => onPick(p))} onCancel={() => setOpen(null)} compact />
           </div>}
         </li>;
       })}
@@ -604,11 +618,11 @@ function LineStage({ net, line, branch, sel, vehicles, alerted, origins, mapPos,
 }
 
 /** A station: start or end here, or at a bus stop next to it; departures below. */
-function StationChooser({ net, station, sel, onPick, onLine, onClose, onCancel, compact }: {
-  net: Network; station: Station; sel: Sel; onPick: (p: Pick) => void; onLine?: (id: string) => void; onClose?: () => void; onCancel?: () => void; compact?: boolean;
+function StationChooser({ net, station, sel, forceTarget, onPick, onLine, onClose, onCancel, compact }: {
+  net: Network; station: Station; sel: Sel; forceTarget?: 'A' | 'B'; onPick: (p: Pick) => void; onLine?: (id: string) => void; onClose?: () => void; onCancel?: () => void; compact?: boolean;
 }) {
   const { data, failed } = useJson<StationInfo>(`${BASE}api/stations/${encodeURIComponent(station.id)}`, 30_000);
-  const target = sel.a && sel.a.id !== station.id ? 'B' : 'A';
+  const target = forceTarget ?? (sel.a && sel.a.id !== station.id ? 'B' : 'A');
   const kind: 'station' | 'stop' = station.rank === 4 ? 'stop' : 'station';
   const rapid = station.lines.map(li => net.lines[li]).filter(l => l.mode !== 'bus');
   const busesHere = station.lines.map(li => net.lines[li]).filter(l => l.mode === 'bus');
