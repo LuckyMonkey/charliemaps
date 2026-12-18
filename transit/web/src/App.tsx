@@ -10,6 +10,7 @@ import { Planner } from './plugins/planner';
 import { Trips } from './plugins/trips';
 import { Share, useIncoming } from './plugins/share';
 import SchematicView from './plugins/schematic/SchematicView';
+import { Mark, Ribbons, Wordmark } from './Brand';
 
 // How it works (owner, 2026-11-15):
 //  map -> click a line -> the map folds into that line's vertical diagram (stations morph into place)
@@ -314,7 +315,7 @@ export default function App() {
   return <>
     <canvas ref={canvasRef} className={`cm-canvas${lineOpen ? ' folded' : ''}`} tabIndex={0}
       aria-label="MBTA map. Drag or use the arrow keys to move, the wheel or plus and minus to zoom. Ctrl+K to find a place." />
-    {!net && <div className="cm-loading muted">Loading the MBTA map…</div>}
+    {!net && <div className="cm-loading"><Ribbons /><span><Mark /> Loading the MBTA map…</span></div>}
     {net && <>
       <BarSearch onChoose={choose} next={sel.a ? 'B' : 'A'} />
       {line && <LineStage key={line.id} net={net} line={line} branch={sel.branch} sel={sel} vehicles={vehicles} alerted={alerted}
@@ -327,6 +328,7 @@ export default function App() {
         <div className="cm-panel-top">
           <button className="link cm-grip" onClick={() => { const next = sheet === 'peek' ? 'half' : sheet === 'half' ? 'full' : 'peek'; setSheet(next); setPanelOpen(next !== 'peek'); }}
             aria-expanded={panelOpen} aria-label={`Sheet: ${sheet}. Change its height`}><span /></button>
+          <Wordmark />
         </div>
         {panelOpen && <div className="cm-panel-body">
           {followId

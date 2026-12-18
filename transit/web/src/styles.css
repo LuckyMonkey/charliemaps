@@ -353,3 +353,89 @@ html .cm-near:hover, html .cm-near:focus-visible { border-color: #c99700; backgr
   .cm-tabs { overflow-x: auto; flex-wrap: nowrap; }
   .cm-status { right: 56px; }
 }
+
+/* ==== Charlie Maps look (0.5): the fare-machine screen ===========================================================
+   A yellow title band, a periwinkle body with pale instruction strips between thin dark rules, big pale bevelled
+   tiles, a dark footer with outlined Back / Cancel. Large plain geometric type. Original ribbon art (Brand.tsx). */
+body.cm {
+  --k-yellow: #EDE65A; --k-yellow-ink: #26261f;
+  --k-panel: #B4C8F0; --k-strip: #C9D6F2; --k-field: #7E99F0;
+  --k-tile: #DDE2F0; --k-tile-hi: #F7F9FF; --k-tile-lo: #97A3C4; --k-tile-ink: #23252b;
+  --k-rule: #2b2f3a; --k-foot: #101221; --k-cancel: #E3262E; --k-line: #3B5FCC;
+  --k-font: "Century Gothic", "URW Gothic", "URW Gothic L", "TeX Gyre Adventor", "Avenir Next", Futura, system-ui, sans-serif;
+}
+body.cm .cm-panel, body.cm .cm-go, body.cm .cm-views, body.cm .cm-zoom, body.cm .cm-sch-focus, body.cm .sch-tools { font-family: var(--k-font); }
+
+/* the panel: band, body */
+body.cm .cm-panel { padding: 0; background: var(--k-field); border: 2px solid var(--k-rule); border-radius: 14px; box-shadow: 0 10px 30px rgba(16, 18, 33, .28); }
+body.cm .cm-panel-top { background: var(--k-yellow); color: var(--k-yellow-ink); min-height: 54px; padding: 0 14px; align-items: center;
+  border-bottom: 3px solid var(--k-line); justify-content: center; position: relative; }
+body.cm .cm-panel-top .cm-wordmark { font-size: 21px; letter-spacing: .01em; }
+body.cm .cm-panel-body { margin: 0; padding: 12px; background: var(--k-field); }
+.cm-wordmark { display: inline-flex; align-items: center; gap: 9px; color: #46443f; font-family: var(--k-font); font-weight: 600; }
+.cm-mark { flex: none; }
+
+/* instruction strips (section headings): pale band between thin dark rules, centred */
+body.cm .cm-h { margin: 4px -12px 2px; padding: 9px 12px; background: var(--k-strip); color: var(--k-tile-ink); text-align: center;
+  font-size: 17px; font-weight: 600; text-transform: none; letter-spacing: 0; border-top: 2px solid var(--k-rule); border-bottom: 2px solid var(--k-rule); }
+
+/* inputs: white wells with a dark rim */
+body.cm .cm-place label, body.cm .cm-save input, body.cm .cm-save select, body.cm .cm-when input[type="time"] {
+  background: #fff; border: 2px solid var(--k-rule); border-radius: 4px; }
+body.cm .cm-place-label { color: #2b2f3a; font-size: 15px; }
+body.cm .cm-place-list { border: 2px solid var(--k-rule); border-radius: 6px; background: var(--k-panel); padding: 6px; display: grid; gap: 6px; }
+
+/* tiles: every choice */
+body.cm .cm-panel .btn, body.cm .cm-card, html body.cm .cm-day, html body.cm .cm-place-list button, body.cm .cm-views .btn, body.cm .cm-zoom .btn, body.cm .sch-tools .btn {
+  font-family: var(--k-font); color: var(--k-tile-ink); background: var(--k-tile); border: 1px solid var(--k-tile-lo); border-radius: 3px;
+  box-shadow: inset 2px 2px 0 var(--k-tile-hi), inset -2px -2px 0 var(--k-tile-lo); text-shadow: none; }
+body.cm .cm-panel .btn:active, body.cm .cm-card:active, html body.cm .cm-day:active { box-shadow: inset -2px -2px 0 var(--k-tile-hi), inset 2px 2px 0 var(--k-tile-lo); }
+body.cm .cm-panel .btn.primary, html body.cm .cm-day.on, body.cm .cm-views .btn.primary, body.cm .sch-tools .btn.primary {
+  background: var(--k-yellow); color: var(--k-yellow-ink); border-color: #9c9433; box-shadow: inset 2px 2px 0 #fffbc4, inset -2px -2px 0 #a59d36; }
+body.cm .cm-when { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+body.cm .cm-when .btn { min-height: 52px; font-size: 17px; }
+body.cm .cm-when input[type="time"] { grid-column: 1 / -1; min-height: 48px; font-size: 19px; padding: 0 10px; }
+html body.cm .cm-card { padding: 14px; gap: 7px; }
+body.cm .cm-leave { color: #10357f; font-size: 21px; }
+body.cm .cm-card-times, body.cm .cm-card-note { color: #33384a; }
+body.cm .cm-chip.walk { background: #fff; }
+
+/* the trip: an info panel like the card readout */
+body.cm .cm-trip { background: var(--k-panel); border: 2px solid var(--k-rule); border-radius: 4px; padding: 10px 12px; }
+body.cm .cm-legs li { border-top-color: rgba(43, 47, 58, .35); }
+body.cm .cm-source { color: #2b2f3a; }
+
+/* footer buttons: outlined on dark (Back white, Cancel red) */
+.k-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin: 12px -12px -12px; padding: 10px 14px; background: var(--k-foot); }
+html .k-back, html .k-cancel { all: unset; box-sizing: border-box; min-height: 48px; min-width: 104px; padding: 0 16px; display: inline-grid; place-items: center;
+  border: 2px solid #fff; border-radius: 6px; color: #fff; font-family: var(--k-font); font-size: 17px; font-weight: 600; cursor: pointer; background: transparent; }
+html .k-cancel { border-color: var(--k-cancel); color: var(--k-cancel); }
+html .k-back:focus-visible, html .k-cancel:focus-visible { box-shadow: 0 0 0 3px var(--k-yellow); }
+
+/* Go: the whole screen is the machine */
+body.cm .cm-go { background: var(--k-field); color: var(--k-tile-ink); padding: 0; gap: 0; grid-template-rows: auto auto 1fr auto; }
+.cm-go-band { background: var(--k-yellow); color: var(--k-yellow-ink); text-align: center; font-size: 24px; font-weight: 600; padding: max(16px, env(safe-area-inset-top)) 16px 14px; border-bottom: 3px solid var(--k-line); }
+.cm-go-readout { background: var(--k-panel); border-bottom: 2px solid var(--k-rule); padding: 18px 20px 22px; text-align: center; }
+body.cm .cm-go-label { margin: 0; font-size: 21px; opacity: 1; }
+body.cm .cm-go-count { margin: 6px 0 0; color: #10357f; }
+body.cm .cm-go-steps { margin: 0; padding: 14px 16px; gap: 8px; align-content: start; }
+body.cm .cm-go-steps li { background: var(--k-tile); border: 1px solid var(--k-tile-lo); border-radius: 3px; padding: 12px 14px;
+  box-shadow: inset 2px 2px 0 var(--k-tile-hi), inset -2px -2px 0 var(--k-tile-lo); }
+body.cm .cm-go-steps li.next { background: var(--k-yellow); }
+body.cm .cm-go .k-foot { margin: 0; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+
+/* ribbons: loading screen and the empty planner */
+.cm-ribbons { display: block; width: 100%; }
+.cm-hello { position: relative; margin: 0 -12px; background: #fff; border-top: 2px solid var(--k-rule); border-bottom: 2px solid var(--k-rule); overflow: hidden; }
+.cm-hello .cm-ribbons { height: 120px; }
+.cm-hello p { position: absolute; right: 14px; bottom: 10px; margin: 0; padding: 6px 10px; background: rgba(255,255,255,.92); border-radius: 6px; font-family: var(--k-font); font-size: 17px; color: #46443f; }
+.cm-loading { background: #fff; font-family: var(--k-font); }
+.cm-loading .cm-ribbons { position: absolute; inset: 0; height: 100%; opacity: .9; }
+.cm-loading span { position: relative; padding: 12px 18px; background: #fff; border-radius: 10px; font-size: 19px; color: #46443f; display: inline-flex; gap: 10px; align-items: center; }
+body.cm .cm-views { background: var(--k-foot); padding: 5px; border-radius: 8px; }
+body.cm .cm-sch-focus { background: var(--k-panel); border: 2px solid var(--k-rule); border-radius: 6px; }
+@media (max-width: 760px) {
+  body.cm .cm-panel-top { min-height: 46px; }
+  body.cm .cm-panel-top .cm-wordmark { font-size: 18px; }
+  body.cm .cm-grip { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); }
+}

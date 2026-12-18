@@ -6,6 +6,7 @@ import { sliceTrack, type Trace } from '../MapView';
 import { getJson } from './api';
 import type { PlaceRef, PluginContext } from './registry';
 import { SaveTrip, useTrips, type SavedTrip } from './trips';
+import { Ribbons } from '../Brand';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
 type Place = { id: string; name: string; lat: number; lon: number };
@@ -126,6 +127,7 @@ export function Planner(ctx: PluginContext) {
       </div>
       <WhenPicker when={when} onChange={setWhen} />
 
+      {!sel.a && !sel.b && <div className="cm-hello"><Ribbons /><p>Where to?</p></div>}
       {!sel.a && !sel.b && me?.signedIn && <NextCommutes trips={trips.list} now={now} onOpen={t => {
         actions.setPlaces(placeOf(t.from), placeOf(t.to));
         if (t.arriveBy) setWhen({ mode: 'arrive', time: t.arriveBy });
@@ -140,7 +142,7 @@ export function Planner(ctx: PluginContext) {
           {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} onOpen={() => setChosen(i)} /></li>)}
         </ol>}
         {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} onBack={() => { setChosen(null); setGo(false); }} onGo={() => setGo(true)} onSaved={trips.reload} />}
-        {it && go && <GoMode it={it} onClose={() => setGo(false)} />}
+        {it && go && <GoMode it={it} onBack={() => setGo(false)} onCancel={() => { setGo(false); setChosen(null); }} />}
       </>}
     </section>
   );
@@ -317,7 +319,7 @@ function TripSteps({ net, it, me, from, to, onBack, onGo, onSaved }: {
   return (
     <div className="cm-trip">
       <div className="cm-trip-head">
-        <button className="link" onClick={onBack}>‹ All options</button>
+        <b>Your trip</b>
         <span className="cm-trip-actions">
           {me?.signedIn && from && to && <button className="btn small" onClick={() => setSaving(s => !s)}>☆ Save</button>}
           <button className="btn small primary" onClick={onGo}>Go</button>
@@ -360,12 +362,13 @@ function TripSteps({ net, it, me, from, to, onBack, onGo, onSaved }: {
         })}
       </ol>
       <p className="cm-source muted">The plan is MBTA's published timetable{live?.asOf ? `; live check ${clock(live.asOf)}` : ''}.</p>
+      <div className="k-foot"><button className="k-back" onClick={onBack}>Go back</button></div>
     </div>
   );
 }
 
 /** Go: a big countdown to leaving, then to each next step, readable at arm's length. */
-function GoMode({ it, onClose }: { it: Itinerary; onClose: () => void }) {
+function GoMode({ it, onBack, onCancel }: { it: Itinerary; onBack: () => void; onCancel: () => void }) {
   const live = useLive(it);
   const now = useNow(1000);
   const steps = it.legs.map((l, i) => ({
@@ -380,13 +383,16 @@ function GoMode({ it, onClose }: { it: Itinerary; onClose: () => void }) {
   const label = now < leave ? 'Leave in' : nextIdx >= 0 ? 'Next step in' : now < it.arr ? 'Arriving in' : 'You have arrived';
   return (
     <div className="cm-go" role="dialog" aria-label="Go">
-      <button className="btn small cm-go-close" onClick={onClose}>Done</button>
-      <p className="cm-go-label">{label}</p>
-      {label !== 'You have arrived' && <p className="cm-go-count" aria-live="polite">{mm}:{ss}</p>}
+      <div className="cm-go-band">Go</div>
+      <div className="cm-go-readout">
+        <p className="cm-go-label">{label}</p>
+        {label !== 'You have arrived' && <p className="cm-go-count" aria-live="polite">{mm}:{ss}</p>}
+      </div>
       <ol className="cm-go-steps">
         {steps.map((s, i) => <li key={i} className={i === nextIdx ? 'next' : s.at <= now ? 'done' : ''}><b>{clock(s.at)}</b> {s.text}</li>)}
         <li><b>{clock(it.arr)}</b> Arrive</li>
       </ol>
+      <div className="k-foot"><button className="k-back" onClick={onBack}>Go back</button><button className="k-cancel" onClick={onCancel}>Cancel</button></div>
     </div>
   );
 }
