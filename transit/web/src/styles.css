@@ -533,3 +533,6 @@ body.cm .cm-trip .k-foot { margin: 0; }
 body.cm .cm-trip .cm-legs li.ride { flex-direction: column; align-items: flex-start; gap: 6px; }
 body.cm .cm-trip .cm-leg-ico { width: auto; flex: none; text-align: left; }
 body.cm .cm-trip .cm-leg-body { width: 100%; }
+/* the shared skin paints a gradient image on every button; the app's own controls are flat */
+html body.cm :is(.cm-stops, .cm-plist, .cm-quick, .cm-linegrid) button, html body.cm :is(.cm-place-btn, .cm-icon-btn, .cm-search-btn, .cm-hello, .cm-place-clear) {
+  background-image: none !important; text-shadow: none; }
