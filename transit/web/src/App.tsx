@@ -4,6 +4,9 @@ import type { Basemap, Layer, Line, Network, Station } from './data';
 import { BASE, loadBasemap, loadNetwork, project } from './data';
 import type { Hit, Trace, Vehicle, View } from './MapView';
 import { MapView, sliceTrack } from './MapView';
+import { plugins, registerPlugin, type PluginContext } from './plugins/registry';
+import { Planner } from './plugins/planner';
+import { Share, Trips } from './plugins/account';
 
 // How it works (owner, 2026-11-15):
 //  map -> click a line -> the map folds into that line's vertical diagram (stations morph into place)
@@ -305,10 +308,9 @@ export default function App() {
             ? <PlanView net={net} a={sel.a as Pick} b={sel.b as Pick} onTraces={setTraces} fit={fitBox} />
             : station
               ? <StationChooser net={net} station={station} sel={sel} onPick={pick} onLine={openLine} onClose={() => update({ station: null })} onCancel={() => update({ station: null })} />
-              : <>
-                <Layers layers={layers} toggle={toggleLayer} />
-                <LineList net={net} alerted={alerted} onLine={openLine} />
-              </>}
+              : <RegisteredPanels net={net} sel={sel} layers={layers} alerted={alerted} vehicles={vehicles}
+                actions={{ pick: place => { if (place) pick(place); }, swap: () => update({ a: sel.b, b: sel.a }), openLine,
+                  toggleLayer: key => { if (LAYERS.some(([id]) => id === key)) toggleLayer(key as Layer); } }} />}
         </div>}
       </aside>}
       {!lineOpen && <div className="cm-zoom" role="group" aria-label="Zoom">
@@ -319,9 +321,32 @@ export default function App() {
         <NearMe net={net} onFound={(s, x, y) => { update({ station: s.id }); mapRef.current?.flyTo({ cx: x, cy: y, scale: 0.5 }); }} />
       </div>}
       {!lineOpen && <Status net={net} vehicles={vehicles} live={layers.has('live')} />}
+      <FeedWarning />
       {tip && !lineOpen && <Tooltip tip={tip} net={net} />}
     </>}
   </>;
+}
+
+function FeedWarning() {
+  const { data } = useJson<{ stale?: boolean; end?: string }>(`${BASE}api/v1/feed`, 300_000);
+  if (!data?.stale) return null;
+  return <div className="cm-feed-warning" role="status">Timetable out of date{data.end ? ` (ends ${data.end})` : ''}</div>;
+}
+
+function RegisteredPanels({ net, sel, layers, alerted, vehicles, actions }: {
+  net: Network; sel: Sel; layers: Set<Layer>; alerted: Record<string, number>;
+  vehicles: { live: boolean; asOf: number | null; list: Vehicle[] }; actions: PluginContext['actions'];
+}) {
+  const ctx: PluginContext = { net, sel, actions };
+  return <div className="cm-registered-panels">{plugins().map(plugin => {
+    if (!plugin.panel) return null;
+    const Panel = plugin.panel;
+    if (plugin.id === 'layers') return <section key={plugin.id}><Layers layers={layers} toggle={key => actions.toggleLayer(key)} /></section>;
+    if (plugin.id === 'lines') return <section key={plugin.id}><LineList net={net} alerted={alerted} onLine={actions.openLine} /></section>;
+    if (plugin.id === 'alerts') return <section key={plugin.id}>{Object.keys(alerted).length > 0 && <p className="notice warn">⚠️ {Object.keys(alerted).length} service alert{Object.keys(alerted).length === 1 ? '' : 's'}</p>}</section>;
+    if (plugin.id === 'vehicles') return <section key={plugin.id}>{vehicles.live && <p className="cm-sub muted">📡 {vehicles.list.length} live vehicles</p>}</section>;
+    return <section key={plugin.id}><Panel {...ctx} /></section>;
+  })}</div>;
 }
 
 // ---- the bar search (the house fsearch box, in the app bar) -------------------------------------------
@@ -756,11 +781,19 @@ function Tooltip({ tip, net }: { tip: { hit: Hit; x: number; y: number }; net: N
 
 function Status({ net, vehicles, live }: { net: Network; vehicles: { live: boolean; asOf: number | null; list: Vehicle[] }; live: boolean }) {
   return <div className="cm-status">
+    <ViewSwitcher />
     {live && (vehicles.asOf ? (vehicles.live
       ? <span className="chip live">{vehicles.list.length} vehicles · {clock(vehicles.asOf)}</span>
       : <span className="chip">Live feed stale</span>) : <span className="chip">Live feed connecting…</span>)}
     <span className="cm-credit">Schedule: MBTA {net.feed.version.split(',')[0]} · Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors</span>
   </div>;
+}
+
+function ViewSwitcher() {
+  const views = plugins().filter(plugin => plugin.view);
+  const [active, setActive] = useState('geographic');
+  if (views.length < 2) return null;
+  return <div className="cm-view-switcher" role="group" aria-label="Map view">{views.map(plugin => <button key={plugin.id} className={`btn small${active === plugin.id ? ' primary' : ''}`} onClick={() => setActive(plugin.id)}>{plugin.view?.title ?? plugin.title}</button>)}</div>;
 }
 
 function NearMe({ net, onFound }: { net: Network; onFound: (s: Station, x: number, y: number) => void }) {
@@ -833,6 +866,21 @@ function LiveOnLine({ net, line, stops, dir, vehicles, rows, strip }: {
       title={`#${v.label} ${v.status === 'STOPPED_AT' ? 'at' : 'to'} ${net.stationById.get(v.station ?? '')?.name ?? ''}`}>{up ? '▲' : '▼'}</span>)}
   </div>;
 }
+
+// The registry is deliberately data-only: App owns the map state and each panel receives the
+// narrow contract. A later schematic plugin can register another view without changing App.
+const EmptyPanel = () => null;
+function registerWebPlugins() {
+  registerPlugin({ id: 'planner', title: 'Plan', order: 10, icon: '🧭', panel: Planner });
+  registerPlugin({ id: 'layers', title: 'Layers', order: 20, panel: EmptyPanel });
+  registerPlugin({ id: 'lines', title: 'Lines', order: 30, panel: EmptyPanel });
+  registerPlugin({ id: 'alerts', title: 'Alerts', order: 40, panel: EmptyPanel });
+  registerPlugin({ id: 'vehicles', title: 'Live vehicles', order: 50, panel: EmptyPanel });
+  registerPlugin({ id: 'trips', title: 'Saved trips', order: 60, panel: Trips });
+  registerPlugin({ id: 'share', title: 'Share', order: 70, panel: Share });
+  registerPlugin({ id: 'geographic', title: 'Map', order: 100, view: { id: 'geographic', title: 'Map', component: EmptyPanel as React.ComponentType<{ net: Network }> } });
+}
+registerWebPlugins();
 
 // ---- one vehicle, followed ---------------------------------------------------------------------------
 function VehiclePanel({ net, id, following, onFollow, onLine, onClose }: {

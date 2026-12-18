@@ -1,7 +1,11 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import AppBar from './AppBar';
 import './styles.css';
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing Charlie Maps root');
+const bar = document.getElementById('appbar-root');
+if (!bar) throw new Error('Missing Charlie Maps app bar root');
+createRoot(bar).render(<React.StrictMode><AppBar /></React.StrictMode>);
 createRoot(root).render(<React.StrictMode><App /></React.StrictMode>);
