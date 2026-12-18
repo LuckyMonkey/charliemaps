@@ -1,79 +1,51 @@
 import { useEffect, useMemo, useState } from 'react';
+import { project } from '../data';
+import type { Trace } from '../MapView';
 import type { PluginContext } from './registry';
-import { getJson, apiPath } from './api';
+import { apiPath, getJson } from './api';
 
-type SearchResult = { id: string; name: string; type?: 'station' | 'stop' | 'route'; detail?: string };
-type Place = { id?: string; lat?: number; lon?: number; label: string };
-type Leg = { kind: string; route?: string; short?: string; color?: string; dep?: number; arr?: number; duration?: number; stops?: unknown[]; replaces?: string };
+type SearchLine = { id: string; short: string; name: string; color: string; text?: string; mode: string };
+type SearchResult = { id: string; name: string; type: 'station' | 'stop' | 'route'; detail: string; lat: number | null; lon: number | null; lines: SearchLine[] };
+type Place = { id?: string; lat?: number; lon?: number; label: string; kind?: 'station' | 'stop' };
+type Leg = { kind: string; route?: string; short?: string; color?: string; text?: string; mode?: string; dep?: number; arr?: number; duration?: number; seconds?: number; stops?: Place[]; from: Place; to: Place; headsign?: string; trip?: string; replaces?: string; shuttle?: boolean };
 type Itinerary = { dep: number; arr: number; leaveAt?: number; duration: number; transfers: number; walkS?: number; legs: Leg[]; notes?: string[] };
+type Live = { asOf?: number; legs: { status: string; depDelta: number | null; depPredicted: number | null; vehicle: { label: string } | null; instead: { dep: number } | null }[] };
+type SavedTrip = { id: string; name: string; from: Place; to: Place; arriveBy?: string; days?: number[] };
 
 const recentKey = 'charliemaps.recent';
-const when = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-const left = (t: number) => { const n = Math.ceil((t * 1000 - Date.now()) / 60000); return n <= 0 ? 'now' : `${n} min`; };
+const time = (s: number) => new Date(s * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const mins = (s: number) => `${Math.max(1, Math.round(s / 60))} min`;
+const countdown = (s: number) => { const n = Math.ceil((s * 1000 - Date.now()) / 60000); return n <= 0 ? 'now' : n <= 60 ? `${n} min` : time(s); };
 const placeParam = (p: Place) => p.id ?? (p.lat !== undefined && p.lon !== undefined ? `ll:${p.lat},${p.lon}` : '');
 
-export function Planner({ sel, actions }: PluginContext) {
-  const [from, setFrom] = useState<Place | null>(sel.a ? { id: sel.a.id, label: sel.a.name } : null);
-  const [to, setTo] = useState<Place | null>(sel.b ? { id: sel.b.id, label: sel.b.name } : null);
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [mode, setMode] = useState<'depart' | 'arrive'>('depart');
-  const [at, setAt] = useState('');
-  const [its, setIts] = useState<Itinerary[]>([]);
-  const [selected, setSelected] = useState<Itinerary | null>(null);
-  const [go, setGo] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [recent, setRecent] = useState<Place[]>(() => { try { return JSON.parse(localStorage.getItem(recentKey) ?? '[]') as Place[]; } catch { return []; } });
-  const target = from ? 'to' : 'from';
-
-  useEffect(() => { setFrom(sel.a ? { id: sel.a.id, label: sel.a.name } : null); setTo(sel.b ? { id: sel.b.id, label: sel.b.name } : null); }, [sel.a, sel.b]);
-  useEffect(() => {
-    if (query.trim().length < 2) { setResults([]); return; }
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => getJson<SearchResult[] | { results: SearchResult[] }>(`api/v1/search?q=${encodeURIComponent(query.trim())}`, { signal: controller.signal })
-      .then(data => setResults(Array.isArray(data) ? data : data.results ?? [])).catch(() => setResults([])), 180);
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [query]);
-  useEffect(() => { const timer = window.setInterval(() => { setIts(current => [...current]); if (go) setSelected(current => current ? { ...current } : current); }, go ? 1_000 : 15_000); return () => clearInterval(timer); }, [go]);
-
-  const choose = (p: SearchResult) => {
-    const place = { id: p.id, label: p.name };
-    if (target === 'from') { setFrom(place); actions.pick({ id: p.id, name: p.name, kind: p.type === 'stop' ? 'stop' : 'station' }); }
-    else { setTo(place); actions.pick({ id: p.id, name: p.name, kind: p.type === 'stop' ? 'stop' : 'station' }); }
-    const next = [place, ...recent.filter(x => x.id !== place.id)].slice(0, 8); setRecent(next); localStorage.setItem(recentKey, JSON.stringify(next)); setQuery('');
-  };
-  const locate = () => navigator.geolocation?.getCurrentPosition(pos => {
-    const place = { lat: pos.coords.latitude, lon: pos.coords.longitude, label: 'Current location' };
-    if (target === 'from') setFrom(place); else setTo(place); setQuery('');
-  }, () => setError('Location is off. Allow location to use Current location.'));
-  const plan = async () => {
-    if (!from || !to) return;
-    setError(null); setSelected(null);
-    const params = new URLSearchParams({ from: placeParam(from), to: placeParam(to), mode, count: '5' });
-    if (at) params.set('at', String(Math.floor(new Date(`1970-01-01T${at}`).getTime() / 1000)));
-    try {
-      let response = await fetch(apiPath(`api/v1/plan?${params}`));
-      if (response.status === 404) response = await fetch(apiPath(`api/plan?from=${encodeURIComponent(placeParam(from))}&to=${encodeURIComponent(placeParam(to))}`));
-      if (!response.ok) throw new Error(response.status === 401 ? 'Please sign in to use this feature.' : 'Planning is temporarily unavailable.');
-      const data = await response.json() as { itineraries?: Itinerary[] }; setIts(data.itineraries ?? []);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Planning is temporarily unavailable.'); }
-  };
-  const swap = () => { const next = from; setFrom(to); setTo(next); actions.swap(); };
-  const chips = useMemo(() => selected?.legs ?? [], [selected]);
-  return <section className="cm-planner" aria-label="Plan a trip">
-    <div className="cm-planner-fields">
-      <label><span>From</span><input value={from?.label ?? ''} onChange={e => { setFrom(null); setQuery(e.target.value); }} placeholder="Where from?" /></label>
-      <button className="btn small cm-swap" onClick={swap} aria-label="Swap from and to">⇅</button>
-      <label><span>To</span><input value={to?.label ?? ''} onChange={e => { setTo(null); setQuery(e.target.value); }} placeholder="Where to?" /></label>
-    </div>
-    <div className="cm-planner-actions"><button className="btn small" onClick={locate}>📍 Current location</button>{recent.length > 0 && <span className="muted">Recent: {recent.slice(0, 3).map(p => <button key={p.label} className="link" onClick={() => target === 'from' ? setFrom(p) : setTo(p)}>{p.label}</button>)}</span>}</div>
-    {query && <ul className="cm-planner-search">{results.map(r => <li key={`${r.type}-${r.id}`}><button className="link" onClick={() => choose(r)}>{r.name}<small>{r.detail}</small></button></li>)}</ul>}
-    <div className="cm-when"><button className={`btn small${mode === 'depart' && !at ? ' primary' : ''}`} onClick={() => { setMode('depart'); setAt(''); }}>Leave now</button><button className={`btn small${mode === 'depart' && at ? ' primary' : ''}`} onClick={() => setMode('depart')}>Depart at</button><button className={`btn small${mode === 'arrive' ? ' primary' : ''}`} onClick={() => setMode('arrive')}>Arrive by</button>{(at || mode === 'arrive') && <input type="time" value={at} onChange={e => setAt(e.target.value)} aria-label="Trip time" />}</div>
-    <button className="primary cm-plan-button" disabled={!from || !to} onClick={plan}>Plan trip</button>
-    {error && <p className="notice warn">{error}</p>}
-    {its.map((it, i) => <button className="cm-itinerary" key={`${it.dep}-${i}`} onClick={() => setSelected(it)}><b>{it.leaveAt ? (it.leaveAt * 1000 > Date.now() ? `Leave in ${left(it.leaveAt)}` : `Leave at ${when(it.leaveAt)}`) : `Leave at ${when(it.dep)}`}</b><span>{when(it.dep)}–{when(it.arr)} · {Math.round(it.duration / 60)} min</span><span className="cm-leg-chips">{it.legs.map((leg, k) => <span className={`cm-leg-chip${leg.kind === 'shuttle' ? ' shuttle' : ''}`} key={k}>{leg.kind === 'walk' ? `Walk ${Math.max(1, Math.round((leg.duration ?? 60) / 60))} min` : leg.short ?? leg.route ?? 'Ride'}{leg.replaces ? ` · replaces ${leg.replaces}` : ''}</span>)}</span></button>)}
-    {selected && <div className="cm-trip-detail"><h3>Trip steps <span><button className="btn small" onClick={() => setGo(!go)}>{go ? 'Stop Go' : 'Go'}</button> <button className="link" onClick={() => setSelected(null)}>Close</button></span></h3>{go && <p className="cm-share-banner"><b>{selected.leaveAt && selected.leaveAt * 1000 > Date.now() ? `Leaving in ${left(selected.leaveAt)}` : 'Next step now'}</b></p>}{chips.map((leg, i) => <p key={i}><b>{leg.kind === 'walk' ? 'Walk' : leg.kind === 'shuttle' ? 'Shuttle' : 'Ride'}</b> {leg.short ?? leg.route ?? ''}{leg.stops ? ` · ${leg.stops.length} stops` : ''} {leg.dep ? ` · ${when(leg.dep)}` : ''}</p>)}<p className="muted">Live check updates delays, cancellations, and vehicles.</p></div>}
-  </section>;
+function todayTime(value: string): number {
+  const [hours, minutes] = value.split(':').map(Number); const now = new Date();
+  const chosen = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, 0, 0);
+  if (chosen.getTime() < now.getTime() - 12 * 60 * 60 * 1000) chosen.setDate(chosen.getDate() + 1);
+  return Math.floor(chosen.getTime() / 1000);
 }
 
-export function registerPlanner(): void { /* registration lives beside the component for simple tree-shaking */ }
+function PlaceField({ label, value, onChange, onPick, recent, saved }: { label: string; value: Place | null; onChange: (v: string) => void; onPick: (p: Place) => void; recent: Place[]; saved: Place[] }) {
+  const [focused, setFocused] = useState(false); const [active, setActive] = useState(0); const [results, setResults] = useState<SearchResult[]>([]); const query = value?.label ?? '';
+  useEffect(() => { if (query.trim().length < 2) { setResults([]); return; } const ctl = new AbortController(); const timer = window.setTimeout(() => getJson<{ results: SearchResult[] }>(`api/v1/search?q=${encodeURIComponent(query.trim())}`, { signal: ctl.signal }).then(d => { setResults(d.results ?? []); setActive(0); }).catch(() => undefined), 180); return () => { ctl.abort(); clearTimeout(timer); }; }, [query]);
+  const pickResult = (r: SearchResult) => onPick({ id: r.id, label: r.name, kind: r.type === 'stop' ? 'stop' : 'station', ...(r.lat !== null && r.lon !== null ? { lat: r.lat, lon: r.lon } : {}) });
+  const options = query.trim() ? results : [...saved, ...recent.filter(r => !saved.some(s => s.label === r.label))].slice(0, 8);
+  return <div className="cm-place-field"><label><span>{label}</span><input value={query} placeholder={label === 'From' ? 'Where are you starting?' : 'Where are you going?'} onFocus={() => setFocused(true)} onChange={e => onChange(e.target.value)} onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(options.length - 1, a + 1)); } if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)); } if (e.key === 'Enter' && options[active]) { e.preventDefault(); const r = options[active]; if ('name' in r) pickResult(r); else onPick(r); setFocused(false); } if (e.key === 'Escape') { setFocused(false); (e.target as HTMLInputElement).blur(); } }} aria-label={label} autoComplete="off" /></label>{focused && <ul className="cm-place-menu" role="listbox"><li><button onMouseDown={() => navigator.geolocation?.getCurrentPosition(p => onPick({ lat: p.coords.latitude, lon: p.coords.longitude, label: 'Current location' }), () => onPick({ label: 'Location unavailable — allow access' }))}>📍 Current location</button></li>{!query && !options.length && <li className="muted">No saved or recent places yet.</li>}{options.map((r, i) => { const search = 'name' in r; return <li key={`${search ? r.id : r.label}-${i}`}><button className={i === active ? 'active' : ''} onMouseDown={e => { e.preventDefault(); search ? pickResult(r as SearchResult) : onPick(r as Place); setFocused(false); }}><b>{search ? (r as SearchResult).name : (r as Place).label}</b><small>{search ? (r as SearchResult).detail : 'Saved or recent place'}</small></button></li>; })}</ul>}</div>;
+}
+
+function WhenPicker({ mode, at, setMode, setAt }: { mode: 'depart' | 'arrive'; at: string; setMode: (m: 'depart' | 'arrive') => void; setAt: (v: string) => void }) { return <div className="cm-when" aria-label="When to travel"><button className={`btn small${mode === 'depart' && !at ? ' primary' : ''}`} onClick={() => { setMode('depart'); setAt(''); }}>Leave now</button><label className="btn small"><input type="radio" checked={mode === 'depart' && !!at} onChange={() => setMode('depart')} /> Depart at <input type="time" value={mode === 'depart' ? at : ''} onChange={e => { setMode('depart'); setAt(e.target.value); }} /></label><label className="btn small"><input type="radio" checked={mode === 'arrive' && !!at} onChange={() => setMode('arrive')} /> Arrive by <input type="time" value={mode === 'arrive' ? at : ''} onChange={e => { setMode('arrive'); setAt(e.target.value); }} /></label></div>; }
+
+function LegChips({ legs }: { legs: Leg[] }) { return <div className="cm-leg-chips">{legs.map((l, i) => l.kind === 'walk' ? <span className="cm-leg-chip" key={i}>🚶 {mins(l.seconds ?? l.duration ?? 0)}</span> : <span key={i} className={`cm-leg-chip${l.shuttle || l.mode === 'shuttle' || l.route?.startsWith('Shuttle-') ? ' shuttle' : ''}`} style={!l.shuttle && l.mode !== 'shuttle' ? { background: l.color, color: l.text ?? '#fff' } : undefined}>{l.shuttle || l.mode === 'shuttle' || l.route?.startsWith('Shuttle-') ? `Shuttle${l.replaces ? ` replaces ${l.replaces}` : ''}` : (l.short ?? l.route ?? 'Ride')}</span>)}</div>; }
+function ItineraryCard({ it, onSelect }: { it: Itinerary; onSelect: () => void }) { return <button className="cm-itinerary" onClick={onSelect}><div className="cm-row-between"><b>{it.leaveAt ? `Leave in ${countdown(it.leaveAt)}` : `Leave at ${time(it.dep)}`}</b><b>{time(it.dep)}–{time(it.arr)}</b></div><span>{mins(it.duration)} · {it.transfers ? `${it.transfers} transfer${it.transfers > 1 ? 's' : ''}` : 'direct'}</span><LegChips legs={it.legs} />{it.notes?.map(n => <small className="cm-leg-alert" key={n}>⚠️ {n}</small>)}</button>; }
+
+function GoMode({ it }: { it: Itinerary }) { const [now, setNow] = useState(Date.now()); useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []); const left = Math.max(0, Math.ceil(((it.leaveAt ?? it.dep) * 1000 - now) / 1000)); return <div className="cm-go-mode"><strong>Leave in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</strong><span>Next: {it.legs[0]?.kind === 'walk' ? `walk to ${it.legs[0].to.label}` : `board ${it.legs[0]?.short ?? 'your ride'}`}</span></div>; }
+function TripSteps({ it, live, onClose, go, setGo }: { it: Itinerary; live: Live | null; onClose: () => void; go: boolean; setGo: (v: boolean) => void }) { let ride = -1; return <div className="cm-trip-detail"><div className="cm-row-between"><h3>Trip steps</h3><button className="link" onClick={onClose}>Close</button></div><button className="btn primary cm-go-button" onClick={() => setGo(!go)}>{go ? 'Stop Go mode' : 'Go mode'}</button>{go && <GoMode it={it} />}<ol className="cm-legs">{it.legs.map((l, i) => { if (l.kind === 'walk') return <li className="walk" key={i}>🚶 Walk {mins(l.seconds ?? 0)} to {l.to.label}</li>; ride++; const v = live?.legs[ride]; const late = v?.depDelta && Math.abs(v.depDelta) >= 60 ? `${v.depDelta > 0 ? '+' : ''}${Math.round(v.depDelta / 60)} min late` : null; return <li className="ride" key={i} style={{ '--line': l.color } as React.CSSProperties}><b>{time(l.dep ?? 0)} · Board {l.short ?? l.route} toward {l.headsign ?? 'your destination'}</b><span>Ride {(l.stops?.length ?? 1) - 1} stops · get off at {l.to.label} ({time(l.arr ?? l.dep ?? 0)})</span>{late && <small className="notice warn">{late}</small>}{v?.status === 'cancelled' && <small className="notice bad">cancelled{v.instead ? ` — next: ${time(v.instead.dep)}` : ''}</small>}{v?.vehicle && <small className="muted">Vehicle {v.vehicle.label}</small>}</li>; })}</ol></div>; }
+
+export function Planner({ net, sel, actions, onTraces = () => undefined, fit = () => undefined }: PluginContext & { onTraces?: (t: Trace[]) => void; fit?: (b: [number, number, number, number]) => void }) {
+  const [from, setFrom] = useState<Place | null>(sel.a ? { id: sel.a.id, label: sel.a.name, kind: sel.a.kind } : null); const [to, setTo] = useState<Place | null>(sel.b ? { id: sel.b.id, label: sel.b.name, kind: sel.b.kind } : null); const [recent, setRecent] = useState<Place[]>(() => { try { return JSON.parse(localStorage.getItem(recentKey) ?? '[]') as Place[]; } catch { return []; } }); const [saved, setSaved] = useState<SavedTrip[]>([]); const [mode, setMode] = useState<'depart' | 'arrive'>('depart'); const [at, setAt] = useState(''); const [its, setIts] = useState<Itinerary[]>([]); const [selected, setSelected] = useState<Itinerary | null>(null); const [live, setLive] = useState<Live | null>(null); const [go, setGo] = useState(false); const [error, setError] = useState<string | null>(null); const [, setTick] = useState(Date.now());
+  useEffect(() => { setFrom(sel.a ? { id: sel.a.id, label: sel.a.name, kind: sel.a.kind } : null); setTo(sel.b ? { id: sel.b.id, label: sel.b.name, kind: sel.b.kind } : null); }, [sel.a, sel.b]); useEffect(() => { getJson<{ trips: SavedTrip[] }>('api/v1/trips').then(d => setSaved(d.trips ?? [])).catch(() => undefined); const t = setInterval(() => setTick(Date.now()), 15_000); return () => clearInterval(t); }, []);
+  const places = useMemo(() => saved.flatMap(t => [t.from, t.to]), [saved]); const choose = (set: (p: Place) => void, p: Place) => { set(p); if (p.id) actions.pick({ id: p.id, name: p.label, kind: p.kind ?? 'station' }); const next = [p, ...recent.filter(x => x.label !== p.label)].slice(0, 8); setRecent(next); localStorage.setItem(recentKey, JSON.stringify(next)); };
+  const plan = async () => { if (!from || !to) return; setError(null); setSelected(null); const q = new URLSearchParams({ from: placeParam(from), to: placeParam(to), mode, count: '5' }); if (at) q.set('at', String(todayTime(at))); try { const d = await getJson<{ itineraries?: Itinerary[] }>(`api/v1/plan?${q}`); setIts(d.itineraries ?? []); } catch { setError('Planning is temporarily unavailable.'); } };
+  useEffect(() => { if (!selected) { onTraces([]); setLive(null); return; } const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]; const traces: Trace[] = []; for (const l of selected.legs) { const ax = l.from.lat !== undefined && l.from.lon !== undefined ? project(net, l.from.lat, l.from.lon) : [0, 0]; const bx = l.to.lat !== undefined && l.to.lon !== undefined ? project(net, l.to.lat, l.to.lon) : ax; const pts = new Float32Array([ax[0], ax[1], bx[0], bx[1]]); for (let i = 0; i < pts.length; i += 2) { box[0] = Math.min(box[0], pts[i]); box[1] = Math.min(box[1], pts[i + 1]); box[2] = Math.max(box[2], pts[i]); box[3] = Math.max(box[3], pts[i + 1]); } traces.push({ color: l.color ?? '#1d1d1f', walk: l.kind === 'walk', pts }); } onTraces(traces); if (Number.isFinite(box[0])) fit(box); const rides = selected.legs.filter(l => l.kind === 'ride' && l.trip); const legs = rides.map(l => [l.trip, l.from.id, l.to.id, l.dep, l.arr, l.route].join('|')).join(','); const check = () => fetch(apiPath(`api/v1/plan/live?legs=${encodeURIComponent(legs)}`)).then(r => r.json()).then(setLive).catch(() => undefined); if (legs) void check(); const timer = setInterval(() => { if (legs) void check(); }, 30_000); return () => { clearInterval(timer); onTraces([]); }; }, [selected, net, fit, onTraces]);
+  return <section className="cm-planner" aria-label="Plan a trip"><div className="cm-planner-fields"><PlaceField label="From" value={from} onChange={v => setFrom(v ? { label: v } : null)} onPick={p => choose(setFrom, p)} recent={recent} saved={places} /><button className="btn small cm-swap" onClick={() => { const n = from; setFrom(to); setTo(n); actions.swap(); }} aria-label="Swap from and to">⇅</button><PlaceField label="To" value={to} onChange={v => setTo(v ? { label: v } : null)} onPick={p => choose(setTo, p)} recent={recent} saved={places} /></div><WhenPicker mode={mode} at={at} setMode={setMode} setAt={setAt} /><button className="btn primary cm-plan-button" disabled={!from || !to} onClick={() => void plan()}>Plan trip</button>{error && <p className="notice warn">{error}</p>}{its.map((it, i) => <ItineraryCard key={i} it={it} onSelect={() => setSelected(it)} />)}{selected && <TripSteps it={selected} live={live} onClose={() => setSelected(null)} go={go} setGo={setGo} />}</section>;
+}

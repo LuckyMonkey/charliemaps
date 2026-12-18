@@ -7,11 +7,13 @@ export type View = { cx: number; cy: number; scale: number }; // world centre (m
 export type Vehicle = {
   id: string; label: string; route: string; dir: number | null; lat: number; lon: number;
   bearing: number | null; status: string; station: string | null; ts: number; x: number; y: number;
+  source?: 'scheduled' | 'predicted' | 'gps'; delay?: number | null; added?: boolean;
 };
 export type Hit = { kind: 'station'; station: Station } | { kind: 'line'; line: Line } | { kind: 'vehicle'; vehicle: Vehicle } | null;
 /** A ride or walk drawn on the map: points in world metres. */
 export type Trace = { color: string; walk: boolean; pts: Float32Array };
 export type Pin = { label: 'A' | 'B'; x: number; y: number };
+export type PersonMarker = { id: string; name: string; x: number; y: number; ts: number };
 
 type Callbacks = {
   onPick: (hit: Hit) => void;
@@ -45,6 +47,7 @@ export class MapView {
   labelStops: Set<number> | null = null;
   traces: Trace[] = [];
   pins: Pin[] = [];
+  people: PersonMarker[] = [];
   hover: Hit = null;
   big = false;
   vehicles: Vehicle[] = [];
@@ -540,6 +543,7 @@ export class MapView {
     this.drawStations(z, moving);
     if (this.layers.has('live')) this.drawVehicles(z);
     this.drawPins();
+    this.drawPeople();
     if (this.wanted && !this.inFlight && !moving) { this.wanted = false; this.requestStatic(key); }
   }
 
@@ -716,8 +720,13 @@ export class MapView {
         ctx.fillStyle = INK; ctx.fill();
       }
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = bus ? COLORS.bus : line.color; ctx.fill();
+      ctx.fillStyle = bus ? COLORS.bus : line.color;
+      if (v.source === 'scheduled') { ctx.fillStyle = '#fff'; ctx.fill(); } else ctx.fill();
       ctx.lineWidth = 1.8; ctx.strokeStyle = bus ? INK : '#ffffff'; ctx.stroke();
+      if (v.added) { ctx.setLineDash([3, 2]); ctx.strokeStyle = INK; ctx.stroke(); ctx.setLineDash([]); }
+      if (v.delay !== null && v.delay !== undefined && v.delay >= 60) {
+        ctx.font = `700 ${Math.max(10, 11 * big)}px ${FONT}`; ctx.fillStyle = INK; ctx.fillText(`+${Math.round(v.delay / 60)}`, x + r + 4, y - r - 2);
+      }
       if (this.selectedVehicle === v.id) {
         ctx.beginPath(); ctx.arc(x, y, r + 7, 0, Math.PI * 2);
         ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
@@ -757,6 +766,8 @@ export class MapView {
     requestAnimationFrame(tick);
   }
 
+  setPeople(list: PersonMarker[]) { this.people = list; this.invalidate(); }
+
   /** True while the person is dragging or pinching (following pauses). */
   get interacting() { return this.pointers.size > 0; }
 
@@ -775,6 +786,18 @@ export class MapView {
       ctx.font = `800 13px ${FONT}`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(p.label, x, y - 23);
+    }
+  }
+
+  private drawPeople() {
+    const ctx = this.ctx;
+    for (const person of this.people) {
+      const [x, y] = this.toScreen(person.x, person.y);
+      if (x < -40 || y < -40 || x > this.w + 40 || y > this.h + 40) continue;
+      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = '#2b7a6b'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillStyle = INK; ctx.fillText(`${person.name} · ${Math.max(0, Math.round((Date.now() - person.ts) / 60000))} min ago`, x + 10, y - 4);
     }
   }
 }

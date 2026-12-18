@@ -2,8 +2,9 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from 'react-dom';
 import type { Basemap, Layer, Line, Network, Station } from './data';
 import { BASE, loadBasemap, loadNetwork, project } from './data';
-import type { Hit, Trace, Vehicle, View } from './MapView';
+import type { Hit, PersonMarker, Trace, Vehicle, View } from './MapView';
 import { MapView, sliceTrack } from './MapView';
+import { useFocusedLine } from './timetable';
 import { plugins, registerPlugin, type PluginContext } from './plugins/registry';
 import { Planner } from './plugins/planner';
 import { Share, Trips } from './plugins/account';
@@ -100,13 +101,16 @@ export default function App() {
   const [layers, setLayers] = useState<Set<Layer>>(() => new Set(['subway', 'rail', 'ferry', 'bus', 'live']));
   const big = false;
   const [vehicles, setVehicles] = useState<{ live: boolean; asOf: number | null; list: Vehicle[] }>({ live: false, asOf: null, list: [] });
-  const [alerted, setAlerted] = useState<Record<string, number>>({});
+  const [alerted] = useState<Record<string, number>>({});
   const [tip, setTip] = useState<{ hit: Hit; x: number; y: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
+  const [sheet, setSheet] = useState<'peek' | 'half' | 'full'>('half');
   const [morph, setMorph] = useState<{ line: string; origins: Record<number, [number, number]> } | null>(null);
   const [traces, setTraces] = useState<Trace[]>([]);
   const [followId, setFollowId] = useState<string | null>(null);
   const [following, setFollowing] = useState(true);
+  const focused = useFocusedLine(net, sel.line);
+  const { data: shares } = useJson<{ incoming?: { id: string; name: string; lat: number; lon: number; ts: number }[] }>(`${BASE}api/v1/shares`, 15_000);
   const mapRef = useRef<MapView | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<View | null>(null);
@@ -244,32 +248,22 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, [net]);
 
-  // live vehicles over one SSE stream (the server polls MBTA; browsers never do)
+  // Timetable positions are always shown for the focused line; live is only the difference from them.
   useEffect(() => {
-    if (!net) return;
-    let es: EventSource | null = null;
-    let poll = 0;
-    let failures = 0;
-    const apply = (snap: { live: boolean; asOf: number | null; vehicles: Omit<Vehicle, 'x' | 'y'>[] }) => setVehicles({
-      live: snap.live, asOf: snap.asOf,
-      list: snap.vehicles.map(v => { const [x, y] = project(net, v.lat, v.lon); return { ...v, x, y }; }),
+    if (!net || !sel.line) { setVehicles({ live: false, asOf: null, list: [] }); return; }
+    setVehicles({ live: !!focused.live?.live, asOf: focused.live?.asOf ?? null, list: focused.vehicles.map(v => {
+      const [lat, lon] = [0, 0];
+      return { id: v.trip, label: v.label ?? v.headsign, route: sel.line!, dir: null, lat, lon, bearing: null,
+        status: v.source, station: v.from, ts: Date.now(), x: v.x, y: v.y, source: v.source, delay: v.delay, added: v.added } as Vehicle;
+    }) });
+  }, [focused.vehicles, focused.live, net, sel.line]);
+  useEffect(() => {
+    if (!mapRef.current || !net) return;
+    const people: PersonMarker[] = (shares?.incoming ?? []).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon)).map(p => {
+      const [x, y] = project(net, p.lat, p.lon); return { id: p.id, name: p.name, x, y, ts: p.ts };
     });
-    const startPolling = () => {
-      const tick = () => fetch(`${BASE}api/vehicles`).then(r => (r.ok ? r.json() : null)).then(s => s && apply(s)).catch(() => undefined);
-      void tick();
-      poll = window.setInterval(tick, 20_000);
-    };
-    if ('EventSource' in window) {
-      es = new EventSource(`${BASE}api/events`);
-      es.addEventListener('vehicles', e => { failures = 0; apply(JSON.parse((e as MessageEvent).data)); });
-      es.addEventListener('alerts', e => setAlerted(JSON.parse((e as MessageEvent).data).alerted ?? {}));
-      es.onerror = () => { failures++; if (failures > 3 && es) { es.close(); es = null; startPolling(); } };
-    } else startPolling();
-    fetch(`${BASE}api/lines`).then(r => (r.ok ? r.json() : null))
-      .then(d => d && setAlerted(Object.fromEntries(d.lines.filter((l: { alert: number }) => l.alert).map((l: { id: string; alert: number }) => [l.id, l.alert]))))
-      .catch(() => undefined);
-    return () => { es?.close(); clearInterval(poll); };
-  }, [net]);
+    mapRef.current.setPeople(people);
+  }, [shares, net]);
 
   const toggleLayer = useCallback((layer: Layer) => setLayers(prev => {
     const next = new Set(prev);
@@ -278,7 +272,6 @@ export default function App() {
   }), []);
   const fitBox = useCallback((box: [number, number, number, number]) => mapRef.current?.fit(box, true, 0.4), []);
 
-  const planning = !!(sel.a && sel.b);
   const lineOpen = !!line;
 
   if (error) return <div className="cm-empty card"><p>{error}</p></div>;
@@ -295,22 +288,20 @@ export default function App() {
         onBranch={b => update({ branch: b }, false)}
         onClose={() => { setMorph(null); update({ line: null, station: null }); }}
         onPick={p => { setMorph(null); pick(p); }} />}
-      {!lineOpen && <aside className={`card cm-panel${panelOpen ? '' : ' closed'}${big ? ' big' : ''}`} aria-label="Charlie Maps">
+      {!lineOpen && <aside className={`card cm-panel${panelOpen ? '' : ' closed'}${big ? ' big' : ''} sheet-${sheet}`} aria-label="Charlie Maps">
         <div className="cm-panel-top">
-          <button className="link cm-grip" onClick={() => setPanelOpen(!panelOpen)} aria-expanded={panelOpen} aria-label={panelOpen ? 'Hide the panel' : 'Show the panel'}><span /></button>
+          <button className="link cm-grip" onClick={() => { const next = sheet === 'peek' ? 'half' : sheet === 'half' ? 'full' : 'peek'; setSheet(next); setPanelOpen(next !== 'peek'); }} aria-expanded={panelOpen} aria-label="Change planner sheet height"><span /></button>
           <TripBar sel={sel} onClear={k => update(k === 'a' ? { a: sel.b, b: null } : { b: null })} onSwap={() => update({ a: sel.b, b: sel.a })} onReset={() => { setTraces([]); update({ a: null, b: null }); }} />
         </div>
         {panelOpen && <div className="cm-panel-body">
           {followId
             ? <VehiclePanel net={net} id={followId} following={following} onFollow={() => setFollowing(true)}
                 onLine={id => { setFollowId(null); openLine(id); }} onClose={() => setFollowId(null)} />
-            : planning
-            ? <PlanView net={net} a={sel.a as Pick} b={sel.b as Pick} onTraces={setTraces} fit={fitBox} />
             : station
               ? <StationChooser net={net} station={station} sel={sel} onPick={pick} onLine={openLine} onClose={() => update({ station: null })} onCancel={() => update({ station: null })} />
               : <RegisteredPanels net={net} sel={sel} layers={layers} alerted={alerted} vehicles={vehicles}
                 actions={{ pick: place => { if (place) pick(place); }, swap: () => update({ a: sel.b, b: sel.a }), openLine,
-                  toggleLayer: key => { if (LAYERS.some(([id]) => id === key)) toggleLayer(key as Layer); } }} />}
+                  toggleLayer: key => { if (LAYERS.some(([id]) => id === key)) toggleLayer(key as Layer); } }} onTraces={setTraces} fit={fitBox} />}
         </div>}
       </aside>}
       {!lineOpen && <div className="cm-zoom" role="group" aria-label="Zoom">
@@ -333,14 +324,15 @@ function FeedWarning() {
   return <div className="cm-feed-warning" role="status">Timetable out of date{data.end ? ` (ends ${data.end})` : ''}</div>;
 }
 
-function RegisteredPanels({ net, sel, layers, alerted, vehicles, actions }: {
+function RegisteredPanels({ net, sel, layers, alerted, vehicles, actions, onTraces, fit }: {
   net: Network; sel: Sel; layers: Set<Layer>; alerted: Record<string, number>;
-  vehicles: { live: boolean; asOf: number | null; list: Vehicle[] }; actions: PluginContext['actions'];
+  vehicles: { live: boolean; asOf: number | null; list: Vehicle[] }; actions: PluginContext['actions']; onTraces: (t: Trace[]) => void; fit: (b: [number, number, number, number]) => void;
 }) {
   const ctx: PluginContext = { net, sel, actions };
   return <div className="cm-registered-panels">{plugins().map(plugin => {
     if (!plugin.panel) return null;
     const Panel = plugin.panel;
+    if (plugin.id === 'planner') return <section key={plugin.id}><Planner {...ctx} onTraces={onTraces} fit={fit} /></section>;
     if (plugin.id === 'layers') return <section key={plugin.id}><Layers layers={layers} toggle={key => actions.toggleLayer(key)} /></section>;
     if (plugin.id === 'lines') return <section key={plugin.id}><LineList net={net} alerted={alerted} onLine={actions.openLine} /></section>;
     if (plugin.id === 'alerts') return <section key={plugin.id}>{Object.keys(alerted).length > 0 && <p className="notice warn">⚠️ {Object.keys(alerted).length} service alert{Object.keys(alerted).length === 1 ? '' : 's'}</p>}</section>;
@@ -738,6 +730,9 @@ function PlanView({ net, a, b, onTraces, fit }: { net: Network; a: Pick; b: Pick
     </>}
   </div>;
 }
+
+// Kept temporarily as a compatibility reference for old deep links during the planner migration.
+void PlanView;
 
 function Alerts({ alerts }: { alerts: AlertItem[] }) {
   const [open, setOpen] = useState<string | null>(null);
