@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Basemap, Layer, Line, Network, Station } from './data';
 import { BASE, loadBasemap, loadNetwork, project } from './data';
@@ -339,12 +339,6 @@ export default function App() {
               : <RegisteredPanels ctx={ctx!} />}
         </div>}
       </aside>}
-      <div className="cm-views" role="group" aria-label="Map view">
-        {plugins().filter(p => p.view).map(p => (
-          <button key={p.id} className={`btn small${mapMode === p.view!.id ? ' primary' : ''}`} aria-pressed={mapMode === p.view!.id}
-            onClick={() => { setMapMode(p.view!.id as typeof mapMode); setSchLine(null); }}>{p.view!.title}</button>
-        ))}
-      </div>
       {mapMode === 'schematic' && !lineOpen && <div className="cm-schematic-host">
         <SchematicHost ctx={ctx!} line={schLine} vehicles={focused.vehicles}
           onLine={id => setSchLine(l => (l === id ? null : id))} onStation={id => update({ station: id })} />
@@ -362,7 +356,14 @@ export default function App() {
         <button className="btn small" onClick={() => mapRef.current?.fitAll()} aria-label="Show the whole region" title="Whole region">🗺️</button>
         <NearMe net={net} onFound={(s, x, y) => { update({ station: s.id }); mapRef.current?.flyTo({ cx: x, cy: y, scale: 0.5 }); }} />
       </div>}
-      {!lineOpen && <Status net={net} vehicles={vehicles} live={layers.has('live')} />}
+      {!lineOpen && <Status net={net} vehicles={vehicles} live={layers.has('live')}>
+        <div className="cm-views" role="group" aria-label="Map view">
+          {plugins().filter(p => p.view).map(p => (
+            <button key={p.id} className={`btn small${mapMode === p.view!.id ? ' primary' : ''}`} aria-pressed={mapMode === p.view!.id}
+              onClick={() => { setMapMode(p.view!.id as typeof mapMode); setSchLine(null); }}>{p.view!.title}</button>
+          ))}
+        </div>
+      </Status>}
       <FeedWarning />
       {tip && !lineOpen && <Tooltip tip={tip} net={net} />}
     </>}
@@ -809,21 +810,14 @@ function Tooltip({ tip, net }: { tip: { hit: Hit; x: number; y: number }; net: N
   return <div className="cm-tip" style={{ left: x + 14, top: y + 14 }} role="status">{body}</div>;
 }
 
-function Status({ net, vehicles, live }: { net: Network; vehicles: { live: boolean; asOf: number | null; list: Vehicle[] }; live: boolean }) {
+function Status({ net, vehicles, live, children }: { net: Network; vehicles: { live: boolean; asOf: number | null; list: Vehicle[] }; live: boolean; children?: ReactNode }) {
   return <div className="cm-status">
-    <ViewSwitcher />
+    {children}
     {live && (vehicles.asOf ? (vehicles.live
       ? <span className="chip live">{vehicles.list.length} vehicles · {clock(vehicles.asOf)}</span>
       : <span className="chip">Live feed stale</span>) : <span className="chip">Live feed connecting…</span>)}
     <span className="cm-credit">Schedule: MBTA {net.feed.version.split(',')[0]} · Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors</span>
   </div>;
-}
-
-function ViewSwitcher() {
-  const views = plugins().filter(plugin => plugin.view);
-  const [active, setActive] = useState('geographic');
-  if (views.length < 2) return null;
-  return <div className="cm-view-switcher" role="group" aria-label="Map view">{views.map(plugin => <button key={plugin.id} className={`btn small${active === plugin.id ? ' primary' : ''}`} onClick={() => setActive(plugin.id)}>{plugin.view?.title ?? plugin.title}</button>)}</div>;
 }
 
 function NearMe({ net, onFound }: { net: Network; onFound: (s: Station, x: number, y: number) => void }) {

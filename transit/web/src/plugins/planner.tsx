@@ -7,6 +7,7 @@ import { getJson } from './api';
 import type { PlaceRef, PluginContext } from './registry';
 import { SaveTrip, useTrips, type SavedTrip } from './trips';
 import { Ribbons } from '../Brand';
+import { createPortal } from 'react-dom';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
 type Place = { id: string; name: string; lat: number; lon: number };
@@ -142,7 +143,7 @@ export function Planner(ctx: PluginContext) {
           {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} onOpen={() => setChosen(i)} /></li>)}
         </ol>}
         {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} onBack={() => { setChosen(null); setGo(false); }} onGo={() => setGo(true)} onSaved={trips.reload} />}
-        {it && go && <GoMode it={it} onBack={() => setGo(false)} onCancel={() => { setGo(false); setChosen(null); }} />}
+        {it && go && createPortal(<GoMode it={it} onBack={() => setGo(false)} onCancel={() => { setGo(false); setChosen(null); }} />, document.body)}
       </>}
     </section>
   );

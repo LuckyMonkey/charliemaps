@@ -233,7 +233,6 @@ html .cm-panel .cm-notices { display: block; margin: 8px 0; font-size: 13px; fon
   .cm-status { top: 8px; left: 8px; right: 56px; bottom: auto; max-width: none; justify-content: flex-start; }
   .cm-credit { display: none; }
   .cm-feed-warning { top: 8px; left: 8px; right: 56px; transform: none; text-align: center; }
-  .cm-views { top: 52px; bottom: auto; left: 8px; right: auto; }
   .sch-tools { top: 56px; right: 8px; }
   .cm-sch-focus { bottom: auto; top: 56px; }
 }
@@ -432,10 +431,27 @@ body.cm .cm-go .k-foot { margin: 0; padding-bottom: max(10px, env(safe-area-inse
 .cm-loading { background: #fff; font-family: var(--k-font); }
 .cm-loading .cm-ribbons { position: absolute; inset: 0; height: 100%; opacity: .9; }
 .cm-loading span { position: relative; padding: 12px 18px; background: #fff; border-radius: 10px; font-size: 19px; color: #46443f; display: inline-flex; gap: 10px; align-items: center; }
-body.cm .cm-views { background: var(--k-foot); padding: 5px; border-radius: 8px; }
+body.cm .cm-views { position: static; background: var(--k-foot); padding: 4px; border-radius: 8px; box-shadow: none; }
+/* footer buttons beat the shared button skin */
+html body .k-foot button.k-back, html body .k-foot button.k-cancel { background: transparent !important; box-shadow: none !important; text-shadow: none !important; }
+html body .k-foot button.k-back { color: #fff !important; border-color: #fff !important; }
+html body .k-foot button.k-cancel { color: var(--k-cancel) !important; border-color: var(--k-cancel) !important; }
 body.cm .cm-sch-focus { background: var(--k-panel); border: 2px solid var(--k-rule); border-radius: 6px; }
 @media (max-width: 760px) {
   body.cm .cm-panel-top { min-height: 46px; }
   body.cm .cm-panel-top .cm-wordmark { font-size: 18px; }
   body.cm .cm-grip { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); }
+  .k-foot { padding-right: 78px; }                       /* the fridge theme button sits bottom-right */
+  /* the T map fits the part of the screen the sheet leaves */
+  .cm-panel.sheet-half ~ .cm-schematic-host { bottom: 56%; }
+  .cm-panel.sheet-peek ~ .cm-schematic-host { bottom: 24%; }
+  .cm-panel.sheet-full ~ .cm-schematic-host { bottom: 0; }
+  /* the bar: brand and buttons on one row, search under it */
+  .cm-layout > .appbar { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 8px; padding: 6px 10px; }
+  .cm-layout > .appbar .brand .house, .cm-layout > .appbar .me-chip, .cm-layout > .appbar .signout .lbl { display: none; }
+  .cm-layout > .appbar .brand img { width: 30px; height: auto; }
+  .cm-layout > .appbar .app-name { font-size: 19px; }
+  .cm-layout > .appbar .me { display: flex; gap: 6px; align-items: center; grid-column: 2; grid-row: 1; }
+  .cm-layout > .appbar .back-btn img { height: 30px; width: auto; }
+  .cm-layout > .appbar .cm-bar-search { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
 }

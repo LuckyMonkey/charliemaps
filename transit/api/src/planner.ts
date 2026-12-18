@@ -195,7 +195,9 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
     const route = r.trips.route[trip];
     const ri = r.routes[route] ?? [route, '', 'other', '#7C878E', '#FFFFFF'];
     const shuttle = ri[2] === 'shuttle' || /shuttle/i.test(`${route} ${ri[0]} ${ri[1]}`);
-    const replaces = shuttle ? replacedLine(pat) : undefined;
+    // the shuttle names the line it stands in for ("Blue Line Shuttle"); otherwise the line serving most of its stations
+    const named = /\b(Red|Orange|Blue|Green|Silver)\s+Line\b|\bMattapan\b/i.exec(`${ri[1]} ${ri[0]}`);
+    const replaces = shuttle ? (named ? (named[1] ? `${named[1][0].toUpperCase()}${named[1].slice(1).toLowerCase()} Line` : 'Mattapan Trolley') : replacedLine(pat)) : undefined;
     legs.push({
       kind: 'ride', route, routeName: ri[0], short: ri[1], mode: ri[2], color: ri[3], text: ri[4], trip: r.trips.id[trip],
       headsign: r.headsigns[r.trips.headsign[trip]], from: place(c.from[enter]), to: place(s), dep: c.dep[enter], arr: c.arr[exit], stops,
