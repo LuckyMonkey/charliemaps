@@ -41,6 +41,12 @@ function signPills(lines: { id: string; short: string; name: string; color: stri
     out.set(fam, { key: fam, label: fam === 'ferry' ? '⛴' : fam, color: fam === 'CR' ? '#80276C' : fam === 'ferry' ? '#008EAA' : l.color, text: fam === 'CR' || fam === 'ferry' ? '#fff' : l.text || '#fff',
       title: l.name, order: l.mode === 'ferry' ? 0 : l.mode === 'rail' ? 1 : l.mode === 'silver' ? 2 : 3 });
   }
+  // three or more Silver Line routes are one SL pill (the map's legend does the same; South Station would run off a phone)
+  const silver = [...out.values()].filter(p => p.order === 2);
+  if (silver.length >= 3) {
+    for (const p of silver) out.delete(p.key);
+    out.set('SL', { ...silver[0], key: 'SL', label: 'SL', title: silver.map(p => p.title).join(', ') });
+  }
   return [...out.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
 }
 const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
