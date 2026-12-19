@@ -345,7 +345,7 @@ html .cm-near:hover, html .cm-near:focus-visible { border-color: #c99700; backgr
 .cm-ls-close { position: absolute; right: 16px; top: 14px; z-index: 3; }
 .cm-ls-head { position: sticky; }
 .cm-ls-strip { position: relative; }
-.cm-live-rail { position: absolute; left: calc(50% - 20px); top: 0; bottom: 0; width: 40px; pointer-events: none; }   /* the strip's padding is even: its middle is the track */
+.cm-live-rail { position: absolute; z-index: 3; left: calc(50% - 20px); top: 0; bottom: 0; width: 40px; pointer-events: none; }   /* the strip's padding is even: its middle is the track */
 .cm-live-veh { position: absolute; left: 8px; top: -12px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #fff !important; color: var(--veh, #1d1d1f); font-size: 11px; font-weight: 900; line-height: 1; border: 3px solid #1d1d1f; box-shadow: 0 1px 4px rgba(0,0,0,.25); transition: transform 1.2s cubic-bezier(.3,.7,.3,1); }   /* a train: its own mark, never a bulge in the line */
 .cm-live-veh.bus { color: #000; }
 .cm-dots { display: inline-flex; gap: 2px; vertical-align: middle; margin-right: 2px; }
