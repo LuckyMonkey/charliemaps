@@ -107,20 +107,23 @@ export function RideCard({ net, aboard }: { net: Network; aboard: Aboard }) {
   const terminus = !!leg.headsign && leg.headsign.toLowerCase().startsWith(name.toLowerCase());
   const band = yours ? (last ? (at !== null ? 'GET OFF HERE' : 'YOUR STOP') : 'CHANGE HERE') : terminus ? 'LAST STOP' : leg.headsign ? `TO ${leg.headsign.toUpperCase()}` : '';
   const bus = leg.mode === 'bus';
+  // lines other than buses always show (Haverhill at Malden Center); buses fill the rest, buses first like the screen
+  const others = pills.filter(p => p.bg !== '#FFC72C'), buses = pills.filter(p => p.bg === '#FFC72C');
+  const shown = [...buses.slice(0, Math.max(0, 7 - others.length)), ...others];
   const said = [
     at !== null ? `This is: ${name}.` : `Next stop: ${name}.`,
     terminus ? 'This is the last stop.' : '',
     yours ? (last ? 'This is your stop.' : 'Change here for the next part of your trip.') : '',
-    pills.length ? `Connections: ${pills.slice(0, 6).map(p => p.label).join(', ')}.` : '',
+    pills.length ? `Connections: ${[...others, ...buses].slice(0, 8).map(p => buses.includes(p) ? `bus ${p.label}` : p.label).join(', ')}.` : '',
     leg.headsign && !terminus ? `This ${bus ? 'bus' : 'train'} goes to ${leg.headsign}.` : '',
   ].filter(Boolean).join(' ');
-  const shown = pills.slice(0, 7);
   return (
     <section className="cm-ride" aria-label={at !== null ? `This is ${name}` : `Next stop ${name}`}
       style={{ '--band': bus ? '#FFC72C' : leg.color, '--band-ink': bus ? '#000' : leg.text || '#fff' } as CSSProperties}>
       <div className="cm-ride-head">
         <div><small>{at !== null ? 'THIS IS' : 'NEXT STOP'}</small><b aria-live="polite">{name}</b></div>
-        {step && <span className="cm-ride-step" role="img" aria-label="Step-free access">♿</span>}
+        {step && <svg className="cm-ride-step" viewBox="0 0 24 24" role="img" aria-label="Step-free access"><circle cx="11" cy="3.6" r="2.1" fill="currentColor" />
+          <path d="M10.2 7.2v6.1h5.3l2.4 5.6 2.2-.9M10.2 10.2h4.6M7.6 10.4a5.6 5.6 0 1 0 8.1 6.9" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" /></svg>}
       </div>
       <div className="cm-ride-band"><span>{band}</span></div>
       <div className="cm-ride-body">

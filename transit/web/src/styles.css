@@ -569,7 +569,7 @@ body.cm .cm-go.aboard { grid-template-rows: auto auto auto 1fr auto; }
 .cm-ride-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 12px; background: #1b2442; color: #fff; }
 .cm-ride-head small { display: block; font-size: 13px; font-weight: 800; letter-spacing: .06em; }
 .cm-ride-head b { display: block; font-size: clamp(30px, 8.5vw, 48px); font-weight: 800; letter-spacing: -.015em; line-height: 1.05; overflow-wrap: anywhere; }
-.cm-ride-step { flex: none; font-size: 28px; line-height: 1; filter: grayscale(1) brightness(3); }
+.cm-ride-step { flex: none; width: 34px; height: 34px; color: #fff; }
 .cm-ride-band { display: flex; justify-content: flex-end; align-items: center; min-height: 38px; padding: 0 18px; background: var(--band); color: var(--band-ink); font-size: 17px; font-weight: 800; letter-spacing: .03em; }
 .cm-ride-band span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-ride-body { min-height: 86px; padding: 10px 18px 14px; }

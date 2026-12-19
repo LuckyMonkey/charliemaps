@@ -52,6 +52,9 @@ export class MapView {
   big = false;
   /** Ends of the rapid transit lines (station index → the line's colour), drawn ringed like the station signs. */
   private termini = new Map<number, string>();
+  /** Stations drawn as transfers: two rapid transit lines, or rapid transit and the train (two commuter rail services
+   *  sharing a track are one purple square, as on the station maps). */
+  private changes = new Set<number>();
   vehicles: Vehicle[] = [];
   vehiclesLive = false;
   selectedVehicle: string | null = null;
@@ -92,6 +95,11 @@ export class MapView {
     this.ctx = ctx;
     this.net = net;
     this.cb = cb;
+    for (const st of net.stations) {
+      const ls = st.lines.map(li => net.lines[li]).filter(l => l.mode !== 'bus' && l.mode !== 'ferry');
+      const rapid = new Set(ls.filter(l => l.mode !== 'rail').map(l => l.group || l.id));
+      if (rapid.size > 1 || (rapid.size === 1 && ls.some(l => l.mode === 'rail'))) this.changes.add(st.index);
+    }
     for (const l of net.lines) {
       if (l.mode !== 'subway' && l.mode !== 'mattapan') continue;
       const longest = Math.max(0, ...l.patterns.map(p => p.stops.length));
@@ -591,7 +599,7 @@ export class MapView {
     const lerp = (a: number, b: number, from: number, to: number) => a + (b - a) * Math.max(0, Math.min(1, (z - from) / (to - from)));
     const wSub = lerp(3.2, 8.5, 0, 5) * big, wRail = lerp(2, 5.5, 0, 5) * big;
     const markR = (st: Station) => st.rank === 4 ? Math.max(1.2, Math.min(3.6, 1.4 + (z - 4.5) * 0.8)) * big
-      : st.transfer || this.termini.has(st.index) ? wSub * 0.66 + 0.6 : st.rank === 2 ? Math.max(1.4, wRail * 0.7) : st.rank === 3 ? Math.max(1.6, wRail * 0.6) : Math.max(0.9, wSub * 0.27);
+      : this.changes.has(st.index) || this.termini.has(st.index) ? wSub * 0.66 + 0.6 : st.rank === 2 ? Math.max(1.4, wRail * 0.7) : st.rank === 3 ? Math.max(1.6, wRail * 0.6) : Math.max(0.9, wSub * 0.27);
     for (const st of visible) {
       const [x, y] = this.toScreen(st.sx, st.sy);
       ctx.globalAlpha = dim(st) ? 0.3 : 1;
@@ -602,12 +610,13 @@ export class MapView {
         ctx.lineWidth = Math.max(0.8, r * 0.4); ctx.strokeStyle = COLORS.busCase; ctx.stroke();
         continue;
       }
-      if (st.transfer || this.termini.has(st.index)) {
+      const change = this.changes.has(st.index);
+      if (change || this.termini.has(st.index)) {
         const ring = Math.max(1, wSub * 0.2);
         ctx.beginPath(); ctx.arc(x, y, r - ring / 2, 0, Math.PI * 2);
         ctx.fillStyle = '#ffffff'; ctx.fill();
-        ctx.lineWidth = ring; ctx.strokeStyle = st.transfer ? INK : this.termini.get(st.index) as string; ctx.stroke();
-        if (st.transfer && this.termini.has(st.index)) { ctx.beginPath(); ctx.arc(x, y, Math.max(0.8, r * 0.34), 0, Math.PI * 2); ctx.fillStyle = INK; ctx.fill(); }
+        ctx.lineWidth = ring; ctx.strokeStyle = change ? INK : this.termini.get(st.index) as string; ctx.stroke();
+        if (change && this.termini.has(st.index)) { ctx.beginPath(); ctx.arc(x, y, Math.max(0.8, r * 0.34), 0, Math.PI * 2); ctx.fillStyle = INK; ctx.fill(); }
         continue;
       }
       if (st.rank === 2) { ctx.fillStyle = '#80276C'; ctx.fillRect(x - r, y - r, r * 2, r * 2); continue; }
