@@ -28,6 +28,21 @@ const FACILITY = new Set(['STATION_ISSUE', 'ACCESS_ISSUE', 'FACILITY_ISSUE', 'EL
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 const lineLabel = (l: { short: string; name: string; mode: string }) => (l.mode === 'bus' ? `${l.short || l.name}` : l.mode === 'silver' ? `${l.short} ${l.name}` : l.name);
 const miniLabel = (l: { short: string; name: string }) => l.short || l.name.replace(/ Line$/, '').replace(/^Green Line /, 'GL ');
+/** What you can change to, the way the station signs say it: one pill per line family (all commuter rail is CR, the
+ *  Green Line branches are GL, each Silver Line route its own), ordered furthest first so the subway sits by the line. */
+type SignPill = { key: string; label: string; color: string; text: string; title: string; order: number };
+function signPills(lines: { id: string; short: string; name: string; color: string; text?: string; mode: string; group?: string }[]): SignPill[] {
+  const out = new Map<string, SignPill>();
+  for (const l of lines) {
+    const fam = l.mode === 'rail' ? 'CR' : l.mode === 'ferry' ? 'ferry' : l.mode === 'silver' ? l.short || l.id
+      : l.id.startsWith('Green') || l.group === 'Green' ? 'GL' : l.id === 'Mattapan' ? 'M' : l.id === 'Red' ? 'RL' : l.id === 'Orange' ? 'OL' : l.id === 'Blue' ? 'BL' : l.short || l.id;
+    const have = out.get(fam);
+    if (have) { have.title += `, ${l.name}`; continue; }
+    out.set(fam, { key: fam, label: fam === 'ferry' ? '⛴' : fam, color: fam === 'CR' ? '#80276C' : fam === 'ferry' ? '#008EAA' : l.color, text: fam === 'CR' || fam === 'ferry' ? '#fff' : l.text || '#fff',
+      title: l.name, order: l.mode === 'ferry' ? 0 : l.mode === 'rail' ? 1 : l.mode === 'silver' ? 2 : 3 });
+  }
+  return [...out.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
+}
 const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const mins = (s: number) => (s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
 const untilNow = (t: number) => { const m = Math.round((t * 1000 - Date.now()) / 60000); return m <= 0 ? 'now' : m < 60 ? `${m} min` : clock(t); };
@@ -598,15 +613,16 @@ function LineStage({ net, line, branch, sel, forceTarget, vehicles, alerted, ori
         const others = s.lines.map(li => net.lines[li]).filter(l => l !== line && l.mode !== 'bus');
         const buses = s.lines.map(li => net.lines[li]).filter(l => l !== line && l.mode === 'bus');
         const isA = sel.a?.id === s.id, isB = sel.b?.id === s.id;
-        return <li key={`${s.id}${k}`} className={`${s.transfer ? 'transfer' : ''}${open === k ? ' open' : ''}`}>
+        const end = k === 0 || k === pattern.stops.length - 1;
+        return <li key={`${s.id}${k}`} className={`${s.transfer ? 'transfer' : ''}${end ? ' end' : ''}${open === k ? ' open' : ''}`}>
           <button className="link cm-ls-row" onClick={() => setOpen(open === k ? null : k)} aria-expanded={open === k}>
+            <span className="cm-conn">
+              {buses.length > 0 && <span className="cm-pill bus" title={`Buses: ${buses.map(b => b.short).join(', ')}`}>🚌 {buses.length}</span>}
+              {signPills(others).map(p => <span key={p.key} className="cm-pill" style={{ background: p.color, color: p.text }} title={p.title}>{p.label}</span>)}
+            </span>
             <span className="cm-ls-dot" ref={el => { if (el) dots.current.set(si, el); else dots.current.delete(si); }} aria-hidden="true" />
             <span className="cm-ls-name">{s.name}
               {isA && <span className="cm-pin a">A</span>}{isB && <span className="cm-pin b">B</span>}</span>
-            <span className="cm-conn">
-              {others.slice(0, 6).map(l => <span key={l.id} className="cm-mini" style={{ background: l.color, color: l.text }} title={l.name}>{miniLabel(l)}</span>)}
-              {buses.length > 0 && <span className="cm-mini bus" title={buses.map(b => b.short).join(', ')}>🚌 {buses.length}</span>}
-            </span>
           </button>
           {open === k && <div className="cm-ls-choose">
             <StationChooser net={net} station={s} sel={sel} forceTarget={forceTarget} onPick={p => leave(() => onPick(p))} onCancel={() => setOpen(null)} compact />

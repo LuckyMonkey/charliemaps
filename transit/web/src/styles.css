@@ -273,24 +273,36 @@ html .cm-panel .cm-tool { font-size: 12.5px; font-weight: 600; }
 /* The line down the middle (owner 2026-12-19): station names on the left, ending at the track; connections on the right,
    starting at it. Each row is name | track | connections, so a station's circle and the line share one centre by
    construction (50% of the row), whatever the padding, the screen or the circle's size. */
-.cm-ls-strip { --track: 44px; list-style: none; max-width: 760px; margin: 0 auto; padding: 10px 20px 60px; }
+/* A line, the way the station signs draw it (owner's photos, 2026-12-19): the line down the middle; what you can change
+   to on the left, as joined pills running into the line; the station on the right. A plain stop is a small white dot
+   inside the line, a transfer an ink dot, an end of the line a ringed circle with its name in capitals. Every mark
+   is centred on the row (grid conn | track | name), so dots and line share one centre by construction. */
+.cm-ls-strip { --track: 44px; --lw: 14px; list-style: none; max-width: 760px; margin: 0 auto; padding: 10px 20px 60px; }
 .cm-ls-strip > li { position: relative; }
-.cm-ls-strip > li::before { content: ""; position: absolute; left: calc(50% - 5px); top: 0; bottom: 0; width: 10px; background: var(--line); transform-origin: top; transform: scaleY(0); transition: transform .36s cubic-bezier(.2, .8, .2, 1) .08s; }
+.cm-ls-strip > li::before { content: ""; position: absolute; left: calc(50% - var(--lw) / 2); top: 0; bottom: 0; width: var(--lw); background: var(--line); transform-origin: top; transform: scaleY(0); transition: transform .36s cubic-bezier(.2, .8, .2, 1) .08s; }
 .cm-linestage.in .cm-ls-strip > li::before { transform: scaleY(1); }
 .cm-ls-strip > li:first-child::before { top: 26px; }
 .cm-ls-strip > li:last-child::before { bottom: auto; height: 26px; }
 html .cm-linestage .cm-ls-row { all: unset; box-sizing: border-box; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--track) minmax(0, 1fr);
-  grid-template-areas: "name track conn"; align-items: center; column-gap: 10px; width: 100%; min-height: 52px; padding: 6px 0; border-radius: 14px; cursor: pointer; color: var(--ink); }
+  grid-template-areas: "conn track name"; align-items: center; column-gap: 10px; width: 100%; min-height: 48px; padding: 4px 0; border-radius: 14px; cursor: pointer; color: var(--ink); }
 html .cm-linestage .cm-ls-row:hover, html .cm-linestage .cm-ls-row:focus-visible, .cm-ls-strip > li.open > .cm-ls-row { background: color-mix(in srgb, var(--line) 10%, transparent); }
-.cm-ls-dot { grid-area: track; justify-self: center; position: relative; z-index: 1; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3.5px solid #1d1d1f; transition: transform .42s cubic-bezier(.2, .8, .2, 1); }
-.cm-ls-strip > li.transfer .cm-ls-dot { width: 24px; height: 24px; border-width: 4px; }
-.cm-ls-name { grid-area: name; justify-self: end; text-align: right; font-size: 17px; line-height: 1.25; opacity: 0; transition: opacity .25s ease .18s; }
-.cm-ls-strip .cm-conn { grid-area: conn; justify-self: start; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 4px; max-width: none; }
-/* a station's choices: a card on the connections' side, over the line rather than beside a gap */
+.cm-ls-dot { grid-area: track; justify-self: center; position: relative; z-index: 1; box-sizing: border-box; width: 7px; height: 7px; border-radius: 50%; background: #fff; transition: transform .42s cubic-bezier(.2, .8, .2, 1); }
+.cm-ls-strip > li.transfer .cm-ls-dot { width: 9px; height: 9px; background: #1d1d1f; }
+.cm-ls-strip > li.end .cm-ls-dot { width: 24px; height: 24px; background: #fff; border: 4px solid var(--line); box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .08); }
+.cm-ls-strip > li.end.transfer .cm-ls-dot { background: radial-gradient(circle, #1d1d1f 0 4.5px, #fff 5.2px); }
+.cm-ls-name { grid-area: name; justify-self: start; text-align: left; font-size: 18px; font-weight: 550; line-height: 1.2; letter-spacing: -.005em; opacity: 0; transition: opacity .25s ease .18s; }
+.cm-ls-strip > li.end .cm-ls-name { text-transform: uppercase; font-weight: 800; letter-spacing: .01em; }
+/* the pills: furthest first, the line's own neighbour last and on top, each cut by a thin ring of the page */
+.cm-ls-strip .cm-conn { grid-area: conn; justify-self: end; display: flex; flex-wrap: nowrap; align-items: center; gap: 0; max-width: none;
+  margin-right: calc(-10px - (var(--track) - var(--lw)) / 2); padding-right: 0; }
+.cm-ls-strip .cm-conn .cm-pill { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 24px; min-width: 24px; padding: 0 9px;
+  border-radius: 12px; font-size: 13px; font-weight: 800; line-height: 1; letter-spacing: .02em; white-space: nowrap; box-shadow: 0 0 0 2px var(--cm-strip-bg, #fbfaf6); }
+.cm-ls-strip .cm-conn .cm-pill + .cm-pill { margin-left: -4px; }
+.cm-ls-strip .cm-conn .cm-pill:last-child { border-radius: 12px 0 0 12px; padding-right: 8px; box-shadow: -2px 0 0 0 var(--cm-strip-bg, #fbfaf6); }
+.cm-ls-strip .cm-conn .cm-pill.bus { background: #FFC72C; color: #000; }
 .cm-ls-strip .cm-ls-choose { position: relative; z-index: 2; margin: 2px 0 10px calc(50% + var(--track) / 2 + 10px); padding: 12px; border-radius: 16px; background: var(--paper, #fff); border: 1px solid var(--edge); box-shadow: 0 10px 28px rgba(15, 20, 30, .12); }
 .cm-linestage.in .cm-ls-name, .cm-linestage.in .cm-conn { opacity: 1; }
 .cm-ls-strip .cm-conn { opacity: 0; transition: opacity .25s ease .22s; }
-.cm-ls-strip > li.transfer .cm-ls-name { font-weight: 750; }
 .cm-ls-name .cm-pin { vertical-align: middle; }
 .cm-linestage.leaving .cm-ls-choose { display: none; }
 
@@ -355,8 +367,10 @@ html .cm-near:hover, html .cm-near:focus-visible { border-color: #c99700; backgr
   .cm-bar-search .fsearch { width: 100%; }
   .cm-ls-head { padding: 12px 14px 8px; }
   .cm-ls-head .cm-title { font-size: 21px; padding-right: 84px; }
-  .cm-ls-strip { --track: 34px; padding: 8px 10px 60px; }
-  .cm-ls-name { font-size: 15px; }
+  .cm-ls-strip { --track: 30px; --lw: 12px; padding: 8px 8px 60px; }
+  .cm-ls-name { font-size: 15.5px; }
+  .cm-ls-strip .cm-conn .cm-pill { height: 21px; min-width: 21px; padding: 0 7px; font-size: 11.5px; }
+  .cm-ls-strip > li.end .cm-ls-dot { width: 21px; height: 21px; border-width: 3.5px; }
   .cm-ls-strip .cm-ls-choose { margin-left: 0; padding: 10px; }
   .cm-tabs { overflow-x: auto; flex-wrap: nowrap; }
   .cm-status { right: 56px; }

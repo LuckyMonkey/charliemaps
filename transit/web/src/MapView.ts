@@ -50,6 +50,8 @@ export class MapView {
   people: PersonMarker[] = [];
   hover: Hit = null;
   big = false;
+  /** Ends of the rapid transit lines (station index → the line's colour), drawn ringed like the station signs. */
+  private termini = new Map<number, string>();
   vehicles: Vehicle[] = [];
   vehiclesLive = false;
   selectedVehicle: string | null = null;
@@ -90,6 +92,11 @@ export class MapView {
     this.ctx = ctx;
     this.net = net;
     this.cb = cb;
+    for (const l of net.lines) {
+      if (l.mode !== 'subway' && l.mode !== 'mattapan') continue;
+      const longest = Math.max(0, ...l.patterns.map(p => p.stops.length));
+      for (const p of l.patterns) if (p.stops.length >= longest * 0.8 && p.stops.length) for (const i of [p.stops[0], p.stops[p.stops.length - 1]]) this.termini.set(i, l.color);
+    }
     for (const l of net.lines) {
       this.linePaths.set(l.index, [0, 12, 60].map(tol => {
         const p = new Path2D();
@@ -577,28 +584,42 @@ export class MapView {
     }
     visible.sort((a, b) => b.rank - a.rank || Number(a.transfer) - Number(b.transfer));
     const dim = (st: Station) => (!!sel && !sel.stationSet.has(st.index)) || (!sel && this.traces.length > 0);
+    // Every mark is sized from the line it sits on at this zoom (the widths staticLayer draws), the way the station
+    // signs do it: a stop is a white dot inside the line, a transfer a white circle with an ink ring a little wider than
+    // the line, an end of a line a ring in the line's colour, commuter rail a small purple square. Zoomed out the
+    // lines are thin, so the marks are too (they were two to three times the line, 2026-12-19).
+    const lerp = (a: number, b: number, from: number, to: number) => a + (b - a) * Math.max(0, Math.min(1, (z - from) / (to - from)));
+    const wSub = lerp(3.2, 8.5, 0, 5) * big, wRail = lerp(2, 5.5, 0, 5) * big;
+    const markR = (st: Station) => st.rank === 4 ? Math.max(1.2, Math.min(3.6, 1.4 + (z - 4.5) * 0.8)) * big
+      : st.transfer || this.termini.has(st.index) ? wSub * 0.66 + 0.6 : st.rank === 2 ? Math.max(1.4, wRail * 0.7) : st.rank === 3 ? Math.max(1.6, wRail * 0.6) : Math.max(0.9, wSub * 0.27);
     for (const st of visible) {
       const [x, y] = this.toScreen(st.sx, st.sy);
       ctx.globalAlpha = dim(st) ? 0.3 : 1;
+      const r = markR(st);
       if (st.rank === 4) {
-        const r = Math.min(4.2, 1.6 + (z - 4.5) * 0.9) * big;
-        ctx.beginPath(); ctx.arc(x, y, Math.max(1.2, r), 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fillStyle = '#ffffff'; ctx.fill();
-        ctx.lineWidth = 1.3; ctx.strokeStyle = COLORS.busCase; ctx.stroke();
+        ctx.lineWidth = Math.max(0.8, r * 0.4); ctx.strokeStyle = COLORS.busCase; ctx.stroke();
         continue;
       }
-      const r = (st.transfer ? 4.2 + z * 0.75 : st.rank === 0 ? 2.6 + z * 0.55 : 2 + z * 0.45) * big;
-      ctx.beginPath(); ctx.arc(x, y, Math.max(2, r), 0, Math.PI * 2);
+      if (st.transfer || this.termini.has(st.index)) {
+        const ring = Math.max(1, wSub * 0.2);
+        ctx.beginPath(); ctx.arc(x, y, r - ring / 2, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff'; ctx.fill();
+        ctx.lineWidth = ring; ctx.strokeStyle = st.transfer ? INK : this.termini.get(st.index) as string; ctx.stroke();
+        if (st.transfer && this.termini.has(st.index)) { ctx.beginPath(); ctx.arc(x, y, Math.max(0.8, r * 0.34), 0, Math.PI * 2); ctx.fillStyle = INK; ctx.fill(); }
+        continue;
+      }
+      if (st.rank === 2) { ctx.fillStyle = '#80276C'; ctx.fillRect(x - r, y - r, r * 2, r * 2); continue; }
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff'; ctx.fill();
-      ctx.lineWidth = st.transfer ? 2.4 : 1.7;
-      ctx.strokeStyle = st.transfer || st.rank === 0 ? INK : st.rank === 2 ? '#80276C' : st.rank === 3 ? '#008EAA' : '#5b6670';
-      ctx.stroke();
+      if (st.rank === 3) { ctx.lineWidth = Math.max(1, r * 0.45); ctx.strokeStyle = '#008EAA'; ctx.stroke(); }
     }
     ctx.globalAlpha = 1;
     for (const [st, color] of [[this.selectedStation, INK], [this.hover?.kind === 'station' ? this.hover.station : null, '#2bb59c']] as const) {
       if (!st) continue;
       const [x, y] = this.toScreen(st.sx, st.sy);
-      ctx.beginPath(); ctx.arc(x, y, 11 * big, 0, Math.PI * 2);
+      ctx.beginPath(); ctx.arc(x, y, Math.max(7, markR(st) + 4), 0, Math.PI * 2);
       ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.stroke();
     }
     // While the camera pans at the same zoom, reuse the last label placement (no collision work).
@@ -708,7 +729,8 @@ export class MapView {
       const [x, y] = this.toScreen(wx, wy);
       if (x < -20 || y < -20 || x > this.w + 20 || y > this.h + 20) continue;
       const bus = line.mode === 'bus';
-      const r = (bus ? 3.4 + Math.max(0, z - 3) * 0.6 : 5 + Math.max(0, z - 2) * 0.5) * big;
+      // a train is a little wider than its line, a bus than its thin line: both shrink zoomed out like the stations
+      const r = (bus ? Math.max(2.6, Math.min(5, 2.2 + Math.max(0, z - 3) * 0.6)) : Math.max(3.4, Math.min(7.5, (3.2 + (8.5 - 3.2) * Math.max(0, Math.min(1, z / 5))) * 0.8))) * big;
       ctx.globalAlpha = stale ? 0.35 : 1;
       if (v.bearing !== null) {
         const a = (v.bearing - 90) * Math.PI / 180;
@@ -722,7 +744,7 @@ export class MapView {
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = bus ? COLORS.bus : line.color;
       if (v.source === 'scheduled') { ctx.fillStyle = '#fff'; ctx.fill(); } else ctx.fill();
-      ctx.lineWidth = 1.8; ctx.strokeStyle = bus ? INK : '#ffffff'; ctx.stroke();
+      ctx.lineWidth = Math.max(1.1, r * 0.3); ctx.strokeStyle = bus ? INK : '#ffffff'; ctx.stroke();
       if (v.added) { ctx.setLineDash([3, 2]); ctx.strokeStyle = INK; ctx.stroke(); ctx.setLineDash([]); }
       if (v.delay !== null && v.delay !== undefined && v.delay >= 60) {
         ctx.font = `700 ${Math.max(10, 11 * big)}px ${FONT}`; ctx.fillStyle = INK; ctx.fillText(`+${Math.round(v.delay / 60)}`, x + r + 4, y - r - 2);
