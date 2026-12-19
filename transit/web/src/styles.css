@@ -563,7 +563,7 @@ html body.cm :is(.cm-stops, .cm-plist, .cm-quick, .cm-linegrid) button, html bod
 html body.cm :is(.cm-place-btn, .cm-search-btn, .cm-icon-btn) { background-color: var(--cm-fill) !important; border: 0; box-shadow: none; }
 
 /* ---- the ride card in Go (src/plugins/ride.tsx): the screen inside the car, as a live header card ---------------- */
-body.cm .cm-go.aboard { grid-template-rows: auto auto auto minmax(110px, 1fr) auto; overflow-y: auto; }
+body.cm .cm-go.aboard { grid-template-rows: auto max-content max-content minmax(110px, 1fr) auto; overflow-y: auto; }   /* the card keeps its full height (overflow:hidden would let the row squeeze it); the page scrolls instead */
 .cm-go.aboard .cm-ride { flex: none; }
 .cm-ride { margin: 12px 12px 0; border-radius: 14px; overflow: hidden; background: #e9eef4; color: #111; box-shadow: 0 10px 26px rgba(10, 20, 40, .22);
   font-family: "Helvetica Neue", Helvetica, Arial, var(--k-font, sans-serif); animation: cm-ride-in .32s cubic-bezier(.2, .8, .2, 1); }
