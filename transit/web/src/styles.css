@@ -8,7 +8,11 @@ body.cm { font-size: 17px; }
 body.cm button, body.cm input, body.cm select { min-height: 44px; }
 body.cm .muted, body.cm small, body.cm .cm-sub, body.cm .cm-source { font-size: 15px; }
 .cm-layout { --w: 100%; max-width: none; height: 100vh; height: 100dvh; padding: 12px; gap: 12px; grid-template-rows: auto minmax(0, 1fr); align-items: stretch; }
-.cm-layout > .appbar { align-self: start; }
+/* The bar is drawn by React inside #appbar-root, so go's `.layout > .appbar` (one flex row) doesn't reach it: the root
+   takes the bar's place in the layout and the bar is the same row as on every go page (the cause of the wrapped bar,
+   2026-12-19). */
+.cm-layout > #appbar-root { grid-column: 1 / -1; align-self: start; min-width: 0; }
+.cm-layout > #appbar-root > .appbar { margin: 0; display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
 .cm-layout > .appbar .brand .house { font-weight: 500; opacity: .75; }
 .cm-stage {
   position: relative; min-height: 0; overflow: hidden; border-radius: 18px;
