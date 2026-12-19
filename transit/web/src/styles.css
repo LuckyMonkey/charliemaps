@@ -267,7 +267,9 @@ html .cm-panel .cm-tool { font-size: 12.5px; font-weight: 600; }
 .cm-canvas.folded { opacity: .12; filter: saturate(.3); pointer-events: none; }
 .cm-linestage { position: absolute; inset: 0; z-index: 6; overflow-y: auto; overscroll-behavior: contain; background: rgba(251, 250, 246, 0); transition: background-color .28s ease; }
 .cm-linestage.in { background: rgba(251, 250, 246, .96); }
-.cm-ls-head { position: sticky; top: 0; z-index: 2; max-width: 760px; margin: 0 auto; padding: 16px 20px 10px; background: rgba(251, 250, 246, .97); border-bottom: 1px solid var(--paper-3); opacity: 0; transition: opacity .25s ease .1s; }
+/* the line view's layers, bottom to top: rows 0, stop dots 1, live trains 2, a station's card 3, this header (alerts, delays) 4,
+   the close button 5 */
+.cm-ls-head { position: sticky; top: 0; z-index: 4; max-width: 760px; margin: 0 auto; padding: 16px 20px 10px; background: rgba(251, 250, 246, .97); border-bottom: 1px solid var(--paper-3); opacity: 0; transition: opacity .25s ease .1s; }
 .cm-linestage.in .cm-ls-head { opacity: 1; }
 .cm-ls-head .cm-title { font-size: 26px; }
 /* The line down the middle (owner 2026-12-19): station names on the left, ending at the track; connections on the right,
@@ -300,7 +302,7 @@ html .cm-linestage .cm-ls-row:hover, html .cm-linestage .cm-ls-row:focus-visible
 .cm-ls-strip .cm-conn .cm-pill + .cm-pill { margin-left: -4px; }
 .cm-ls-strip .cm-conn .cm-pill:last-child { border-radius: 12px 0 0 12px; padding-right: 8px; box-shadow: -2px 0 0 0 var(--cm-strip-bg, #fbfaf6); }
 .cm-ls-strip .cm-conn .cm-pill.bus { background: #FFC72C; color: #000; }
-.cm-ls-strip .cm-ls-choose { position: relative; z-index: 2; margin: 2px 0 10px calc(50% + var(--track) / 2 + 10px); padding: 12px; border-radius: 16px; background: var(--paper, #fff); border: 1px solid var(--edge); box-shadow: 0 10px 28px rgba(15, 20, 30, .12); }
+.cm-ls-strip .cm-ls-choose { position: relative; z-index: 3; margin: 2px 0 10px calc(50% + var(--track) / 2 + 10px); padding: 12px; border-radius: 16px; background: var(--paper, #fff); border: 1px solid var(--edge); box-shadow: 0 10px 28px rgba(15, 20, 30, .12); }
 .cm-linestage.in .cm-ls-name, .cm-linestage.in .cm-conn { opacity: 1; }
 .cm-ls-strip .cm-conn { opacity: 0; transition: opacity .25s ease .22s; }
 .cm-ls-name .cm-pin { vertical-align: middle; }
@@ -342,10 +344,10 @@ html .cm-near:hover, html .cm-near:focus-visible { border-color: #c99700; backgr
 .cm-fold > summary { cursor: pointer; padding: 10px 0; font-size: 14px; font-weight: 600; list-style-position: inside; }
 .cm-fold > summary small { color: var(--dim); font-weight: 500; }
 .cm-fold[open] { padding-bottom: 10px; }
-.cm-ls-close { position: absolute; right: 16px; top: 14px; z-index: 3; }
+.cm-ls-close { position: absolute; right: 16px; top: 14px; z-index: 5; }
 .cm-ls-head { position: sticky; }
 .cm-ls-strip { position: relative; }
-.cm-live-rail { position: absolute; z-index: 3; left: calc(50% - 20px); top: 0; bottom: 0; width: 40px; pointer-events: none; }   /* the strip's padding is even: its middle is the track */
+.cm-live-rail { position: absolute; z-index: 2; left: calc(50% - 20px); top: 0; bottom: 0; width: 40px; pointer-events: none; }   /* the strip's padding is even: its middle is the track */
 .cm-live-veh { position: absolute; left: 8px; top: -12px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #fff !important; color: var(--veh, #1d1d1f); font-size: 11px; font-weight: 900; line-height: 1; border: 3px solid #1d1d1f; box-shadow: 0 1px 4px rgba(0,0,0,.25); transition: transform 1.2s cubic-bezier(.3,.7,.3,1); }   /* a train: its own mark, never a bulge in the line */
 .cm-live-veh.bus { color: #000; }
 .cm-dots { display: inline-flex; gap: 2px; vertical-align: middle; margin-right: 2px; }
