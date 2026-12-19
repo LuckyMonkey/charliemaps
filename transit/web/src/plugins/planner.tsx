@@ -8,6 +8,7 @@ import type { PlaceRef, PluginContext } from './registry';
 import { SaveTrip, useTrips, type SavedTrip } from './trips';
 import { Ribbons } from '../Brand';
 import { createPortal } from 'react-dom';
+import { RideCard, useAboard, useGps } from './ride';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
 type Place = { id: string; name: string; lat: number; lon: number };
@@ -148,7 +149,7 @@ export function Planner(ctx: PluginContext) {
           {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} onOpen={() => setChosen(i)} /></li>)}
         </ol>}
         {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} onBack={() => { setChosen(null); setGo(false); }} onGo={() => setGo(true)} onSaved={trips.reload} />}
-        {it && go && createPortal(<GoMode it={it} onBack={() => setGo(false)} onCancel={() => { setGo(false); setChosen(null); }} />, document.body)}
+        {it && go && createPortal(<GoMode net={net} it={it} onBack={() => setGo(false)} onCancel={() => { setGo(false); setChosen(null); }} />, document.body)}
       </>}
     </section>
   );
@@ -464,9 +465,12 @@ function TripSteps({ net, it, me, from, to, onBack, onGo, onSaved }: {
 }
 
 /** Go: a big countdown to leaving, then to each next step, readable at arm's length. */
-function GoMode({ it, onBack, onCancel }: { it: Itinerary; onBack: () => void; onCancel: () => void }) {
+function GoMode({ net, it, onBack, onCancel }: { net: Network; it: Itinerary; onBack: () => void; onCancel: () => void }) {
   const live = useLive(it);
   const now = useNow(1000);
+  // aboard a ride with a position we can trust: the car's own screen as a live header card (src/plugins/ride.tsx)
+  const fix = useGps(it.legs.some(l => l.kind === 'ride'));
+  const aboard = useAboard(it, fix, now);
   const steps = it.legs.map((l, i) => ({
     at: l.dep + (l.kind === 'ride' ? (live?.legs[it.legs.slice(0, i).filter(x => x.kind === 'ride').length]?.depDelta ?? 0) : 0),
     text: l.kind === 'walk' ? `Walk to ${l.to.name}` : `${l.shuttle ? 'Shuttle bus' : l.short || l.routeName} towards ${l.headsign} from ${l.from.name}`,
@@ -478,8 +482,9 @@ function GoMode({ it, onBack, onCancel }: { it: Itinerary; onBack: () => void; o
   const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, '0');
   const label = now < leave ? 'Leave in' : nextIdx >= 0 ? 'Next step in' : now < it.arr ? 'Arriving in' : 'You have arrived';
   return (
-    <div className="cm-go" role="dialog" aria-label="Go">
+    <div className={`cm-go${aboard ? ' aboard' : ''}`} role="dialog" aria-label="Go">
       <div className="cm-go-band">Go</div>
+      {aboard && <RideCard net={net} aboard={aboard} />}
       <div className="cm-go-readout">
         <p className="cm-go-label">{label}</p>
         {label !== 'You have arrived' && <p className="cm-go-count" aria-live="polite">{mm}:{ss}</p>}

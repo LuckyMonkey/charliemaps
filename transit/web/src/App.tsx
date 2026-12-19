@@ -916,7 +916,7 @@ function LiveOnLine({ net, line, stops, dir, vehicles, rows, strip }: {
   }).filter(Boolean) as { v: Vehicle; y: number; up: boolean }[];
   return <div className="cm-live-rail" aria-label={`${items.length} vehicles on this line now`}>
     {items.map(({ v, y, up }) => <span key={v.id} className={`cm-live-veh${line.mode === 'bus' ? ' bus' : ''}`}
-      style={{ transform: `translateY(${Math.round(y)}px)`, background: line.mode === 'bus' ? '#FFC72C' : line.color }}
+      style={{ transform: `translateY(${Math.round(y)}px)`, ['--veh' as string]: line.mode === 'bus' ? '#9a6b00' : line.color }}
       title={`#${v.label} ${v.status === 'STOPPED_AT' ? 'at' : 'to'} ${net.stationById.get(v.station ?? '')?.name ?? ''}`}>{up ? '▲' : '▼'}</span>)}
   </div>;
 }

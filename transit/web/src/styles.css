@@ -346,7 +346,7 @@ html .cm-near:hover, html .cm-near:focus-visible { border-color: #c99700; backgr
 .cm-ls-head { position: sticky; }
 .cm-ls-strip { position: relative; }
 .cm-live-rail { position: absolute; left: calc(50% - 20px); top: 0; bottom: 0; width: 40px; pointer-events: none; }   /* the strip's padding is even: its middle is the track */
-.cm-live-veh { position: absolute; left: 3px; top: -13px; display: grid; place-items: center; width: 34px; height: 26px; border-radius: 13px; color: #fff; font-size: 12px; font-weight: 800; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); transition: transform 1.2s cubic-bezier(.3,.7,.3,1); }
+.cm-live-veh { position: absolute; left: 8px; top: -12px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #fff !important; color: var(--veh, #1d1d1f); font-size: 11px; font-weight: 900; line-height: 1; border: 3px solid #1d1d1f; box-shadow: 0 1px 4px rgba(0,0,0,.25); transition: transform 1.2s cubic-bezier(.3,.7,.3,1); }   /* a train: its own mark, never a bulge in the line */
 .cm-live-veh.bus { color: #000; }
 .cm-dots { display: inline-flex; gap: 2px; vertical-align: middle; margin-right: 2px; }
 .cm-d { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); margin-right: 3px; vertical-align: middle; }
@@ -561,3 +561,32 @@ body.cm .cm-trip .cm-leg-body { width: 100%; }
 html body.cm :is(.cm-stops, .cm-plist, .cm-quick, .cm-linegrid) button, html body.cm :is(.cm-place-btn, .cm-icon-btn, .cm-search-btn, .cm-hello, .cm-place-clear) {
   background-image: none !important; text-shadow: none; }
 html body.cm :is(.cm-place-btn, .cm-search-btn, .cm-icon-btn) { background-color: var(--cm-fill) !important; border: 0; box-shadow: none; }
+
+/* ---- the ride card in Go (src/plugins/ride.tsx): the screen inside the car, as a live header card ---------------- */
+body.cm .cm-go.aboard { grid-template-rows: auto auto auto 1fr auto; }
+.cm-ride { margin: 12px 12px 0; border-radius: 14px; overflow: hidden; background: #e9eef4; color: #111; box-shadow: 0 10px 26px rgba(10, 20, 40, .22);
+  font-family: "Helvetica Neue", Helvetica, Arial, var(--k-font, sans-serif); animation: cm-ride-in .32s cubic-bezier(.2, .8, .2, 1); }
+.cm-ride-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 12px; background: #1b2442; color: #fff; }
+.cm-ride-head small { display: block; font-size: 13px; font-weight: 800; letter-spacing: .06em; }
+.cm-ride-head b { display: block; font-size: clamp(30px, 8.5vw, 48px); font-weight: 800; letter-spacing: -.015em; line-height: 1.05; overflow-wrap: anywhere; }
+.cm-ride-step { flex: none; font-size: 28px; line-height: 1; filter: grayscale(1) brightness(3); }
+.cm-ride-band { display: flex; justify-content: flex-end; align-items: center; min-height: 38px; padding: 0 18px; background: var(--band); color: var(--band-ink); font-size: 17px; font-weight: 800; letter-spacing: .03em; }
+.cm-ride-band span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-ride-body { min-height: 86px; padding: 10px 18px 14px; }
+.cm-ride-body > small { display: block; font-size: 13px; font-weight: 800; letter-spacing: .08em; color: #2a2f3a; }
+.cm-ride-body > small.cm-ride-none { margin-top: 8px; font-size: 17px; letter-spacing: 0; font-weight: 700; }
+.cm-ride-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.cm-ride-pills span { display: inline-flex; align-items: center; height: 32px; padding: 0 15px; border-radius: 16px; font-size: 19px; font-weight: 800; box-shadow: 0 1px 0 rgba(0, 0, 0, .18); }
+.cm-ride-pills span.more { background: #fff; color: #333; }
+/* the marquee: one sentence, read out slowly from the right, again and again */
+.cm-ride-marquee { overflow: hidden; height: 42px; background: #000; color: #fff; font-size: 21px; line-height: 42px; white-space: nowrap; }
+.cm-ride-marquee > div { display: inline-flex; animation: cm-marquee 26s linear infinite; }
+.cm-ride-marquee span { padding-right: 3em; }
+@keyframes cm-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes cm-ride-in { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .cm-ride { animation: none; }
+  .cm-ride-marquee { height: auto; white-space: normal; line-height: 1.35; padding: 8px 18px; }
+  .cm-ride-marquee > div { animation: none; display: block; }
+  .cm-ride-marquee span + span { display: none; }
+}
