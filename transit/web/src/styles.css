@@ -269,7 +269,7 @@ html .cm-panel .cm-tool { font-size: 12.5px; font-weight: 600; }
 .cm-linestage.in { background: rgba(251, 250, 246, .96); }
 /* the line view's layers, bottom to top: rows 0, stop dots 1, live trains 2, a station's card 3, this header (alerts, delays) 4,
    the close button 5 */
-.cm-ls-head { position: sticky; top: 0; z-index: 4; max-width: 760px; margin: 0 auto; padding: 16px 20px 10px; background: rgba(251, 250, 246, .97); border-bottom: 1px solid var(--paper-3); opacity: 0; transition: opacity .25s ease .1s; }
+.cm-ls-head { position: sticky; top: 0; z-index: 4; max-width: 760px; margin: 0 auto; padding: 16px 20px 10px; background: #fbfaf6; border-bottom: 1px solid var(--paper-3); opacity: 0; transition: opacity .25s ease .1s; }
 .cm-linestage.in .cm-ls-head { opacity: 1; }
 .cm-ls-head .cm-title { font-size: 26px; }
 /* The line down the middle (owner 2026-12-19): station names on the left, ending at the track; connections on the right,
