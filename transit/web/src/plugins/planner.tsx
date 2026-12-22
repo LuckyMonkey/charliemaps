@@ -9,14 +9,14 @@ import { SaveTrip, useTrips, type SavedTrip } from './trips';
 import { Ribbons } from '../Brand';
 import { createPortal } from 'react-dom';
 import { RideCard, useGps } from './ride';
-import { act, advance, createRideState, loadRideState, saveRideState, type RideState } from './ridestate';
+import { act, advance, createRideState, loadRideState, saveRideState, type RideState, type TrainReport, positionPhase, shouldAskRideCheck, estimatedDestinationAt } from './ridestate';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
 type Place = { id: string; name: string; lat: number; lon: number };
 export type RideLeg = {
   kind: 'ride'; route: string; routeName: string; short: string; mode: string; color: string; text: string; trip: string;
-  headsign: string; from: Place; to: Place; dep: number; arr: number; stops: Place[]; shuttle?: boolean; replaces?: string;
+  headsign: string; from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes?: number[]; shuttle?: boolean; replaces?: string;
 };
 type WalkLeg = { kind: 'walk'; from: Place; to: Place; dep: number; arr: number; seconds: number };
 type Leg = RideLeg | WalkLeg;
@@ -484,12 +484,22 @@ function GoMode({ net, it, onBack, onCancel }: { net: Network; it: Itinerary; on
   const leg = it.legs[ride.leg]?.kind === 'ride' ? it.legs[ride.leg] as RideLeg : null;
   const liveLeg = leg ? live?.legs[rideNo(ride.leg)] : undefined;
   const delay = liveLeg?.depDelta ?? 0;
+  const [routeVehicles, setRouteVehicles] = useState<NonNullable<TrainReport>[]>([]);
+  useEffect(() => {
+    if (!leg || ride.state === 'arrived') return;
+    let alive = true;
+    const fetchVehicles = () => getJson<{ live: boolean; vehicles: NonNullable<TrainReport>[] }>(`api/vehicles?route=${encodeURIComponent(leg.route)}`)
+      .then(data => { if (alive) setRouteVehicles(data.live ? data.vehicles : []); }).catch(() => { if (alive) setRouteVehicles([]); });
+    setRouteVehicles([]); fetchVehicles();
+    const timer = window.setInterval(fetchVehicles, 15000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [leg?.route, ride.state === 'arrived']);
 
   useEffect(() => {
     if (ride.state === 'arrived') return;
     const learned = loadLearning();
     const next = advance(ride, {
-      now, delay, train: liveLeg?.vehicle ?? null,
+      now, delay, trains: routeVehicles,
       fix: fix ? { lat: fix.lat, lon: fix.lon, acc: fix.acc, at: Math.floor(fix.at / 1000) } : null,
       signalUsuallyLost: leg ? signalUsuallyLost(learned, leg.from.id) : false,
     });
@@ -501,14 +511,16 @@ function GoMode({ net, it, onBack, onCancel }: { net: Network; it: Itinerary; on
     if (leg && ride.state === 'aboard' && next.leg !== ride.leg) l = recordStation(l, leg.to.id);
     if (l !== learned) saveLearning(l);
     keep(next);
-  }, [now, fix?.at, liveLeg?.vehicle?.station, liveLeg?.vehicle?.status, delay]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [now, fix?.at, liveLeg?.vehicle?.station, liveLeg?.vehicle?.status, routeVehicles, delay]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lastStop = leg ? leg.stops.length - 1 : 0;
   const getOffNext = ride.state === 'aboard' && !!leg && ride.stopIndex === lastStop - 1;
   useEffect(() => { if (getOffNext) navigator.vibrate?.([200, 100, 200]); }, [getOffNext, ride.leg]);
 
-  const aboard = ride.state === 'aboard' && leg ? { leg, last: nextRideAfter(it, ride.leg) < 0, at: ride.stopIndex, next: Math.min(ride.stopIndex + 1, lastStop) } : null;
-  const arrAt = (leg?.arr ?? it.arr) + (liveLeg?.arrDelta ?? delay);
+  const aboard = ride.state === 'aboard' && leg ? { leg, last: nextRideAfter(it, ride.leg) < 0 } : null;
+  const phase = leg && ride.position ? positionPhase(leg, ride.position, ride.sure !== false) : null;
+  // arrival counted from where you really are (GPS, your train, or the schedule from the last sure place), not the planned departure
+  const arrAt = leg && ride.position ? estimatedDestinationAt(leg, ride.position) : (leg?.arr ?? it.arr) + (liveLeg?.arrDelta ?? delay);
   const depAt = (leg?.dep ?? it.dep) + delay;
   const leave = live?.leaveAt ?? it.leaveAt ?? it.dep;
   const name = leg ? (leg.shuttle ? 'Shuttle bus' : leg.short || leg.routeName) : '';
@@ -518,12 +530,11 @@ function GoMode({ net, it, onBack, onCancel }: { net: Network; it: Itinerary; on
     case 'waiting': label = now < depAt ? `${name} leaves ${leg?.from.name} in` : `${name} is due`; target = now < depAt ? depAt : null; break;
     case 'changing': label = `Change to ${name} at ${leg?.from.name} · leaves in`; target = depAt; break;
     case 'missed': label = `Your ${name} left ${leg?.from.name} without you`; target = null; break;
-    case 'aboard': label = getOffNext ? `Get off at the next stop: ${leg?.to.name}` : `Get off at ${leg?.to.name} in`; target = arrAt; break;
+    case 'aboard': label = getOffNext ? `Get off at the next stop: ${leg?.to.name}` : `Get off at ${leg?.to.name} in`; if (phase?.source === 'schedule') label += ' (estimated)'; target = arrAt; break;
     default: label = 'You have arrived'; target = null;
   }
   const left = target === null ? null : Math.max(0, target - now);
-  const sourceWords = ride.source === 'gps' ? 'by GPS' : ride.source === 'train' ? "by the train's own report" : 'estimated from the timetable';
-  const onWords = ride.sure === false ? `Probably on the train (lost signal after it left) · ${sourceWords}` : `On the train · ${sourceWords}`;
+  const grace = shouldAskRideCheck(ride, now);
   const steps = it.legs.map((l, i) => ({
     at: l.dep + (l.kind === 'ride' ? (live?.legs[rideNo(i)]?.depDelta ?? 0) : 0),
     text: l.kind === 'walk' ? `Walk to ${l.to.name}` : `${l.shuttle ? 'Shuttle bus' : l.short || l.routeName} towards ${l.headsign} from ${l.from.name}`,
@@ -532,7 +543,8 @@ function GoMode({ net, it, onBack, onCancel }: { net: Network; it: Itinerary; on
   return (
     <div className={`cm-go${aboard ? ' aboard' : ''}`} role="dialog" aria-label="Go">
       <div className="cm-go-band">Go</div>
-      {aboard && <RideCard net={net} aboard={aboard} source={onWords} />}
+      {aboard && phase && <RideCard net={net} aboard={aboard} phase={phase} />}
+      {grace && <div className="cm-ride-actions" role="status"><span>Are you still on this ride?</span><button className="btn" onClick={() => keep(act(ride, 'dismiss-grace', now))}>Still on</button><button className="btn" onClick={() => keep(act(ride, 'off', now))}>I got off</button></div>}
       <div className="cm-go-readout">
         <p className="cm-go-label">{label}</p>
         {left !== null && <p className="cm-go-count" aria-live={getOffNext ? 'assertive' : 'off'}>{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</p>}

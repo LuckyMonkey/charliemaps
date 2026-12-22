@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { feedDir, onFeedChange } from './feed.js';
+import { stopOffsets } from './stop-times.js';
 
 type Raw = {
   stations: [string, string, number, number, number, number][];
@@ -123,7 +124,7 @@ function connectionsFor(day: Day): Conns {
 export type Leg =
   | { kind: 'ride'; route: string; routeName: string; short: string; mode: string; color: string; text: string; trip: string; headsign: string;
       shuttle?: boolean; replaces?: string;
-      from: Place; to: Place; dep: number; arr: number; stops: Place[] }
+      from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes: number[] }
   | { kind: 'walk'; from: Place; to: Place; dep: number; arr: number; seconds: number };
 export type Place = { id: string; name: string; lat: number; lon: number };
 export type Itinerary = { dep: number; arr: number; leaveAt: number; duration: number; transfers: number; walkS: number; legs: Leg[]; notes: string[] };
@@ -198,8 +199,10 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
     // the shuttle names the line it stands in for ("Blue Line Shuttle"); otherwise the line serving most of its stations
     const named = /\b(Red|Orange|Blue|Green|Silver)\s+Line\b|\bMattapan\b/i.exec(`${ri[1]} ${ri[0]}`);
     const replaces = shuttle ? (named ? (named[1] ? `${named[1][0].toUpperCase()}${named[1].slice(1).toLowerCase()} Line` : 'Mattapan Trolley') : replacedLine(pat)) : undefined;
+    const stopTimes = stopOffsets(r.times, tripTimeStart[trip], c.seq[enter], c.seq[exit]);
     legs.push({
       kind: 'ride', route, routeName: ri[0], short: ri[1], mode: ri[2], color: ri[3], text: ri[4], trip: r.trips.id[trip],
+      stopTimes,
       headsign: r.headsigns[r.trips.headsign[trip]], from: place(c.from[enter]), to: place(s), dep: c.dep[enter], arr: c.arr[exit], stops,
       ...(shuttle ? { shuttle: true, replaces } : {}),
     });

@@ -1,127 +1,116 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { act, advance, alongLine, createRideState, loadRideState, saveRideState, type RideState, type TripLike } from '../src/plugins/ridestate.ts';
-
-// a straight line north: stops A..E one kilometre apart (0.009 deg latitude ~ 1 km)
-const P = (id: string, k: number) => ({ id, name: id, lat: 42.35 + k * 0.009, lon: -71.06 });
-const [A, B, C, D, E] = ['A', 'B', 'C', 'D', 'E'].map(P);
-const X = { id: 'X', name: 'X', lat: 42.35 + 4 * 0.009, lon: -71.05 };        // across the street from E
-const home = { id: 'home', name: 'Home', lat: 42.348, lon: -71.062 };
-const trip: TripLike = { legs: [
-  { kind: 'walk', from: home, to: A, dep: 900, arr: 1000 },
-  { kind: 'ride', trip: 'T1', from: A, to: E, dep: 1200, arr: 1680, stops: [A, B, C, D, E] },
-  { kind: 'walk', from: E, to: X, dep: 1680, arr: 1700 },
-  { kind: 'ride', trip: 'T2', from: X, to: home, dep: 1800, arr: 2400, stops: [X, home] },
-] };
-const at = (p: { lat: number; lon: number }, t: number, acc = 20) => ({ lat: p.lat, lon: p.lon, acc, at: t });
-const north = (km: number, t: number) => at({ lat: 42.35 + km * 0.009, lon: -71.06 }, t);
-const run = (s: RideState, ...ticks: Parameters<typeof advance>[1][]) => ticks.reduce(advance, s);
-
-test('a fix on the platform is NOT being on the train, before or after departure', () => {
-  let s = createRideState(trip, 900);
-  assert.equal(s.state, 'walking');
-  s = run(s, { now: 1100, fix: at(A, 1100) }, { now: 1190, fix: at(A, 1190) }, { now: 1210, fix: at(A, 1209) });
-  assert.equal(s.state, 'waiting');
-  // the train's live data exists and it is still at our stop: still waiting
-  s = advance(s, { now: 1220, fix: at(A, 1219), train: { station: 'A', status: 'STOPPED_AT' } });
-  assert.equal(s.state, 'waiting');
+import { act, advance, alongLine, createRideState, estimatePosition, estimatedDestinationAt, positionPhase, shouldAskRideCheck, loadRideState, saveRideState, type Position, type RideLegLike, type TripLike } from '../src/plugins/ridestate.ts';
+// Fictional line and coordinates, using real stop identifiers only.
+const ids = ['place-alfcl', 'place-astao', 'place-ccmnl', 'place-north', 'place-haecl'];
+const stops = ids.map((id, i) => ({ id, name: `Fictional stop ${i + 1}`, lat: 10 + i * .009, lon: 10 }));
+const leg: RideLegLike = { kind: 'ride', trip: 'fictional', from: stops[0], to: stops[4], dep: 1000, arr: 1500, stops, stopTimes: [0, 100, 250, 350, 500] };
+const trip: TripLike = { legs: [leg] };
+const fix = (k: number, at: number, acc = 10, lon = 10) => ({ lat: 10 + k * .009, lon, acc, at });
+const train = (id: string, station: number, status: string, ts: number) => ({ id, station: ids[station], status, ts, lat: stops[station].lat, lon: stops[station].lon });
+const board = (at = 1000) => act(createRideState(trip, 900), 'on', at);
+test('underground after a platform fix automatically boards and never finishes on schedule alone', () => {
+  let s = advance(createRideState(trip, 900), { now: 990, fix: fix(0, 990) });
+  s = advance(s, { now: 1065, fix: null });
+  assert.equal(s.state, 'aboard'); assert.equal(s.evidence, 'signal-lost');
+  s = advance(s, { now: 4000, fix: null });
+  assert.equal(s.state, 'aboard'); assert.equal(s.position?.index, 4); assert.equal(s.source, 'schedule');
+  assert.equal(positionPhase(leg, s.position!).phase, 'this-is');
+});
+test('button retimes a late boarding and preserves uneven run times', () => {
+  let s = advance(board(1800), { now: 1850 });
+  assert.equal(s.stopIndex, 0); assert.ok(Math.abs(s.position!.fraction - .5) < .001);
+  s = advance(s, { now: 1905 }); assert.equal(s.position?.index, 1); assert.equal(s.position?.dwelling, true);
+  assert.equal(estimatedDestinationAt(leg, s.anchor!), 2375);
+});
+test('vehicle lock only follows the vehicle seen alongside the rider', () => {
+  let s = advance(createRideState(trip, 900), { now: 990, fix: fix(0, 990), trains: [train('ours', 0, 'STOPPED_AT', 990)] });
+  s = act(s, 'on', 995); assert.equal(s.vehicleId, 'ours');
+  s = advance(s, { now: 1020, trains: [train('other', 4, 'STOPPED_AT', 1020)] });
+  assert.equal(s.state, 'aboard'); assert.equal(s.source, 'schedule');
+  s = advance(s, { now: 1040, trains: [train('ours', 1, 'STOPPED_AT', 1040)] });
+  assert.equal(s.source, 'train'); assert.equal(s.stopIndex, 1);
+  s = advance(s, { now: 1200, trains: [train('ours', 4, 'STOPPED_AT', 1200)] }); assert.equal(s.state, 'arrived');
+  const unknown = advance(board(), { now: 1100, train: train('other', 4, 'STOPPED_AT', 1100) });
+  assert.equal(unknown.state, 'aboard'); assert.equal(unknown.source, 'schedule');
+});
+test('observed train leaving with rider boards automatically; a stationary rider is not boarded', () => {
+  const platform = advance(createRideState(trip, 900), { now: 990, fix: fix(0, 990), trains: [train('ours', 0, 'STOPPED_AT', 990)] });
+  const aboard = advance(platform, { now: 1020, fix: null, trains: [train('ours', 1, 'IN_TRANSIT_TO', 1020)] });
+  assert.equal(aboard.evidence, 'train-left-with-you'); assert.equal(aboard.vehicleId, 'ours');
+  const waiting = advance(platform, { now: 1020, fix: fix(0, 1020), trains: [train('ours', 1, 'IN_TRANSIT_TO', 1020)] }); assert.equal(waiting.state, 'waiting');
+});
+test('moving along the line boards automatically; walking does not', () => {
+  let s = advance(createRideState(trip, 900), { now: 990, fix: fix(0, 990) });
+  s = advance(s, { now: 1030, fix: fix(.3, 1030) }); s = advance(s, { now: 1060, fix: fix(.8, 1060) }); assert.equal(s.evidence, 'moving-on-line');
+  let w = advance(createRideState(trip, 900), { now: 990, fix: fix(0, 990) });
+  w = advance(w, { now: 1030, fix: fix(.1, 1030) }); w = advance(w, { now: 1090, fix: fix(.16, 1090) }); assert.notEqual(w.state, 'aboard');
+});
+test('returning fix corrects assumed station back into tunnel then schedule resumes there', () => {
+  let s = advance(board(), { now: 1300 }); assert.ok(s.stopIndex >= 2);
+  s = advance(s, { now: 1301, fix: fix(.5, 1301) }); assert.equal(s.stopIndex, 0); assert.equal(s.source, 'gps'); assert.equal(s.position?.dwelling, false);
+  s = advance(s, { now: 1353 }); assert.equal(s.source, 'schedule'); assert.equal(s.stopIndex, 1);
+});
+test('trusted progress never returns to an earlier confirmed stop', () => {
+  let s = advance(board(), { now: 1100, fix: fix(2.3, 1100) }); assert.equal(s.stopIndex, 2);
+  s = advance(s, { now: 1110, fix: fix(.5, 1110) }); assert.equal(s.stopIndex, 2); assert.equal(s.position?.fraction, 0);
+  s = advance(s, { now: 1120 }); assert.ok(s.stopIndex >= 2);
+});
+test('between is not at a station; phases distinguish dwell, next and approach', () => {
+  assert.equal(alongLine(stops, fix(1.95, 1000)).index, 1);
+  const p: Position = { index: 0, fraction: .1, dwelling: false, at: 1000, source: 'gps' };
+  assert.equal(positionPhase(leg, p).phase, 'next-stop'); assert.equal(positionPhase(leg, { ...p, fraction: .7 }).phase, 'approaching');
+  assert.equal(positionPhase(leg, { ...p, index: 1, fraction: 0, dwelling: true }).phase, 'this-is');
+  const s = advance(board(), { now: 1010, fix: fix(.90, 1010) }); assert.equal(s.position?.dwelling, false); assert.equal(positionPhase(leg, s.position!).phase, 'approaching');
+  assert.equal(estimatePosition(leg, { ...p, fraction: 0 }, 1105).dwelling, true);
+});
+test('finishing requires destination evidence, a walking departure, or the off button', () => {
+  assert.equal(advance(board(), { now: 1600, fix: fix(4, 1600) }).state, 'arrived');
+  let s = advance(board(), { now: 1100, fix: fix(1, 1100, 10, 10.005) }); assert.equal(s.state, 'aboard');
+  s = advance(s, { now: 1120, fix: fix(1.02, 1120, 10, 10.005) }); assert.equal(s.state, 'arrived');
+  assert.equal(act(board(), 'off', 1100).state, 'arrived');
+});
+test('not-this-train is explicit and ride state survives storage', () => {
+  const s = act(board(), 'not-this-train', 1100); assert.equal(s.state, 'waiting'); assert.equal(advance(s, { now: 1110 }).state, 'waiting');
+  const m = new Map<string, string>(), storage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  saveRideState('ride', board(), storage); assert.deepEqual(loadRideState('ride', storage), JSON.parse(JSON.stringify(board())));
+});
+test('a fresh fix and train report remain the displayed source until they expire', () => {
+  let s = advance(board(), { now: 1010, fix: fix(.4, 1010) });
+  s = advance(s, { now: 1011, fix: fix(.4, 1010) }); assert.equal(s.source, 'gps');
+  s = advance(s, { now: 1060, fix: fix(.4, 1010) }); assert.equal(s.source, 'schedule');
+});
+test('arrival near the destination completes even while the fix is moving', () => {
+  let s = advance(board(), { now: 1500, fix: fix(3.7, 1500) });
+  s = advance(s, { now: 1510, fix: fix(3.99, 1510) }); assert.equal(s.state, 'arrived');
+});
+test('dismissing the grace question persists and explicit off advances to a change', () => {
+  const next: RideLegLike = { ...leg, trip: 'other', from: stops[4], to: stops[0], stops: [...stops].reverse() };
+  const t: TripLike = { legs: [leg, next] };
+  let s = act(createRideState(t, 900), 'on', 1000);
+  s = advance(s, { now: 4000 }); s = act(s, 'dismiss-grace', 4000); assert.equal(s.graceAsked, true);
+  s = act(s, 'off', 4001); assert.equal(s.state, 'waiting'); assert.equal(s.leg, 1);
 });
 
-test('moving along the line faster than walking means aboard (by GPS), and position follows', () => {
-  let s = run(createRideState(trip, 900), { now: 1150, fix: at(A, 1150) });
-  s = run(s, { now: 1230, fix: north(0.3, 1230) }, { now: 1260, fix: north(0.8, 1260) });
-  assert.equal(s.state, 'aboard'); assert.equal(s.evidence, 'moving-on-line'); assert.equal(s.source, 'gps');
-  s = advance(s, { now: 1330, fix: north(1.95, 1330) });
-  assert.equal(s.stopIndex, 2);            // within 120 m of C counts as at C
+test('a good fix beyond the destination along the route completes the ride', () => {
+  assert.equal(advance(board(), { now: 1600, fix: fix(4.2, 1600) }).state, 'arrived');
 });
 
-test('walking along the line is not riding', () => {
-  let s = run(createRideState(trip, 900), { now: 1150, fix: at(A, 1150) });
-  s = run(s, { now: 1260, fix: north(0.3, 1260) }, { now: 1320, fix: north(0.38, 1320) });   // 1.3 m/s
-  assert.notEqual(s.state, 'aboard');
+test('grace question waits fifteen minutes after estimated destination and fresh evidence, and is dismissed once', () => {
+  let s = advance(board(), { now: 2474 });
+  assert.equal(shouldAskRideCheck(s, 2474), false);
+  s = advance(s, { now: 2476 }); assert.equal(shouldAskRideCheck(s, 2476), true);
+  s = act(s, 'dismiss-grace', 2476); assert.equal(shouldAskRideCheck(s, 5000), false);
 });
 
-test('underground: seen at the stop, then the train reports it left and the phone has no fix -> aboard by the train', () => {
-  let s = run(createRideState(trip, 900), { now: 1150, fix: at(A, 1150) });
-  s = advance(s, { now: 1260, fix: null, train: { station: 'B', status: 'IN_TRANSIT_TO' } });
-  assert.equal(s.state, 'aboard'); assert.equal(s.evidence, 'train-left-with-you'); assert.equal(s.sure, true);
-  s = advance(s, { now: 1400, fix: null, train: { station: 'C', status: 'STOPPED_AT' } });
-  assert.equal(s.stopIndex, 2); assert.equal(s.source, 'train');
-  // the train's report goes quiet too: the timetable carries on, and never moves backwards
-  s = advance(s, { now: 1420, fix: null, train: null });
-  assert.equal(s.source, 'timetable'); assert.ok(s.stopIndex >= 2);
+test('boarding chooses the vehicle nearest the fix, including a moving vehicle', () => {
+  const nearby = { ...train('near', 1, 'IN_TRANSIT_TO', 990), lat: fix(0, 990).lat };
+  const far = { ...train('far', 1, 'IN_TRANSIT_TO', 990), lat: fix(.15, 990).lat };
+  const s = advance(createRideState(trip, 900), { now: 990, fix: fix(0, 990), trains: [far, nearby] });
+  assert.equal(act(s, 'on', 995).vehicleId, 'near');
 });
-
-test('no train report and no fix after departure: probably aboard (a guess), confirmed later by GPS', () => {
-  let s = run(createRideState(trip, 900), { now: 1150, fix: at(A, 1150) });
-  s = advance(s, { now: 1230, fix: null });
-  assert.equal(s.state, 'waiting');          // not yet a minute past departure
-  s = advance(s, { now: 1275, fix: null });
-  assert.equal(s.state, 'aboard'); assert.equal(s.evidence, 'signal-lost'); assert.equal(s.sure, false);
-  s = advance(s, { now: 1500, fix: north(2.5, 1500) });
-  assert.equal(s.sure, true); assert.equal(s.source, 'gps');
-});
-
-test('a place that usually loses signal makes the guess a sure one', () => {
-  let s = run(createRideState(trip, 900), { now: 1150, fix: at(A, 1150) });
-  s = advance(s, { now: 1275, fix: null, signalUsuallyLost: true });
-  assert.equal(s.sure, true);
-});
-
-test('GPS off the whole time (never seen at the stop) never auto-boards; the button does', () => {
-  let s = createRideState(trip, 900);
-  s = run(s, { now: 1260, fix: null, train: { station: 'B', status: 'IN_TRANSIT_TO' } }, { now: 1300, fix: null });
-  assert.equal(s.state, 'walking');
-  s = act(s, 'on', 1301);
-  assert.equal(s.state, 'aboard'); assert.equal(s.evidence, 'you-said');
-});
-
-test('still standing on the platform once the train is past the next stop: missed', () => {
-  let s = run(createRideState(trip, 900), { now: 1150, fix: at(A, 1150) });
-  s = advance(s, { now: 1215, fix: at(A, 1215), train: { station: 'B', status: 'IN_TRANSIT_TO' } });
-  assert.equal(s.state, 'waiting');          // just left: a phone on board is still near the platform
-  s = advance(s, { now: 1300, fix: at(A, 1300), train: { station: 'B', status: 'STOPPED_AT' } });
-  assert.equal(s.state, 'missed');
-});
-
-test('"Not on this train" undoes a wrong guess and holds off automatic boarding for 3 minutes', () => {
-  let s = run(createRideState(trip, 900), { now: 1150, fix: at(A, 1150) });
-  s = advance(s, { now: 1275, fix: null });
-  assert.equal(s.state, 'aboard');
-  s = act(s, 'not-this-train', 1280);
-  assert.equal(s.state, 'waiting');
-  s = advance(s, { now: 1300, fix: null });
-  assert.equal(s.state, 'waiting');
-});
-
-test('reaching the last stop moves on to the change, then arrival; I got off works too', () => {
-  let s = run(createRideState(trip, 900), { now: 1150, fix: at(A, 1150) });
-  s = act(s, 'on', 1200);
-  s = advance(s, { now: 1650, fix: at(E, 1650) });
-  assert.equal(s.state, 'changing'); assert.equal(s.leg, 3);
-  s = act(s, 'on', 1810);
-  s = act(s, 'off', 2390);
-  assert.equal(s.state, 'arrived');
-});
-
-test('changing within the same station counts as already at the next stop (no fix underground)', () => {
-  const t2: TripLike = { legs: [trip.legs[1], { kind: 'ride', trip: 'T3', from: { ...E, id: 'E2' }, to: home, dep: 1800, arr: 2400, stops: [{ ...E, id: 'E2' }, home] }] };
-  let s = act(createRideState(t2, 1100), 'on', 1200);
-  s = act(s, 'off', 1680);
-  assert.equal(s.state, 'waiting'); assert.equal(s.leg, 1);
-  s = advance(s, { now: 1870, fix: null });
-  assert.equal(s.state, 'aboard');
-});
-
-test('an open trip survives a reload', () => {
-  const m = new Map<string, string>(), st = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
-  const s = act(createRideState(trip, 900), 'on', 1200);
-  saveRideState('k', s, st);
-  assert.deepEqual(loadRideState('k', st), JSON.parse(JSON.stringify(s)));
-  assert.equal(loadRideState('missing', st), null);
-});
-
-test('alongLine measures from the boarding stop and finds the last stop passed', () => {
-  const r = alongLine([A, B, C], { lat: 42.35 + 1.5 * 0.009, lon: -71.0601 });
-  assert.ok(Math.abs(r.along - 1500) < 30); assert.equal(r.index, 1); assert.ok(r.off < 20);
+test('a poor or stale fix does not board, locate, or finish the ride', () => {
+  let s = advance(createRideState(trip, 900), { now: 990, fix: fix(0, 990, 150) });
+  s = advance(s, { now: 1070, fix: null }); assert.equal(s.state, 'waiting');
+  s = advance(board(), { now: 1600, fix: fix(4, 1500) }); assert.equal(s.state, 'aboard');
 });

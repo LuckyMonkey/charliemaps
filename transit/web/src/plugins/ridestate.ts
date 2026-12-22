@@ -1,169 +1,197 @@
-/** Are you on the train? One small, pure state machine for Go (no React, no browser APIs, no network).
- *
- *  walking -> waiting (at the boarding stop) -> aboard -> changing / arrived, with "missed" when the train leaves you
- *  behind. Boarding is decided from facts, never from the clock alone:
- *    1. "you said": the I'm on button;
- *    2. "moving along the line": two good GPS fixes on this line, past the boarding stop, faster than walking;
- *    3. "the train left with you": you were seen at the boarding stop before it left, the train's own report says it
- *       has left that stop, and your phone is not still standing there (if it is: missed);
- *    4. "signal lost after departure": you were at the stop, the train has left, and the phone lost its fix (a tunnel).
- *       This one is a guess, so it is shown as "probably aboard" with the buttons up front.
- *  Once aboard, nothing about waiting is shown again for that ride. Position while aboard comes from, best first:
- *  GPS on the line, the train's own report (works underground), the timetable shifted by the live delay. It never
- *  moves backwards. Times are seconds (fix.at is converted from ms by the caller). */
-
+/** Ride progress is local to the phone. Times are seconds; stopTimes are offsets from boarding. */
 export type Place = { id: string; name: string; lat: number; lon: number };
-export type RideLegLike = { kind: 'ride'; trip: string; from: Place; to: Place; dep: number; arr: number; stops: Place[] };
+export type RideLegLike = { kind: 'ride'; trip: string; from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes?: number[] };
 export type WalkLegLike = { kind: 'walk'; from: Place; to: Place; dep: number; arr: number };
 export type TripLike = { legs: (RideLegLike | WalkLegLike)[] };
-
 export type RideStateName = 'walking' | 'waiting' | 'aboard' | 'changing' | 'missed' | 'arrived';
 export type Evidence = 'you-said' | 'moving-on-line' | 'train-left-with-you' | 'signal-lost';
-export type Source = 'gps' | 'train' | 'timetable';
+export type Source = 'gps' | 'train' | 'schedule';
+export type Position = { index: number; fraction: number; at: number; dwelling: boolean; source: Source };
 export type RideState = {
   version: 2; state: RideStateName; leg: number; stopIndex: number; updatedAt: number; trip: TripLike;
-  evidence?: Evidence; sure?: boolean; source?: Source;
-  seenAtStop?: number;                       // last time a good fix put you at this ride's boarding stop
-  onLine?: { along: number; at: number };     // last good fix projected onto this ride's line (metres from boarding)
-  holdUntil?: number;                         // after "Not on this train", no automatic boarding until then
-  boardedAt?: number;
+  evidence?: Evidence; sure?: boolean; source?: Source; seenAtStop?: number;
+  onLine?: { along: number; at: number }; holdUntil?: number; boardedAt?: number;
+  anchor?: Position; position?: Position; confirmedPast?: number; vehicleId?: string;
+  seenVehicle?: string; seenVehicleAt?: number; lastFix?: Fix; lastEvidenceAt?: number; graceAsked?: boolean;
 };
-export type Fix = { lat: number; lon: number; acc: number; at: number };          // at: seconds
-export type TrainReport = { station: string | null; status: string } | null;     // GTFS current_status
-export type Tick = { now: number; fix?: Fix | null; train?: TrainReport; delay?: number | null; signalUsuallyLost?: boolean };
-export type Action = 'on' | 'off' | 'not-this-train';
-
-const M = 111_320;
-export const AT_STOP_M = 200;      // "at the stop": within this of the boarding stop
-const GOOD_ACC = 100, FRESH_S = 45, WALK_MS = 4;
-
+export type Fix = { lat: number; lon: number; acc: number; at: number };
+export type TrainReport = { id?: string; label?: string; station: string | null; status: string; lat?: number; lon?: number; ts?: number } | null;
+export type Tick = { now: number; fix?: Fix | null; train?: TrainReport; trains?: NonNullable<TrainReport>[]; delay?: number | null; signalUsuallyLost?: boolean };
+export type Action = 'on' | 'off' | 'not-this-train' | 'dismiss-grace';
+const M = 111_320, GOOD_ACC = 100, FRESH_S = 45, WALK_MS = 4, DWELL = 25;
+export const AT_STOP_M = 200;
 export function distance(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
   const c = Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180);
   return Math.hypot((a.lon - b.lon) * M * c, (a.lat - b.lat) * M);
 }
-
-/** A fix projected onto the line through the ride's stops: metres along from the boarding stop, metres off the line,
- *  and the index of the last stop passed (or the stop you are at, within 120 m). */
-export function alongLine(stops: Place[], p: { lat: number; lon: number }): { along: number; off: number; index: number } {
-  if (stops.length < 2) return { along: 0, off: stops[0] ? distance(stops[0], p) : Infinity, index: 0 };
+export function alongLine(stops: Place[], p: { lat: number; lon: number }): { along: number; off: number; index: number; fraction: number } {
+  if (stops.length < 2) return { along: 0, off: stops[0] ? distance(stops[0], p) : Infinity, index: 0, fraction: 0 };
   const c = Math.cos(p.lat * Math.PI / 180), xy = (q: { lat: number; lon: number }) => [q.lon * M * c, q.lat * M];
-  const [px, py] = xy(p);
-  let best = { along: 0, off: Infinity, index: 0 }, run = 0;
+  const [px, py] = xy(p); let best = { along: 0, off: Infinity, index: 0, fraction: 0 }, run = 0;
   for (let i = 0; i < stops.length - 1; i++) {
     const [ax, ay] = xy(stops[i]), [bx, by] = xy(stops[i + 1]);
     const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
     const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (len * len)));
-    const off = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-    if (off < best.off) best = { along: run + t * len, off, index: t * len > len - 120 ? i + 1 : i };
+    const off = Math.hypot(px - ax - t * dx, py - ay - t * dy);
+    if (off < best.off) best = { along: run + t * len, off, index: t >= 1 ? i + 1 : i, fraction: t >= 1 ? 0 : t };
     run += len;
   }
   return best;
 }
-
 const ride = (s: RideState): RideLegLike | null => { const l = s.trip.legs[s.leg]; return l?.kind === 'ride' ? l : null; };
 const nextRide = (trip: TripLike, from: number) => { for (let i = from; i < trip.legs.length; i++) if (trip.legs[i].kind === 'ride') return i; return -1; };
-const good = (f: Fix | null | undefined, now: number): f is Fix => !!f && f.acc <= GOOD_ACC && now - f.at <= FRESH_S;
-
-/** Where the train is on this ride, from its own report: index of the last stop it is at or has passed, or null. */
+const good = (f: Fix | null | undefined, now: number): f is Fix => !!f && f.acc <= GOOD_ACC && f.at <= now + 5 && now - f.at <= FRESH_S;
+const idOf = (t: TrainReport | undefined) => t?.id || t?.label || undefined;
 export function trainIndex(leg: RideLegLike, train: TrainReport | undefined): number | null {
-  if (!train?.station) return null;
-  const i = leg.stops.findIndex(s => s.id === train.station);
+  const i = leg.stops.findIndex(s => s.id === train?.station);
   if (i < 0) return null;
-  const passed = train.status === 'STOPPED_AT' ? i : i - 1;   // on its way to stop i: it has passed stop i-1
-  return passed >= 0 ? passed : null;
+  return train?.status === 'STOPPED_AT' ? i : Math.max(0, i - 1);
 }
-/** Has the train left the boarding stop? True once it is moving towards (or at) the second stop or later. */
 export function trainLeftBoarding(leg: RideLegLike, train: TrainReport | undefined): boolean | null {
-  if (!train?.station) return null;
-  const i = leg.stops.findIndex(s => s.id === train.station);
-  if (i < 0) return null;                    // not on this ride's stops yet (still coming) or already past it
-  return i >= 1;
+  const i = leg.stops.findIndex(s => s.id === train?.station); return i < 0 ? null : i >= 1;
 }
-
+function durations(leg: RideLegLike): number[] {
+  const n = leg.stops.length, t = leg.stopTimes;
+  if (t && t.length === n && t.every((v, i) => Number.isFinite(v) && (i === 0 || v > t[i - 1]))) return t.slice(1).map((v, i) => Math.max(1, v - t[i]));
+  return Array(Math.max(0, n - 1)).fill(Math.max(1, (leg.arr - leg.dep) / Math.max(1, n - 1)));
+}
+/** Project the last trusted anchor forward without ever using planned wall-clock departure. */
+export function estimatePosition(leg: RideLegLike, anchor: Position, now: number): Position {
+  const last = leg.stops.length - 1, runs = durations(leg);
+  let i = Math.min(anchor.index, last), f = anchor.fraction, left = Math.max(0, now - anchor.at), dwell = anchor.dwelling;
+  while (i < last) {
+    if (dwell) { if (left < DWELL) return { index: i, fraction: 0, at: now, dwelling: true, source: 'schedule' }; left -= DWELL; dwell = false; }
+    const remain = runs[i] * (1 - f);
+    if (left < remain) return { index: i, fraction: f + left / runs[i], at: now, dwelling: false, source: 'schedule' };
+    left -= remain; i++; f = 0; dwell = true;
+  }
+  return { index: last, fraction: 0, at: now, dwelling: true, source: 'schedule' };
+}
+export type RidePhase = { phase: 'this-is' | 'next-stop' | 'approaching'; stopIndex: number; source: Source; sure: boolean };
+export function estimatedDestinationAt(leg: RideLegLike, anchor: Position): number {
+  const runs = durations(leg), last = leg.stops.length - 1;
+  let seconds = anchor.dwelling && anchor.index < last ? DWELL : 0;
+  for (let i = anchor.index; i < last; i++) seconds += runs[i] * (i === anchor.index ? 1 - anchor.fraction : 1) + (i + 1 < last ? DWELL : 0);
+  return anchor.at + seconds;
+}
+/** The one screen decision, shared by every vehicle type. */
+export function positionPhase(leg: RideLegLike, p: Position, sure = true): RidePhase {
+  const last = leg.stops.length - 1, i = Math.min(p.index, last);
+  if (p.dwelling || i >= last) return { phase: 'this-is', stopIndex: i, source: p.source, sure };
+  const metres = distance(leg.stops[i], leg.stops[i + 1]) * (1 - p.fraction);
+  const seconds = durations(leg)[i] * (1 - p.fraction);
+  return { phase: metres <= 400 || seconds <= 45 ? 'approaching' : 'next-stop', stopIndex: i + 1, source: p.source, sure };
+}
 export function createRideState(trip: TripLike, now: number): RideState {
   const first = nextRide(trip, 0);
-  if (first < 0) return { version: 2, state: 'arrived', leg: 0, stopIndex: 0, updatedAt: now, trip };
-  return { version: 2, state: first === 0 ? 'waiting' : 'walking', leg: first, stopIndex: 0, updatedAt: now, trip };
+  return { version: 2, state: first < 0 ? 'arrived' : first === 0 ? 'waiting' : 'walking', leg: Math.max(first, 0), stopIndex: 0, updatedAt: now, trip };
 }
-
-/** The next ride after this one: "changing", or "arrived" when there is none. */
 function finishRide(s: RideState, now: number): RideState {
   const n = nextRide(s.trip, s.leg + 1), done = ride(s);
   if (n < 0) return { ...s, state: 'arrived', stopIndex: (done?.stops.length ?? 1) - 1, updatedAt: now };
-  const next = s.trip.legs[n] as RideLegLike;
-  // changing inside the same station (often underground, no fix): you are already at the next boarding stop
-  const same = !!done && distance(done.to, next.from) <= 300;
+  const next = s.trip.legs[n] as RideLegLike, same = !!done && distance(done.to, next.from) <= 300;
   return { version: 2, state: same ? 'waiting' : 'changing', leg: n, stopIndex: 0, updatedAt: now, trip: s.trip, seenAtStop: same ? now : undefined };
 }
-
-export function act(prev: RideState, action: Action, now: number): RideState {
-  const leg = ride(prev);
-  if (!leg || prev.state === 'arrived') return prev;
-  if (action === 'on') return { ...prev, state: 'aboard', evidence: 'you-said', sure: true, stopIndex: Math.max(prev.stopIndex, 0), boardedAt: now, holdUntil: undefined, updatedAt: now };
-  if (action === 'off') return prev.state === 'aboard' ? finishRide(prev, now) : prev;
-  // not on this train: back to waiting at the boarding stop; no automatic boarding for 3 minutes
-  return { ...prev, state: 'waiting', evidence: undefined, sure: undefined, source: undefined, stopIndex: 0, boardedAt: undefined, holdUntil: now + 180, updatedAt: now };
+function board(s: RideState, now: number, evidence: Evidence, anchor: Position, vehicleId?: string): RideState {
+  return { ...s, state: 'aboard', evidence, sure: evidence !== 'signal-lost', boardedAt: now, anchor, position: anchor, source: anchor.source, stopIndex: anchor.index, confirmedPast: anchor.index, vehicleId, lastEvidenceAt: now, graceAsked: false, holdUntil: undefined, updatedAt: now };
 }
-
+export function act(prev: RideState, action: Action, now: number): RideState {
+  if (!ride(prev) || prev.state === 'arrived') return prev;
+  if (action === 'dismiss-grace') return { ...prev, graceAsked: true };
+  if (action === 'on') return board(prev, now, 'you-said', { index: 0, fraction: 0, at: now, dwelling: false, source: 'schedule' }, prev.seenVehicleAt !== undefined && now - prev.seenVehicleAt <= 45 ? prev.seenVehicle : undefined);
+  if (action === 'off') return prev.state === 'aboard' ? finishRide(prev, now) : prev;
+  return { ...prev, state: 'waiting', evidence: undefined, sure: undefined, source: undefined, stopIndex: 0, boardedAt: undefined, anchor: undefined, position: undefined, vehicleId: undefined, seenVehicle: undefined, holdUntil: now + 180, updatedAt: now };
+}
 export function advance(prev: RideState, t: Tick): RideState {
-  const leg = ride(prev);
-  if (prev.state === 'arrived') return prev;
-  if (!leg) return { ...prev, state: 'arrived', updatedAt: t.now };
-  const s: RideState = { ...prev, updatedAt: t.now };
-  const now = t.now, dep = leg.dep + (t.delay ?? 0), arr = leg.arr + (t.delay ?? 0), last = leg.stops.length - 1;
-  const fix = good(t.fix, now) ? t.fix : null;
-  const pos = fix ? alongLine(leg.stops, fix) : null;
+  const leg = ride(prev); if (prev.state === 'arrived') return prev;
+  if (!leg || !leg.stops.length) return { ...prev, state: 'arrived', updatedAt: t.now };
+  const s = { ...prev, updatedAt: t.now }, now = t.now, dep = leg.dep + (t.delay ?? 0), last = leg.stops.length - 1;
+  const fix = good(t.fix, now) ? t.fix : null, pos = fix ? alongLine(leg.stops, fix) : null;
   const onLine = !!(fix && pos && pos.off <= Math.max(150, fix.acc * 1.5));
   const atStop = !!(fix && distance(fix, leg.stops[0]) <= AT_STOP_M + fix.acc / 2);
-  const left = trainLeftBoarding(leg, t.train);
-
+  const reports = [...(t.trains ?? []), ...(t.train ? [t.train] : [])].filter(v => !v.ts || (v.ts <= now + 5 && now - v.ts <= 90));
   if (s.state !== 'aboard') {
     if (atStop) { s.seenAtStop = now; if (s.state === 'walking' || s.state === 'changing') s.state = 'waiting'; }
+    // Only identify a vehicle actually observed alongside the rider at the platform.
+    if (fix && (atStop || onLine)) {
+      const nearby = reports.filter(v => idOf(v) && leg.stops.some(st => st.id === v.station) && v.lat !== undefined && v.lon !== undefined && distance(fix, {lat: v.lat, lon: v.lon}) <= 100 + fix.acc).sort((a,b) => distance(fix, {lat: a.lat!, lon: a.lon!}) - distance(fix, {lat: b.lat!, lon: b.lon!}));
+      if (nearby[0]) { s.seenVehicle = idOf(nearby[0]); s.seenVehicleAt = now; }
+    }
+    const observed = reports.find(v => idOf(v) === s.seenVehicle && !!s.seenVehicle);
+    const left = observed ? trainLeftBoarding(leg, observed) : null;
     const held = s.holdUntil !== undefined && now < s.holdUntil;
-    const wasThere = s.seenAtStop !== undefined && s.seenAtStop >= dep - 20 * 60;
-    let board: Evidence | null = null;
+    const wasThere = s.seenAtStop !== undefined && s.seenAtStop >= dep - 1200;
+    let evidence: Evidence | null = null;
     if (!held && onLine && pos && s.onLine && pos.along >= 250 && now >= dep - 120) {
       const dt = now - s.onLine.at;
-      if (dt >= 8 && dt <= 240 && (pos.along - s.onLine.along) / dt >= WALK_MS) board = 'moving-on-line';
+      if (dt >= 8 && dt <= 240 && (pos.along - s.onLine.along) / dt >= WALK_MS) evidence = 'moving-on-line';
     }
-    if (!board && !held && wasThere && left === true) {
-      // still standing at the stop: missed - but only once the train is well away (at or past the next stop), since
-      // right after it leaves a phone on board is still within a couple of hundred metres of the platform
-      if (atStop) { if ((trainIndex(leg, t.train) ?? 0) >= 1) s.state = 'missed'; }
-      else board = 'train-left-with-you';
+    if (!evidence && !held && wasThere && left) {
+      if (atStop) { if ((trainIndex(leg, observed) ?? 0) >= 1) s.state = 'missed'; }
+      else evidence = 'train-left-with-you';
     }
-    if (!board && !held && wasThere && !fix && left !== false && now >= dep + 60 && now <= arr) board = 'signal-lost';
-    if (!board && atStop && now > dep + 240 && left !== false) s.state = 'missed';
-    if (onLine && pos) s.onLine = { along: pos.along, at: now };
-    if (board) {
-      const at = board === 'moving-on-line' && pos ? Math.min(pos.index, last) : Math.max(0, trainIndex(leg, t.train) ?? 0);
-      return { ...s, state: 'aboard', evidence: board, sure: board !== 'signal-lost' || !!t.signalUsuallyLost, stopIndex: at, boardedAt: now, source: board === 'moving-on-line' ? 'gps' : board === 'train-left-with-you' ? 'train' : 'timetable' };
+    if (!evidence && !held && wasThere && !fix && now >= dep + 60 && now <= dep + 1200) evidence = 'signal-lost';
+    if (!evidence && atStop && now > dep + 240 && left) s.state = 'missed';
+    if (onLine && pos && fix && (!s.onLine || fix.at > s.onLine.at)) s.onLine = { along: pos.along, at: fix.at };
+    if (evidence) {
+      const anchor: Position = evidence === 'moving-on-line' && pos && fix ? { index: pos.index, fraction: pos.fraction, at: fix.at, dwelling: false, source: 'gps' } : { index: 0, fraction: 0, at: now, dwelling: false, source: 'schedule' };
+      const result = board(s, now, evidence, anchor, evidence === 'signal-lost' ? undefined : s.seenVehicle);
+      if (evidence === 'signal-lost' && t.signalUsuallyLost) result.sure = true;
+      return result;
     }
     return s;
   }
-
-  // aboard: where along the ride, best source first, never backwards
-  const ti = trainIndex(leg, t.train);
-  let idx: number, source: Source;
-  if (onLine && pos) { idx = pos.index; source = 'gps'; s.onLine = { along: pos.along, at: now }; if (s.evidence === 'signal-lost' && pos.along > 250) s.sure = true; }
-  else if (ti !== null) { idx = ti; source = 'train'; if (s.evidence === 'signal-lost') s.sure = true; }
-  else {
-    const span = Math.max(1, arr - dep);
-    idx = Math.floor(Math.max(0, Math.min(1, (now - dep) / span)) * last); source = 'timetable';
+  // A fix on the continuation beyond the terminus is destination evidence too.
+  if (fix && last > 0) {
+    const end = leg.stops[last], before = leg.stops[last - 1], c = Math.cos(end.lat * Math.PI / 180);
+    const dx = (end.lon - before.lon) * c, dy = end.lat - before.lat;
+    const x = (fix.lon - end.lon) * c, y = fix.lat - end.lat, len = Math.hypot(dx, dy);
+    if (len > 0 && x * dx + y * dy >= 0 && (x * dx + y * dy) / len * M <= 400 + fix.acc && Math.abs(x * dy - y * dx) / len * M <= 100 + fix.acc) return finishRide(s, now);
   }
-  s.stopIndex = Math.max(s.stopIndex, Math.min(idx, last));
-  s.source = source;
-  if (s.stopIndex >= last || now >= arr + 600) return finishRide(s, now);
+  const anchor = s.anchor ?? { index: Math.min(s.stopIndex, last), fraction: 0, at: s.boardedAt ?? now, dwelling: false, source: 'schedule' as const };
+  let p = estimatePosition(leg, anchor, now);
+  const vehicle = s.vehicleId ? reports.find(v => idOf(v) === s.vehicleId) : undefined;
+  if (fix && onLine && pos && (!s.lastFix || fix.at > s.lastFix.at)) {
+    const close = leg.stops.findIndex(st => distance(fix, st) <= 60 + fix.acc);
+    const speed = s.lastFix && fix.at > s.lastFix.at ? distance(fix, s.lastFix) / (fix.at - s.lastFix.at) : 0;
+    const dwelling = close >= 0 && speed < WALK_MS;
+    let index = dwelling ? close : pos.index, fraction = dwelling ? 0 : pos.fraction;
+    const floor = s.confirmedPast ?? 0;
+    if (index < floor) { index = floor; fraction = 0; }
+    p = { index: Math.min(index, last), fraction, at: fix.at, dwelling: dwelling && index === close, source: 'gps' };
+    s.anchor = p; s.confirmedPast = Math.max(floor, index); s.lastEvidenceAt = now; s.sure = true;
+    if (close === last) return finishRide(s, now);
+  } else if (fix && onLine && anchor.source === 'gps' && fix.at === anchor.at) {
+    p = anchor;
+  } else if (vehicle && anchor.source === 'train' && vehicle.ts === anchor.at) {
+    p = anchor;
+  } else if (vehicle && (!s.anchor || s.anchor.source !== 'train' || (vehicle.ts ?? now) > s.anchor.at)) {
+    const i = leg.stops.findIndex(st => st.id === vehicle.station);
+    if (i >= 0) {
+      const stopped = vehicle.status === 'STOPPED_AT', index = stopped ? i : Math.max(0, i - 1);
+      const floor = s.confirmedPast ?? 0;
+      const projection = vehicle.lat !== undefined && vehicle.lon !== undefined ? alongLine(leg.stops, { lat: vehicle.lat, lon: vehicle.lon }) : null;
+      const fraction = !stopped && index >= floor && projection?.index === index && projection.off < 200 ? projection.fraction : 0;
+      p = { index: Math.max(floor, index), fraction, at: vehicle.ts ?? now, dwelling: stopped && index >= floor, source: 'train' };
+      s.anchor = p; s.confirmedPast = Math.max(floor, index); s.lastEvidenceAt = now; s.sure = true;
+      if (stopped && i === last && i >= floor) return finishRide(s, now);
+    }
+  }
+  // Require two distinct fixes to establish walking speed away from the route.
+  if (fix && pos && pos.off > 300 + fix.acc && s.lastFix && fix.at > s.lastFix.at) {
+    const speed = distance(fix, s.lastFix) / (fix.at - s.lastFix.at);
+    if (speed >= 0.25 && speed <= WALK_MS && distance(fix, leg.stops[0]) > 300 + fix.acc) return finishRide(s, now);
+  }
+  if (fix && (!s.lastFix || fix.at > s.lastFix.at)) { s.lastFix = fix; s.lastEvidenceAt = now; }
+  s.position = p; s.stopIndex = p.index; s.source = p.source;
   return s;
 }
-
+export function shouldAskRideCheck(s: RideState, now: number): boolean {
+  const leg = ride(s);
+  return !!(s.state === 'aboard' && leg && s.anchor && s.position?.source === 'schedule' && s.position.index === leg.stops.length - 1 && !s.graceAsked && now > estimatedDestinationAt(leg, s.anchor) + 900 && now > (s.lastEvidenceAt ?? s.boardedAt ?? now) + 900);
+}
 export function stateFromStorage(value: string | null): RideState | null {
-  if (!value) return null;
-  try { const p = JSON.parse(value) as RideState; return p?.version === 2 && p.trip && typeof p.leg === 'number' ? p : null; } catch { return null; }
+  if (!value) return null; try { const p = JSON.parse(value) as RideState; return p?.version === 2 && p.trip && typeof p.leg === 'number' ? p : null; } catch { return null; }
 }
-export function saveRideState(key: string, state: RideState, storage: Pick<Storage, 'setItem'> = localStorage): void {
-  try { storage.setItem(key, JSON.stringify(state)); } catch { /* private mode / storage full */ }
-}
-export function loadRideState(key: string, storage: Pick<Storage, 'getItem'> = localStorage): RideState | null {
-  try { return stateFromStorage(storage.getItem(key)); } catch { return null; }
-}
+export function saveRideState(key: string, state: RideState, storage: Pick<Storage, 'setItem'> = localStorage): void { try { storage.setItem(key, JSON.stringify(state)); } catch { /* private mode */ } }
+export function loadRideState(key: string, storage: Pick<Storage, 'getItem'> = localStorage): RideState | null { try { return stateFromStorage(storage.getItem(key)); } catch { return null; } }

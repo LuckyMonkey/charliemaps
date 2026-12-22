@@ -635,3 +635,49 @@ html body.cm .cm-go .cm-ride-actions .btn:focus-visible { outline: 3px solid var
 html .cm-map-options .cm-toggle { padding: 8px 12px; font-size: 14px; font-weight: 500; text-decoration: none; border-radius: 999px; background: var(--paper-2); color: var(--dim); border: 1px solid var(--edge); box-shadow: none; }
 html .cm-map-options .cm-toggle.on { background: #fff; color: var(--ink); border-color: var(--ink-2); font-weight: 600; }
 html body.cm .cm-go .cm-ride-actions .btn::after { content: none; }
+.cm-ride-change { animation: cm-ride-in .3s ease-out; }
+.cm-bus-card { margin:12px 12px 0; border-radius:14px; overflow:hidden; background:#fff; color:#17262a; box-shadow:0 10px 26px #0a142838; }
+.cm-bus-title { padding:12px 16px; background:#fff; }
+.cm-bus-title span,.cm-bus-title strong,.cm-bus-title small { display:block; }
+.cm-bus-title span { font-size:13px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; }
+.cm-bus-title strong { font-size:clamp(24px,6vw,36px); line-height:1.1; }
+.cm-bus-title small { color:#555; margin-top:4px; }
+.cm-bus-scene { height:210px; position:relative; overflow:hidden; background:#fff; } /* owner: no sky, the buildings are the horizon */
+.cm-bus-layer { position:absolute; left:0; bottom:32px; width:1200px; height:150px; display:flex; }
+.cm-bus-layer svg { width:600px; height:150px; flex:none; }
+.cm-bus-ground { position:absolute; bottom:0; width:100%; height:40px; background:#81888a; border-top:8px solid #d9d1bc; }
+.cm-bus-vehicle { position:absolute; bottom:10px; left:15%; width:46%; max-width:210px; overflow:visible; }
+.cm-bus-sign { position:absolute; bottom:28px; left:66%; width:84px; height:172px; transform:translate3d(0,0,0); transition:transform 5s cubic-bezier(.2,.6,.3,1); }
+.cm-bus-sign:after { content:''; position:absolute; z-index:0; top:60px; bottom:-28px; left:40px; width:5px; background:#777; }
+.cm-bus-plate { position:relative; z-index:1; height:162px; display:flex; flex-direction:column; border:2px solid #343434; border-radius:42px 42px 5px 5px; overflow:hidden; background:#fff; }
+.cm-bus-dome { height:39px; flex:none; background:#f9b428; display:grid; place-items:center; }
+.cm-bus-signbody { padding:3px 3px 1px; flex:1; overflow:hidden; }
+.cm-bus-stopname { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font:800 9px/1.02 'Arial Narrow',sans-serif; }
+.cm-bus-route { margin-top:4px; display:flex; gap:2px; align-items:start; font:800 10px/1 'Arial Narrow',sans-serif; }
+.cm-bus-route b { background:#111; color:white; border-radius:5px; padding:2px; }
+.cm-bus-route span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.cm-bus-frequent { margin-top:3px; color:#ad7800; font-weight:900; font-size:9px; }
+.cm-bus-code { background:#f9b428; padding:3px 1px; text-align:center; font:900 8px/1 'Arial Narrow',sans-serif; overflow:hidden; white-space:nowrap; }
+.cm-bus-running .cm-bus-back { animation:cm-bus-drift 20s linear infinite; }
+.cm-bus-running .cm-bus-bob { animation:cm-bus-bob 1s ease-in-out infinite alternate; }
+.cm-bus-running .cm-bus-wheel { transform-box:fill-box; transform-origin:center; animation:cm-bus-spin .7s linear infinite; }
+
+/* the coming stop's sign: waits ahead at the right edge while "next stop", glides to the kerb on "approaching", the bus
+   stops beside it on "this is"; the passed sign slides away behind once */
+.cm-bus-sign-next { transform:translate3d(min(22vw,130px),0,0); }
+.cm-bus-sign-passed { animation:cm-bus-sign-past 3.5s cubic-bezier(.4,0,.8,.6) forwards; }
+@keyframes cm-bus-sign-past { from { transform:translate3d(0,0,0); } to { transform:translate3d(-520px,0,0); } }
+.cm-bus-card:not(.cm-bus-running) .cm-bus-sign-passed { display:none; }
+@media (prefers-reduced-motion:reduce) { .cm-bus-sign { transition:none; } .cm-bus-sign-passed { display:none; } }
+/* train screen: each phase looks different, like the car screens */
+.cm-ride.ph-approaching .cm-ride-head small { color:#ffc72c; animation:cm-ride-blink 1.1s steps(2,end) infinite; }
+.cm-ride.ph-this-is .cm-ride-head { background:#0f1630; box-shadow:inset 8px 0 0 var(--band,#ffc72c); }
+.cm-ride.ph-this-is .cm-ride-head small { color:#ffc72c; }
+@keyframes cm-ride-blink { 50% { opacity:.35; } }
+@media (prefers-reduced-motion:reduce) { .cm-ride.ph-approaching .cm-ride-head small { animation:none; } }
+/* owner: blend to white like the fridge UI - the street, trees and road fade into the white card at the sides and
+   top; the bus and the sign stay crisp */
+.cm-bus-layer,.cm-bus-ground { -webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent); mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent); }
+.cm-bus-scene::before { content:''; position:absolute; inset:0 0 auto; height:30%; z-index:1; pointer-events:none; background:linear-gradient(#fff,#fff0); }
+.cm-bus-vehicle,.cm-bus-sign { z-index:2; }
+.cm-bus-layer { will-change:transform; }
