@@ -206,6 +206,10 @@ html .cm-panel .cm-notices { display: block; margin: 8px 0; font-size: 13px; fon
 /* ---- map tools ---- */
 .cm-zoom { position: absolute; z-index: 4; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .cm-zoom .btn { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; font-size: 18px; background: #fff; }
+.cm-map-options-button { margin-top: 4px; }
+.cm-map-options { position: absolute; right: 0; top: calc(100% + 6px); z-index: 8; width: min(260px, calc(100vw - 24px)); display: grid; gap: 8px; padding: 12px; background: #fff; color: var(--ink); border: 1px solid var(--edge); border-radius: 12px; box-shadow: var(--shadow); font-size: 14px; }
+.cm-map-options .cm-layers { gap: 4px; }
+.cm-map-options label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .cm-status { position: absolute; z-index: 4; right: 64px; bottom: 10px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; max-width: calc(100% - 450px); pointer-events: none; }
 .cm-status > * { pointer-events: auto; }
 .cm-status .chip { background: #fff; border: 1px solid var(--edge); }
@@ -505,7 +509,7 @@ html body .k-foot button.k-back, html body .k-foot button.k-cancel { all: unset;
 html body .k-foot button.k-cancel { border-color: var(--k-cancel); color: var(--k-cancel); }
 html body .k-foot button:focus-visible { box-shadow: 0 0 0 3px var(--k-yellow); }
 /* Go: the whole screen is the machine */
-body.cm .cm-go { display: grid; grid-template-rows: auto auto 1fr auto; gap: 0; padding: 0; background: var(--k-field); color: var(--k-tile-ink); font-family: var(--k-font); }
+body.cm .cm-go { display: flex; flex-direction: column; gap: 0; padding: 0; background: var(--k-field); color: var(--k-tile-ink); font-family: var(--k-font); }
 .cm-go-band { padding: max(16px, env(safe-area-inset-top)) 16px 14px; background: var(--k-yellow); color: var(--k-yellow-ink); text-align: center; font-size: 24px; font-weight: 600; border-bottom: 3px solid var(--k-line); }
 .cm-go-readout { padding: 18px 20px 22px; background: var(--k-panel); border-bottom: 2px solid var(--k-rule); text-align: center; }
 body.cm .cm-go-label { margin: 0; font-size: 21px; opacity: 1; }
@@ -565,7 +569,7 @@ html body.cm :is(.cm-stops, .cm-plist, .cm-quick, .cm-linegrid) button, html bod
 html body.cm :is(.cm-place-btn, .cm-search-btn, .cm-icon-btn) { background-color: var(--cm-fill) !important; border: 0; box-shadow: none; }
 
 /* ---- the ride card in Go (src/plugins/ride.tsx): the screen inside the car, as a live header card ---------------- */
-body.cm .cm-go.aboard { grid-template-rows: auto max-content max-content minmax(110px, 1fr) auto; overflow-y: auto; }   /* the card keeps its full height (overflow:hidden would let the row squeeze it); the page scrolls instead */
+body.cm .cm-go.aboard { overflow-y: auto; }   /* the card keeps its full height (overflow:hidden would let the row squeeze it); the page scrolls instead */
 .cm-go.aboard .cm-ride { flex: none; }
 body.cm .cm-go.aboard .k-foot { position: sticky; bottom: 0; z-index: 2; }
 .cm-ride { margin: 12px 12px 0; border-radius: 14px; overflow: hidden; background: #e9eef4; color: #111; box-shadow: 0 10px 26px rgba(10, 20, 40, .22);
@@ -579,6 +583,9 @@ body.cm .cm-go.aboard .k-foot { position: sticky; bottom: 0; z-index: 2; }
 .cm-ride-body { min-height: 86px; padding: 10px 18px 14px; }
 .cm-ride-body > small { display: block; font-size: 13px; font-weight: 800; letter-spacing: .08em; color: #2a2f3a; }
 .cm-ride-body > small.cm-ride-none { margin-top: 8px; font-size: 17px; letter-spacing: 0; font-weight: 700; }
+.cm-ride-source { color: #4d5563; font-size: 12px !important; letter-spacing: .02em; }
+.cm-ride-left { display: block; margin-top: 4px; color: #2a2f3a; font-size: 14px !important; }
+.cm-ride-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 10px; }
 .cm-ride-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .cm-ride-pills span { display: inline-flex; align-items: center; height: 32px; padding: 0 15px; border-radius: 16px; font-size: 19px; font-weight: 800; box-shadow: 0 1px 0 rgba(0, 0, 0, .18); }
 .cm-ride-pills span.more { background: #fff; color: #333; }
@@ -594,3 +601,37 @@ body.cm .cm-go.aboard .k-foot { position: sticky; bottom: 0; z-index: 2; }
   .cm-ride-marquee > div { animation: none; display: block; }
   .cm-ride-marquee span + span { display: none; }
 }
+
+/* ---- phones (owner 2026-12-21: "needs more work to get it to fit into a phone") ----
+   the picture card repeats the Where to? field; the mode chips move into Map options; the sheet scrolls clear of the
+   round Fruit button; map buttons are full 44 px touch targets */
+@media (max-width: 480px) {
+  html body.cm .cm-hello { display: none; }
+  .cm-registered-panels .cm-layers-panel { display: none; }
+  .cm-panel-body { padding-bottom: 68px; }
+  .cm-zoom { gap: 8px; }
+  .cm-zoom .btn { width: 44px; height: 44px; }
+  .cm-map-options { right: 0; width: min(280px, calc(100vw - 72px)); max-height: calc(100vh - 140px); overflow: auto; }
+  .cm-map-options .cm-layers .chip, .cm-map-options .cm-layers button { min-height: 44px; }
+  .cm-ride-actions .btn { min-height: 44px; flex: 1 1 140px; }
+  .cm-ride-actions.unsure { order: -1; }
+}
+.cm-ride-actions.unsure .btn { border-color: var(--cm-ink, #222); font-weight: 800; }
+
+/* Go is a column: band, ride card (aboard), readout, boarding buttons, steps (the only part that stretches), foot */
+body.cm .cm-go > * { flex: none; }
+body.cm .cm-go > .cm-go-steps { flex: 1 1 auto; min-height: 110px; }
+body.cm .cm-go .k-foot { margin-top: auto; }
+/* the boarding buttons are fare-machine keys (bevelled tiles), side by side, full width on a phone */
+body.cm .cm-go .cm-ride-actions { padding: 12px 16px; background: var(--k-panel); border-bottom: 2px solid var(--k-rule); }
+html body.cm .cm-go .cm-ride-actions .btn { all: unset; box-sizing: border-box; flex: 1 1 140px; min-height: 52px; padding: 0 16px; display: inline-grid; place-items: center;
+  cursor: pointer; text-align: center; font: 800 19px/1.1 var(--k-font); color: var(--k-tile-ink); background: var(--k-tile); border: 1px solid var(--k-tile-lo); border-radius: 3px;
+  box-shadow: inset 2px 2px 0 var(--k-tile-hi), inset -2px -2px 0 var(--k-tile-lo); }
+html body.cm .cm-go .cm-ride-actions .btn.primary { background: var(--k-yellow); }
+html body.cm .cm-go .cm-ride-actions .btn:active { box-shadow: inset -2px -2px 0 var(--k-tile-hi), inset 2px 2px 0 var(--k-tile-lo); }
+html body.cm .cm-go .cm-ride-actions .btn:focus-visible { outline: 3px solid var(--k-yellow); outline-offset: 2px; }
+/* Map options sits above the sheet; its chips match the planner chips */
+.cm-zoom:has(.cm-map-options) { z-index: 12; }
+html .cm-map-options .cm-toggle { padding: 8px 12px; font-size: 14px; font-weight: 500; text-decoration: none; border-radius: 999px; background: var(--paper-2); color: var(--dim); border: 1px solid var(--edge); box-shadow: none; }
+html .cm-map-options .cm-toggle.on { background: #fff; color: var(--ink); border-color: var(--ink-2); font-weight: 600; }
+html body.cm .cm-go .cm-ride-actions .btn::after { content: none; }

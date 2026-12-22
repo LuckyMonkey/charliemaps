@@ -11,6 +11,7 @@ import { Trips } from './plugins/trips';
 import { Share, useIncoming } from './plugins/share';
 import SchematicView from './plugins/schematic/SchematicView';
 import { Mark, Ribbons, Wordmark } from './Brand';
+import { forgetLearning } from './plugins/learn';
 
 // How it works (owner, 2026-11-15):
 //  map -> click a line -> the map folds into that line's vertical diagram (stations morph into place)
@@ -124,6 +125,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel>({ line: null, branch: 0, station: null, a: null, b: null });
   const [layers, setLayers] = useState<Set<Layer>>(() => new Set(['subway', 'rail', 'ferry', 'bus', 'live']));
+  const [mapOptionsOpen, setMapOptionsOpen] = useState(false);
+  const [mapOptions, setMapOptions] = useState(() => { try { return JSON.parse(localStorage.getItem('charliemaps.map-options') ?? '{"labels":true,"detail":true}') as { labels: boolean; detail: boolean }; } catch { return { labels: true, detail: true }; } });
   const big = false;
   const [vehicles, setVehicles] = useState<{ live: boolean; asOf: number | null; list: Vehicle[] }>({ live: false, asOf: null, list: [] });
   const [alerted, setAlerted] = useState<Record<string, number>>({});
@@ -156,6 +159,7 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
   useEffect(() => { try { localStorage.setItem('charliemaps.view', mapMode); } catch { /* private mode */ } }, [mapMode]);
+  useEffect(() => { try { localStorage.setItem('charliemaps.map-options', JSON.stringify(mapOptions)); } catch { /* private mode */ } }, [mapOptions]);
   const mapRef = useRef<MapView | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<View | null>(null);
@@ -245,7 +249,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [net]);
 
-  useEffect(() => { mapRef.current?.setBasemap(base); }, [base, net]);
+  useEffect(() => { mapRef.current?.setBasemap(mapOptions.detail ? base : null); }, [base, mapOptions.detail, net]);
   useEffect(() => {
     const m = mapRef.current;
     if (!m || !net) return;
@@ -268,8 +272,8 @@ export default function App() {
   useEffect(() => {
     const m = mapRef.current;
     if (!m) return;
-    m.layers = layers; m.big = big; m.invalidateStatic();
-  }, [layers, big, net]);
+    m.layers = layers; m.big = big; m.labelStops = mapOptions.labels && net ? new Set(net.stations.map(s => s.index)) : new Set(); m.invalidateStatic();
+  }, [layers, big, net, mapOptions.labels]);
   useEffect(() => { const m = mapRef.current; if (m) { m.traces = traces; m.invalidate(); } }, [traces]);
   useEffect(() => {
     const m = mapRef.current;
@@ -390,6 +394,15 @@ export default function App() {
         <button className="btn small" onClick={() => mapRef.current?.fitCore()} aria-label="Fit the subway" title="Fit the subway">⤢</button>
         <button className="btn small" onClick={() => mapRef.current?.fitAll()} aria-label="Show the whole region" title="Whole region">🗺️</button>
         <NearMe net={net} onFound={(s, x, y) => { update({ station: s.id }); mapRef.current?.flyTo({ cx: x, cy: y, scale: 0.5 }); }} />
+        <button className="btn small cm-map-options-button" onClick={() => setMapOptionsOpen(x => !x)} aria-expanded={mapOptionsOpen} aria-label="Map options" title="Map options">⚙︎</button>
+        {mapOptionsOpen && <div className="cm-map-options" role="dialog" aria-label="Map options">
+          <b>Map options</b>
+          <Layers layers={layers} toggle={toggleLayer} />
+          <label><input type="checkbox" checked={mapOptions.labels} onChange={e => setMapOptions(x => ({ ...x, labels: e.target.checked }))} /> Station labels</label>
+          <label><input type="checkbox" checked={mapOptions.detail} onChange={e => setMapOptions(x => ({ ...x, detail: e.target.checked }))} /> Detailed base map</label>
+          <button className="link" onClick={e => { forgetLearning(); e.currentTarget.textContent = 'Forgotten: it starts learning again from your next trip'; }}>Forget what Charlie Maps learned</button>
+          <small className="muted">What it learns (stations you use, where GPS drops) stays on this phone.</small>
+        </div>}
       </div>}
       {!lineOpen && <Status net={net} vehicles={vehicles} live={layers.has('live')}>
         <div className="cm-views" role="group" aria-label="Map view">
@@ -410,6 +423,9 @@ function FeedWarning() {
   if (!data?.stale) return null;
   return <div className="cm-feed-warning" role="status">Timetable out of date{data.end ? ` (ends ${data.end})` : ''}</div>;
 }
+
+/** A phone-sized screen (the sheet layout); read once per render, which is enough for a placeholder. */
+const narrow = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 480px)').matches;
 
 function RegisteredPanels({ ctx }: { ctx: PluginContext }) {
   return <div className="cm-registered-panels">{plugins().filter(p => p.panel).map(p => {
@@ -472,7 +488,7 @@ function BarSearch({ onChoose, next }: { onChoose: (r: Result) => void; next: 'A
   if (!host) return null;
   return createPortal(<form className="fsearch cm-fsearch" role="search" onSubmit={e => { e.preventDefault(); if (results[active]) go(results[active]); }}>
     <span className="fsearch-icon" aria-hidden="true">🔍</span>
-    <input ref={input} type="search" value={q} placeholder={`Find a station, stop or route (picks ${next})`} aria-label="Find a station, stop or route"
+    <input ref={input} type="search" value={q} placeholder={narrow() ? 'Find a station, stop or route' : `Find a station, stop or route (picks ${next})`} aria-label="Find a station, stop or route"
       autoComplete="off" role="combobox" aria-expanded={open && results.length > 0} aria-autocomplete="list"
       onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 150)}
       onChange={e => { setQ(e.target.value); setOpen(true); }}
@@ -929,7 +945,8 @@ function LiveOnLine({ net, line, stops, dir, vehicles, rows, strip }: {
 
 // The registry is deliberately data-only: App owns the map state and each panel receives the
 // narrow contract. A later schematic plugin can register another view without changing App.
-function LayersPanel({ layers, actions }: PluginContext) { return <Layers layers={layers} toggle={actions.toggleLayer} />; }
+// on phones the same chips live in Map options (the gear by the zoom buttons) instead of under the planner
+function LayersPanel({ layers, actions }: PluginContext) { return <div className="cm-layers-panel"><Layers layers={layers} toggle={actions.toggleLayer} /></div>; }
 function LinesPanel({ net, alerted, actions }: PluginContext) { return <LineList net={net} alerted={alerted} onLine={actions.openLine} />; }
 const NoView = () => null;
 function registerWebPlugins() {

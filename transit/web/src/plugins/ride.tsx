@@ -90,7 +90,7 @@ function connections(net: Network, stopId: string, leg: RideLeg): Pill[] {
   return out.sort((a, b) => a.order - b.order || a.label.localeCompare(b.label, undefined, { numeric: true }));
 }
 
-export function RideCard({ net, aboard }: { net: Network; aboard: Aboard }) {
+export function RideCard({ net, aboard, source }: { net: Network; aboard: Aboard; source?: string }) {
   const { leg, at, next, last } = aboard;
   const idx = at ?? next ?? leg.stops.length - 1;
   const stop = leg.stops[idx];
@@ -127,6 +127,8 @@ export function RideCard({ net, aboard }: { net: Network; aboard: Aboard }) {
       </div>
       <div className="cm-ride-band"><span>{band}</span></div>
       <div className="cm-ride-body">
+        <small className="cm-ride-source">{source ?? 'by GPS'}</small>
+        <small className="cm-ride-left">{Math.max(0, leg.stops.length - 1 - idx)} stop{Math.max(0, leg.stops.length - 1 - idx) === 1 ? '' : 's'} left · arrive {new Date(leg.arr * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small>
         {shown.length > 0 ? <>
           <small>CONNECTIONS</small>
           <div className="cm-ride-pills">

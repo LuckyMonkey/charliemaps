@@ -8,7 +8,9 @@ import type { PlaceRef, PluginContext } from './registry';
 import { SaveTrip, useTrips, type SavedTrip } from './trips';
 import { Ribbons } from '../Brand';
 import { createPortal } from 'react-dom';
-import { RideCard, useAboard, useGps } from './ride';
+import { RideCard, useGps } from './ride';
+import { act, advance, createRideState, loadRideState, saveRideState, type RideState } from './ridestate';
+import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
 type Place = { id: string; name: string; lat: number; lon: number };
@@ -210,8 +212,12 @@ function PlacePicker({ net, label, trips, onPick, onClose, onMap }: {
       if (!seen.has(r.id)) { seen.add(r.id); out.push({ ...r, name: p.label }); }
     }
     for (const r of recentPlaces()) if (!seen.has(r.id)) { seen.add(r.id); out.push(r); }
+    for (const id of learnedStations(loadLearning()).slice(0, 4)) {
+      const s = net.stationById.get(id);
+      if (s && !seen.has(id)) { seen.add(id); out.push({ id, name: s.name, kind: s.rank === 4 ? 'stop' : 'station' }); }
+    }
     return out.slice(0, 6);
-  }, [trips]);
+  }, [trips, net]);
   const subway = useMemo(() => SUBWAY_ORDER.map(id => net.lineById.get(id)).filter((l): l is Line => !!l), [net]);
 
   const locate = () => {
@@ -468,35 +474,88 @@ function TripSteps({ net, it, me, from, to, onBack, onGo, onSaved }: {
 function GoMode({ net, it, onBack, onCancel }: { net: Network; it: Itinerary; onBack: () => void; onCancel: () => void }) {
   const live = useLive(it);
   const now = useNow(1000);
-  // aboard a ride with a position we can trust: the car's own screen as a live header card (src/plugins/ride.tsx)
   const fix = useGps(it.legs.some(l => l.kind === 'ride'));
-  const aboard = useAboard(it, fix, now);
-  const steps = it.legs.map((l, i) => ({
-    at: l.dep + (l.kind === 'ride' ? (live?.legs[it.legs.slice(0, i).filter(x => x.kind === 'ride').length]?.depDelta ?? 0) : 0),
-    text: l.kind === 'walk' ? `Walk to ${l.to.name}` : `${l.shuttle ? 'Shuttle bus' : l.short || l.routeName} towards ${l.headsign} from ${l.from.name}`,
-  }));
+  // one state for the trip, kept on the phone so a reload or a sleeping phone picks it up again (src/plugins/ridestate.ts)
+  const tripKey = `charliemaps.open-trip.${it.legs.map(l => l.kind === 'ride' ? l.trip : `${l.from.id}-${l.to.id}`).join('|')}`;
+  const [ride, setRide] = useState<RideState>(() => loadRideState(tripKey) ?? createRideState(it, now));
+  useEffect(() => { setRide(loadRideState(tripKey) ?? createRideState(it, now)); }, [tripKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keep = (next: RideState) => { setRide(next); saveRideState(tripKey, next); };
+  const rideNo = (i: number) => it.legs.slice(0, i).filter(x => x.kind === 'ride').length;
+  const leg = it.legs[ride.leg]?.kind === 'ride' ? it.legs[ride.leg] as RideLeg : null;
+  const liveLeg = leg ? live?.legs[rideNo(ride.leg)] : undefined;
+  const delay = liveLeg?.depDelta ?? 0;
+
+  useEffect(() => {
+    if (ride.state === 'arrived') return;
+    const learned = loadLearning();
+    const next = advance(ride, {
+      now, delay, train: liveLeg?.vehicle ?? null,
+      fix: fix ? { lat: fix.lat, lon: fix.lon, acc: fix.acc, at: Math.floor(fix.at / 1000) } : null,
+      signalUsuallyLost: leg ? signalUsuallyLost(learned, leg.from.id) : false,
+    });
+    if (JSON.stringify(next) === JSON.stringify(ride)) return;
+    // learn on the phone only: which stations you use, and where GPS works along the way
+    let l = learned;
+    if (leg && next.state === 'aboard' && ride.state !== 'aboard') l = recordSignal(recordStation(l, leg.from.id), leg.from.id, next.evidence === 'moving-on-line');
+    if (leg && next.state === 'aboard' && next.stopIndex !== ride.stopIndex) l = recordSignal(l, leg.stops[next.stopIndex].id, next.source === 'gps');
+    if (leg && ride.state === 'aboard' && next.leg !== ride.leg) l = recordStation(l, leg.to.id);
+    if (l !== learned) saveLearning(l);
+    keep(next);
+  }, [now, fix?.at, liveLeg?.vehicle?.station, liveLeg?.vehicle?.status, delay]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const lastStop = leg ? leg.stops.length - 1 : 0;
+  const getOffNext = ride.state === 'aboard' && !!leg && ride.stopIndex === lastStop - 1;
+  useEffect(() => { if (getOffNext) navigator.vibrate?.([200, 100, 200]); }, [getOffNext, ride.leg]);
+
+  const aboard = ride.state === 'aboard' && leg ? { leg, last: nextRideAfter(it, ride.leg) < 0, at: ride.stopIndex, next: Math.min(ride.stopIndex + 1, lastStop) } : null;
+  const arrAt = (leg?.arr ?? it.arr) + (liveLeg?.arrDelta ?? delay);
+  const depAt = (leg?.dep ?? it.dep) + delay;
   const leave = live?.leaveAt ?? it.leaveAt ?? it.dep;
-  const nextIdx = steps.findIndex(s => s.at > now);
-  const target = now < leave ? leave : nextIdx >= 0 ? steps[nextIdx].at : it.arr;
-  const left = Math.max(0, target - now);
-  const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, '0');
-  const label = now < leave ? 'Leave in' : nextIdx >= 0 ? 'Next step in' : now < it.arr ? 'Arriving in' : 'You have arrived';
+  const name = leg ? (leg.shuttle ? 'Shuttle bus' : leg.short || leg.routeName) : '';
+  let label: string, target: number | null;
+  switch (ride.state) {
+    case 'walking': label = now < leave ? 'Leave in' : `Walk to ${leg?.from.name} · ${name} leaves in`; target = now < leave ? leave : depAt; break;
+    case 'waiting': label = now < depAt ? `${name} leaves ${leg?.from.name} in` : `${name} is due`; target = now < depAt ? depAt : null; break;
+    case 'changing': label = `Change to ${name} at ${leg?.from.name} · leaves in`; target = depAt; break;
+    case 'missed': label = `Your ${name} left ${leg?.from.name} without you`; target = null; break;
+    case 'aboard': label = getOffNext ? `Get off at the next stop: ${leg?.to.name}` : `Get off at ${leg?.to.name} in`; target = arrAt; break;
+    default: label = 'You have arrived'; target = null;
+  }
+  const left = target === null ? null : Math.max(0, target - now);
+  const sourceWords = ride.source === 'gps' ? 'by GPS' : ride.source === 'train' ? "by the train's own report" : 'estimated from the timetable';
+  const onWords = ride.sure === false ? `Probably on the train (lost signal after it left) · ${sourceWords}` : `On the train · ${sourceWords}`;
+  const steps = it.legs.map((l, i) => ({
+    at: l.dep + (l.kind === 'ride' ? (live?.legs[rideNo(i)]?.depDelta ?? 0) : 0),
+    text: l.kind === 'walk' ? `Walk to ${l.to.name}` : `${l.shuttle ? 'Shuttle bus' : l.short || l.routeName} towards ${l.headsign} from ${l.from.name}`,
+    state: ride.state === 'arrived' || i < ride.leg ? 'done' : i === ride.leg ? 'next' : '',
+  }));
   return (
     <div className={`cm-go${aboard ? ' aboard' : ''}`} role="dialog" aria-label="Go">
       <div className="cm-go-band">Go</div>
-      {aboard && <RideCard net={net} aboard={aboard} />}
+      {aboard && <RideCard net={net} aboard={aboard} source={onWords} />}
       <div className="cm-go-readout">
         <p className="cm-go-label">{label}</p>
-        {label !== 'You have arrived' && <p className="cm-go-count" aria-live="polite">{mm}:{ss}</p>}
+        {left !== null && <p className="cm-go-count" aria-live={getOffNext ? 'assertive' : 'off'}>{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</p>}
       </div>
+      {(ride.state === 'waiting' || ride.state === 'walking' || ride.state === 'changing' || ride.state === 'missed') && leg && (
+        <div className="cm-ride-actions"><button className="btn primary" onClick={() => keep(act(ride, 'on', now))}>{ride.state === 'missed' ? 'I’m on it after all' : 'I’m on'}</button></div>
+      )}
+      {ride.state === 'aboard' && (
+        <div className={`cm-ride-actions${ride.sure === false ? ' unsure' : ''}`}>
+          <button className="btn" onClick={() => keep(act(ride, 'off', now))}>I got off</button>
+          <button className="btn" onClick={() => keep(act(ride, 'not-this-train', now))}>Not on this train</button>
+        </div>
+      )}
       <ol className="cm-go-steps">
-        {steps.map((s, i) => <li key={i} className={i === nextIdx ? 'next' : s.at <= now ? 'done' : ''}><b>{clock(s.at)}</b> {s.text}</li>)}
-        <li><b>{clock(it.arr)}</b> Arrive</li>
+        {steps.map((s, i) => <li key={i} className={s.state}><b>{clock(s.at)}</b> {s.text}</li>)}
+        <li className={ride.state === 'arrived' ? 'next' : ''}><b>{clock(it.arr)}</b> Arrive</li>
       </ol>
-      <div className="k-foot"><button className="k-back" onClick={onBack}>Go back</button><button className="k-cancel" onClick={onCancel}>Cancel</button></div>
+      <div className="k-foot"><button className="k-back" onClick={onBack}>Go back</button><button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
     </div>
   );
 }
+
+const nextRideAfter = (it: Itinerary, i: number) => it.legs.findIndex((l, j) => j > i && l.kind === 'ride');
 
 // ---- saved trips: "Next commute" -----------------------------------------------------------------------------
 function NextCommutes({ trips, now, onOpen }: { trips: SavedTrip[]; now: number; onOpen: (t: SavedTrip) => void }) {
