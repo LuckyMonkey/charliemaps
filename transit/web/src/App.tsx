@@ -1,3 +1,4 @@
+import { explicitTripLink, initialSession } from './plugins/trip-session';
 import { loadActiveTrip } from './plugins/activetrip';
 import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -175,7 +176,8 @@ export default function App() {
       const u = readUrl(n);
       initial.current = { view: u.view };
       viewRef.current = u.view ?? null;
-      setSel(loadActiveTrip(Math.floor(Date.now() / 1000)) ? { ...u.sel, line: null, station: null } : u.sel);
+      const session = initialSession;
+      setSel(session ? { ...u.sel, a: session.from, b: session.to, line: null, station: null } : !explicitTripLink(location.search) && loadActiveTrip(Math.floor(Date.now() / 1000)) ? { ...u.sel, line: null, station: null } : u.sel);
       setNet(n);
     }).catch(e => setError(e instanceof Error ? e.message : 'The map could not load.'));
     loadBasemap().then(setBase);

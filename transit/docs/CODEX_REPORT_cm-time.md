@@ -1,0 +1,8 @@
+# cm-time report
+
+- Added a versioned, three-hour planner session in `cm-active-trip`: From/To, time choice, selected itinerary, active trip and map/steps/Go screen. Explicit `a` or `b` URL parameters take precedence. Existing version-1 active trips still load, and arrived trips do not resume.
+- Added an access-walk leave buffer of 1.2 times the walk plus two minutes. Transfer walk durations and minimums remain unchanged. The live endpoint accepts the planned leave time to apply the first ride's delay, and the web client retains the buffered leave time when refreshing. Steps show the two-minute stop allowance.
+- Go confirms changed live delays on two updates, smooths countdown target changes and uses minutes above two minutes. The clock is smaller; a destination ETA appears in Go and the ride, bus and walk cards. While aboard, the ETA uses the position anchor plus the remaining planned itinerary; otherwise it uses the planned arrival and confirmed live delay.
+- Added pure helper tests for session parsing, URL precedence, the buffer, smoothing, formatting and delay confirmation.
+
+Verification: `cd transit/web && npm test && npm run build` passed. The API's `npm run build` could not run because its dependencies are missing (`tsc: not found`). Running the web TypeScript compiler against the API project also failed because the API's Node type definitions are missing; the standalone walk-buffer helper type-checked with the web compiler. No network access or device/browser ride test was performed. Review on a phone with real live predictions is recommended before going live, especially for resume navigation, ETA during transfers, and countdown transitions.

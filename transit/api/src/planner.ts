@@ -1,3 +1,4 @@
+import { bufferedLeaveAt } from './walk-buffer.js';
 // Journey planner: earliest arrival over the published timetable (Connection Scan Algorithm),
 // at station level, with transfer slack and footpaths. Schedule only: realtime deltas are a
 // separate, later call (/api/plan/live), so a plan never silently mixes predictions into the
@@ -217,7 +218,7 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
   const first = legs[0], last = legs[legs.length - 1];
   const walkS = legs.filter(l => l.kind === 'walk').reduce((n, l) => n + l.seconds, 0);
   return {
-    dep: first.dep, arr: last.arr, leaveAt: first.dep, duration: last.arr - first.dep, transfers: Math.max(0, rides.length - 1), walkS,
+    dep: first.dep, arr: last.arr, leaveAt: bufferedLeaveAt(legs, first.dep), duration: last.arr - first.dep, transfers: Math.max(0, rides.length - 1), walkS,
     notes: rides.filter(l => l.kind === 'ride' && l.shuttle).map(l => `Shuttle bus${l.replaces ? ` (replaces ${l.replaces})` : ''}`), legs,
   } as Itinerary;
 }
@@ -258,7 +259,7 @@ function addPointWalk(it: Itinerary, start: Place, end: Place, fromWalk: number,
   const first = it.legs[0], last = it.legs[it.legs.length - 1];
   if (fromWalk) it.legs.unshift({ kind: 'walk', from: start, to: first.from, dep: it.dep - fromWalk, arr: it.dep, seconds: fromWalk });
   if (toWalk) it.legs.push({ kind: 'walk', from: last.to, to: end, dep: it.arr, arr: it.arr + toWalk, seconds: toWalk });
-  it.dep -= fromWalk; it.arr += toWalk; it.leaveAt = it.dep; it.duration = it.arr - it.dep; it.walkS += fromWalk + toWalk;
+  it.dep -= fromWalk; it.arr += toWalk; it.leaveAt = bufferedLeaveAt(it.legs, it.dep); it.duration = it.arr - it.dep; it.walkS += fromWalk + toWalk;
   return it;
 }
 
@@ -280,13 +281,13 @@ export function planRequest(req: PlanRequest) {
       let low = deadline - MAX_HOURS * 3600, high = deadline, best: Itinerary | null = null;
       for (let n = 0; n < 10 && low <= high; n++) {
         const mid = Math.floor((low + high) / 2);
-        const candidate = plan(o.s.id, t.s.id, mid + o.walk, req.stopParent, 1);
+        const candidate = plan(o.s.id, t.s.id, mid + Math.ceil(o.walk * 1.2) + 120, req.stopParent, 1);
         if ('error' in candidate || !candidate.itineraries.length || candidate.itineraries[0].arr > deadline) high = mid - 60;
         else { best = candidate.itineraries[0]; low = candidate.itineraries[0].dep + 60; }
       }
       itineraries = best ? [best] : [];
     } else {
-      const base = plan(o.s.id, t.s.id, req.at + o.walk, req.stopParent, wanted + 1);
+      const base = plan(o.s.id, t.s.id, req.at + Math.ceil(o.walk * 1.2) + 120, req.stopParent, wanted + 1);
       if ('error' in base) continue;
       itineraries = base.itineraries;
     }

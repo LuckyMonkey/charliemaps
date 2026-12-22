@@ -51,7 +51,7 @@ function connections(net: Network, stopId: string, leg: RideLeg): Pill[] {
   return out.sort((a, b) => a.order - b.order || a.label.localeCompare(b.label, undefined, { numeric: true }));
 }
 
-export function RideCard({ net, aboard, phase, demo = false }: { net: Network; aboard: Aboard; phase: RidePhase; demo?: boolean }) {
+export function RideCard({ net, aboard, phase, demo = false, eta }: { net: Network; aboard: Aboard; phase: RidePhase; demo?: boolean; eta?: string }) {
   const { leg, last } = aboard;
   const idx = phase.stopIndex;
   const stop = leg.stops[idx];
@@ -66,7 +66,7 @@ export function RideCard({ net, aboard, phase, demo = false }: { net: Network; a
   }, [stop.id, demo]);
   const name = stop.name;
   const heading = phase.phase === 'this-is' ? 'THIS IS' : phase.phase === 'approaching' ? 'APPROACHING' : 'NEXT STOP';
-  if (leg.mode === 'bus' || leg.mode === 'shuttle' || leg.shuttle) return <BusRide leg={leg} stop={stop} phase={phase} frequent={!!net.lineById.get(leg.route)?.frequent} />;
+  if (leg.mode === 'bus' || leg.mode === 'shuttle' || leg.shuttle) return <BusRide leg={leg} stop={stop} phase={phase} frequent={!!net.lineById.get(leg.route)?.frequent} eta={eta} />;
   const yours = idx === leg.stops.length - 1;
   const terminus = !!leg.headsign && leg.headsign.toLowerCase().startsWith(name.toLowerCase());
   const band = yours ? (last ? (phase.phase === 'this-is' ? 'GET OFF HERE' : 'YOUR STOP') : 'CHANGE HERE') : terminus ? 'LAST STOP' : leg.headsign ? `TO ${leg.headsign.toUpperCase()}` : '';
@@ -85,6 +85,7 @@ export function RideCard({ net, aboard, phase, demo = false }: { net: Network; a
     <section className={`cm-ride ph-${phase.phase}`} aria-label={`${heading} ${name}`}
       style={{ '--band': bus ? '#FFC72C' : leg.color, '--band-ink': bus ? '#000' : leg.text || '#fff' } as CSSProperties}>
       <div className="cm-ride-head">
+        {eta && <small className="cm-card-eta">{eta}</small>}
         <div key={`${phase.phase}-${idx}`} className="cm-ride-change"><small>{heading}</small><b aria-live="polite">{name}</b></div>
         {step && <svg className="cm-ride-step" viewBox="0 0 24 24" role="img" aria-label="Step-free access"><circle cx="11" cy="3.6" r="2.1" fill="currentColor" />
           <path d="M10.2 7.2v6.1h5.3l2.4 5.6 2.2-.9M10.2 10.2h4.6M7.6 10.4a5.6 5.6 0 1 0 8.1 6.9" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" /></svg>}

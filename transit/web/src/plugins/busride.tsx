@@ -14,7 +14,7 @@ export function Street() {
 export function StopSign({ leg, stop, frequent, extra = false, passed = false }: { leg: RideLeg; stop: Place; frequent: boolean; extra?: boolean; passed?: boolean }) {
   return <div className={`cm-bus-sign${extra ? ' cm-bus-sign-next' : ''}${passed ? ' cm-bus-sign-passed' : ''}`}><div className="cm-bus-plate"><div className="cm-bus-dome"><Mark size={36}/></div><div className="cm-bus-signbody"><div className="cm-bus-route"><b>{leg.short || leg.routeName}</b>{frequent && <span className="cm-bus-frequent">◷<br/>15</span>}</div><strong className="cm-bus-destination" style={{ fontSize: Math.max(9, Math.min(16, 220 / Math.max(1, leg.headsign.length))) }}>{leg.headsign}</strong></div><div className="cm-bus-band"><b className="cm-bus-stopname" style={{ fontSize: Math.max(8, Math.min(13, 180 / Math.max(1, stop.name.length))) }}>{stop.name}</b><div className="cm-bus-code">BUS STOP # {stop.id.replace(/^place-/, '')}</div></div></div></div>;
 }
-export function BusRide({ leg, stop, phase, frequent }: { leg: RideLeg; stop: Place; phase: RidePhase; frequent: boolean }) {
+export function BusRide({ leg, stop, phase, frequent, eta }: { leg: RideLeg; stop: Place; phase: RidePhase; frequent: boolean; eta?: string }) {
   const ref = useRef<HTMLElement>(null), [visible, setVisible] = useState(false);
   useEffect(() => {
     let intersecting = false;
@@ -28,7 +28,7 @@ export function BusRide({ leg, stop, phase, frequent }: { leg: RideLeg; stop: Pl
   const moving = phase.phase !== 'this-is';
   const heading = phase.phase === 'this-is' ? 'This is' : phase.phase === 'approaching' ? 'Approaching' : 'Next stop';
   return <section ref={ref} className={`cm-bus-card cm-bus-${phase.phase}${moving && visible ? ' cm-bus-running' : ''}`} aria-label={`${heading} ${stop.name}`}>
-    <div className="cm-bus-title"><span>{heading}</span><strong aria-live="polite">{stop.name}</strong>{(phase.source === 'schedule' || !phase.sure) && <small>{phase.sure ? '' : 'Possibly aboard · '}{phase.source === 'schedule' ? 'Estimated, no signal' : ''}</small>}</div>
+    <div className="cm-bus-title">{eta && <small className="cm-card-eta">{eta}</small>}<span>{heading}</span><strong aria-live="polite">{stop.name}</strong>{(phase.source === 'schedule' || !phase.sure) && <small>{phase.sure ? '' : 'Possibly aboard · '}{phase.source === 'schedule' ? 'Estimated, no signal' : ''}</small>}</div>
     <div className="cm-bus-scene" aria-hidden="true">
       <div className="cm-bus-layer cm-bus-back"><Street/><Street/></div><div className="cm-bus-layer cm-bus-foreground" aria-hidden="true"><svg viewBox="0 0 600 150"><g fill="#6e9b78"><circle cx="120" cy="130" r="20"/><circle cx="300" cy="133" r="19"/><circle cx="510" cy="130" r="22"/></g></svg><svg viewBox="0 0 600 150"><g fill="#6e9b78"><circle cx="120" cy="130" r="20"/><circle cx="300" cy="133" r="19"/><circle cx="510" cy="130" r="22"/></g></svg></div><div className="cm-bus-ground"/>
       {phase.phase === 'next-stop' && phase.stopIndex > 0 && <StopSign key={`p-${leg.stops[phase.stopIndex - 1].id}`} leg={leg} stop={leg.stops[phase.stopIndex - 1]} frequent={frequent} passed/>}<StopSign key={`s-${stop.id}`} leg={leg} stop={stop} frequent={frequent} extra={phase.phase === 'next-stop'}/>

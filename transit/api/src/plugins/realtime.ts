@@ -37,7 +37,9 @@ export const realtime: Plugin = {
       const out = legDeltas(legs);
       const first = legs[0];
       const delta = out.legs.find(x => x.trip === first?.trip);
-      res.json({ ...out, ...(first ? { leaveAt: first.dep + (delta?.depDelta ?? 0) } : {}) });
+      const requestedLeave = Number(req.query.leaveAt);
+      const plannedLeave = first && req.query.leaveAt !== undefined && Number.isFinite(requestedLeave) && requestedLeave <= first.dep ? requestedLeave : first?.dep;
+      res.json({ ...out, ...(first && plannedLeave !== undefined ? { leaveAt: plannedLeave + (delta?.depDelta ?? 0) } : {}) });
     });
   },
 };
