@@ -1,3 +1,4 @@
+import { loadActiveTrip } from './plugins/activetrip';
 import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Basemap, Layer, Line, Network, Station } from './data';
@@ -12,6 +13,7 @@ import { Share, useIncoming } from './plugins/share';
 import SchematicView from './plugins/schematic/SchematicView';
 import { Mark, Ribbons, Wordmark } from './Brand';
 import { forgetLearning } from './plugins/learn';
+import { LineChoices, LinePill } from './lineChoices';
 
 // How it works (owner, 2026-11-15):
 //  map -> click a line -> the map folds into that line's vertical diagram (stations morph into place)
@@ -133,6 +135,7 @@ export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [mapMode, setMapMode] = useState<'geographic' | 'schematic'>(() => (localStorage.getItem('charliemaps.view') === 'schematic' ? 'schematic' : 'geographic'));
   const [schLine, setSchLine] = useState<string | null>(null);
+  const [mapChoices, setMapChoices] = useState<{ hits: NonNullable<Hit>[]; x: number; y: number } | null>(null);
   const [tip, setTip] = useState<{ hit: Hit; x: number; y: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [sheet, setSheet] = useState<'peek' | 'half' | 'full'>('half');
@@ -172,7 +175,7 @@ export default function App() {
       const u = readUrl(n);
       initial.current = { view: u.view };
       viewRef.current = u.view ?? null;
-      setSel(u.sel);
+      setSel(loadActiveTrip(Math.floor(Date.now() / 1000)) ? { ...u.sel, line: null, station: null } : u.sel);
       setNet(n);
     }).catch(e => setError(e instanceof Error ? e.message : 'The map could not load.'));
     loadBasemap().then(setBase);
@@ -230,14 +233,18 @@ export default function App() {
   useEffect(() => {
     if (!net || !canvasRef.current) return;
     const m = new MapView(canvasRef.current, net, {
-      onPick: hit => {
+      onPick: (hits, x, y) => {
+        setTip(null);
+        if (hits.length > 1) { setMapChoices({ hits, x, y }); return; }
+        setMapChoices(null);
+        const hit = hits[0];
         if (!hit) { update({ station: null }); return; }
         if (hit.kind === 'station') update({ station: hit.station.id });
         else if (hit.kind === 'line') openLine(hit.line.id);
-        else if (hit.kind === 'vehicle') { setFollowId(hit.vehicle.id); setFollowing(true); update({ station: null }); }
+        else { setFollowId(hit.vehicle.id); setFollowing(true); update({ station: null }); }
       },
       onHover: (hit, x, y) => setTip(hit ? { hit, x, y } : null),
-      onView: view => { viewRef.current = view; writeUrl(selRef.current, view, false); },
+      onView: view => { setMapChoices(null); viewRef.current = view; writeUrl(selRef.current, view, false); },
     }, initial.current?.view);
     mapRef.current = m;
     (window as unknown as { charlieMap: MapView }).charlieMap = m;
@@ -352,6 +359,11 @@ export default function App() {
     {!net && <div className="cm-loading"><Ribbons /><span><Mark /> Loading the MBTA map…</span></div>}
     {net && <>
       <BarSearch onChoose={choose} next={sel.a ? 'B' : 'A'} />
+      {mapChoices && !lineOpen && <div className="cm-map-choices" role="dialog" aria-label="Choose a map feature" style={{ left: `clamp(8px, ${mapChoices.x}px, calc(100% - 280px))`, top: `clamp(8px, ${mapChoices.y}px, calc(100% - 220px))` }}>
+        <div className="cm-map-choice-head"><b>Choose one</b><button onClick={() => setMapChoices(null)} aria-label="Close choices">×</button></div>
+        <div className="cm-choice-grid">{mapChoices.hits.filter((h): h is Extract<NonNullable<Hit>, {kind: 'line'}> => h.kind === 'line').map(h => <LinePill key={h.line.id} line={h.line} alert={alerted[h.line.id]} onClick={() => { setMapChoices(null); openLine(h.line.id); }} />)}</div>
+        {mapChoices.hits.filter(h => h.kind !== 'line').map(h => h.kind === 'station' ? <button className="cm-map-station-choice" key={`s-${h.station.id}`} onClick={() => { setMapChoices(null); update({ station: h.station.id }); }}><span>{h.station.name}</span><span className="cm-map-station-pills">{signPills(h.station.lines.map(i => net.lines[i])).map(p => <span key={p.key} className="cm-map-mini-pill" style={{ background: p.color, color: p.text }}>{p.label}</span>)}</span></button> : h.kind === 'vehicle' ? <button className="cm-map-station-choice" key={`v-${h.vehicle.id}`} onClick={() => { setMapChoices(null); setFollowId(h.vehicle.id); setFollowing(true); update({ station: null }); }}>Vehicle {h.vehicle.label}</button> : null)}
+      </div>}
       {mapTarget && !line && !station && <div className="cm-maphint" role="status">
         <span className={`cm-place-dot ${mapTarget}`} aria-hidden="true" />
         <span>Tap a station or a line for <b>{mapTarget === 'a' ? 'From' : 'To'}</b></span>
@@ -526,30 +538,7 @@ const Layers = memo(function Layers({ layers, toggle }: { layers: Set<Layer>; to
 });
 
 const LineList = memo(function LineList({ net, alerted, onLine }: { net: Network; alerted: Record<string, number>; onLine: (id: string) => void }) {
-  const [showBus, setShowBus] = useState(false);
-  const groups: [string, Line[]][] = [
-    ['Subway', net.lines.filter(l => l.mode === 'subway' || l.mode === 'mattapan')],
-    ['Silver Line', net.lines.filter(l => l.mode === 'silver')],
-    ['Commuter Rail', net.lines.filter(l => l.mode === 'rail')],
-    ['Ferry', net.lines.filter(l => l.mode === 'ferry')],
-  ];
-  const buses = net.lines.filter(l => l.mode === 'bus');
-  return <div className="cm-lines">
-    {groups.map(([title, list]) => list.length ? <section key={title}>
-      <h3 className="cm-h">{title}</h3>
-      <ul>{list.map(l => <li key={l.id}><button className="link cm-line" onClick={() => onLine(l.id)}>
-        <span className="cm-swatch" style={{ background: l.color }} />
-        <span className="cm-line-name">{l.mode === 'silver' ? <><b>{l.short}</b> {l.name}</> : l.name}</span>
-        {alerted[l.id] ? <span className="cm-alert-badge" title="Service alert">⚠️</span> : null}
-      </button></li>)}</ul>
-    </section> : null)}
-    <section>
-      <h3 className="cm-h">Bus <small>{buses.length} routes</small></h3>
-      {showBus ? <div className="cm-busgrid">{buses.map(l => <button key={l.id} className={`link cm-bus${l.frequent ? ' frequent' : ''}`} title={l.name} onClick={() => onLine(l.id)}>{l.short || l.id}{alerted[l.id] ? ' ⚠️' : ''}</button>)}</div>
-        : <button className="btn small" onClick={() => setShowBus(true)}>Show all {buses.length} bus routes</button>}
-    </section>
-    <p className="cm-hint muted">Click a line to open it, then a station to start there. Ctrl+K finds any station, stop or route.</p>
-  </div>;
+  return <LineChoices net={net} alerted={alerted} onLine={onLine} />;
 });
 
 // ---- the line, straightened ---------------------------------------------------------------------------
@@ -701,8 +690,8 @@ function StationChooser({ net, station, sel, forceTarget, onPick, onLine, onClos
         </li>)}
       </ul>
     </details>}
-    {!compact && rapid.length > 0 && onLine && <div className="cm-serves">
-      {rapid.map(l => <button key={l.id} className="link cm-pill" style={{ background: l.color, color: l.text }} onClick={() => onLine(l.id)}>{lineLabel(l)}</button>)}
+    {!compact && rapid.length > 0 && onLine && <div className="cm-serves cm-choice-grid">
+      {rapid.map(l => <LinePill key={l.id} line={l} onClick={() => onLine(l.id)} />)}
     </div>}
     {serviceAlerts.length > 0 && <Alerts alerts={serviceAlerts} />}
     <h3 className="cm-h">Next departures {data?.arrivals.asOf ? <small>live, {clock(data.arrivals.asOf)}</small> : null}</h3>

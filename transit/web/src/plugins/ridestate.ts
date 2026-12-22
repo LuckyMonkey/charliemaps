@@ -84,11 +84,11 @@ export function positionPhase(leg: RideLegLike, p: Position, sure = true): RideP
 }
 export function createRideState(trip: TripLike, now: number): RideState {
   const first = nextRide(trip, 0);
-  return { version: 2, state: first < 0 ? 'arrived' : first === 0 ? 'waiting' : 'walking', leg: Math.max(first, 0), stopIndex: 0, updatedAt: now, trip };
+  return { version: 2, state: first < 0 ? (trip.legs[0]?.kind === 'walk' ? 'walking' : 'arrived') : first === 0 ? 'waiting' : 'walking', leg: Math.max(first, 0), stopIndex: 0, updatedAt: now, trip };
 }
 function finishRide(s: RideState, now: number): RideState {
   const n = nextRide(s.trip, s.leg + 1), done = ride(s);
-  if (n < 0) return { ...s, state: 'arrived', stopIndex: (done?.stops.length ?? 1) - 1, updatedAt: now };
+  if (n < 0) { const walkIndex = s.trip.legs.findIndex((l, i) => i > s.leg && l.kind === 'walk'); return walkIndex < 0 ? { ...s, state: 'arrived', stopIndex: (done?.stops.length ?? 1) - 1, updatedAt: now } : { ...s, state: 'walking', leg: walkIndex, updatedAt: now }; }
   const next = s.trip.legs[n] as RideLegLike, same = !!done && distance(done.to, next.from) <= 300;
   return { version: 2, state: same ? 'waiting' : 'changing', leg: n, stopIndex: 0, updatedAt: now, trip: s.trip, seenAtStop: same ? now : undefined };
 }
@@ -104,6 +104,11 @@ export function act(prev: RideState, action: Action, now: number): RideState {
 }
 export function advance(prev: RideState, t: Tick): RideState {
   const leg = ride(prev); if (prev.state === 'arrived') return prev;
+  const walking = prev.trip.legs[prev.leg];
+  if (prev.state === 'walking' && walking?.kind === 'walk') {
+    if (good(t.fix, t.now) && distance(t.fix, walking.to) <= 80) { const next = prev.trip.legs[prev.leg + 1]; return next?.kind === 'walk' ? { ...prev, leg: prev.leg + 1, updatedAt: t.now } : { ...prev, state: 'arrived', updatedAt: t.now }; }
+    return prev;
+  }
   if (!leg || !leg.stops.length) return { ...prev, state: 'arrived', updatedAt: t.now };
   const s = { ...prev, updatedAt: t.now }, now = t.now, dep = leg.dep + (t.delay ?? 0), last = leg.stops.length - 1;
   const fix = good(t.fix, now) ? t.fix : null, pos = fix ? alongLine(leg.stops, fix) : null;

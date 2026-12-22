@@ -114,3 +114,12 @@ test('a poor or stale fix does not board, locate, or finish the ride', () => {
   s = advance(s, { now: 1070, fix: null }); assert.equal(s.state, 'waiting');
   s = advance(board(), { now: 1600, fix: fix(4, 1500) }); assert.equal(s.state, 'aboard');
 });
+test('a final walk remains active until a good fix reaches its destination', () => {
+  const walk = { kind:'walk' as const, from:stops[4], to:stops[3], dep:1500, arr:1800 };
+  const walking = act(board(), 'off', 1500);
+  const state = act({ ...board(), trip:{legs:[leg, walk]} }, 'off', 1500);
+  assert.equal(walking.state, 'arrived'); assert.equal(state.state, 'walking');
+  assert.equal(advance(state, { now:1600 }).state, 'walking');
+  assert.equal(advance(state, { now:1600, fix:fix(3,1600) }).state, 'arrived');
+  assert.equal(createRideState({legs:[walk]}, 1500).state, 'walking');
+});

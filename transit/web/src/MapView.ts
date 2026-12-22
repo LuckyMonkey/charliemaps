@@ -1,3 +1,4 @@
+import { linesNear } from './mapCandidates';
 // Rendering layers and caching are described in docs/MAP_RENDERING.md.
 import type { Basemap, Layer, Line, Network, Station } from './data';
 import { layerOf } from './data';
@@ -16,7 +17,7 @@ export type Pin = { label: 'A' | 'B'; x: number; y: number };
 export type PersonMarker = { id: string; name: string; x: number; y: number; ts: number };
 
 type Callbacks = {
-  onPick: (hit: Hit) => void;
+  onPick: (hits: NonNullable<Hit>[], x: number, y: number) => void;
   onHover: (hit: Hit, x: number, y: number) => void;
   onView: (view: View) => void;
 };
@@ -335,7 +336,7 @@ export class MapView {
       const start = this.dragStart;
       this.dragStart = null;
       if (start && !start.moved && e.type === 'pointerup') {
-        this.cb.onPick(this.hitTest(e.offsetX, e.offsetY, e.pointerType === 'touch' ? 18 : 10));
+        this.cb.onPick(this.hitTestAll(e.offsetX, e.offsetY, e.pointerType === 'touch' ? 18 : 10), e.offsetX, e.offsetY);
       } else if (start?.moved && performance.now() - this.velocity.t < 60) {
         this.glide();
       }
@@ -387,7 +388,7 @@ export class MapView {
     requestAnimationFrame(() => {
       this.hoverPending = false;
       if (performance.now() - this.lastMove < 120) return; // no hit tests while the map moves
-      this.setHover(this.hitTest(x, y, 8), x, y);
+      this.setHover(this.hitTestAll(x, y, 8)[0] ?? null, x, y);
     });
   }
 
@@ -418,53 +419,32 @@ export class MapView {
     return this.view.scale >= this.stationMinScale(s);
   }
 
-  hitTest(px: number, py: number, radius: number): Hit {
+  hitTestAll(px: number, py: number, radius: number): NonNullable<Hit>[] {
+    const hits: NonNullable<Hit>[] = [];
     if (this.layers.has('live')) {
-      let best: Vehicle | null = null, bd = radius * radius;
       for (const v of this.vehicles) {
         if (!this.vehicleVisible(v)) continue;
         const [vx, vy] = this.vehicleXY(v);
         const [sx, sy] = this.toScreen(vx, vy);
         const d = (sx - px) ** 2 + (sy - py) ** 2;
-        if (d < bd) { bd = d; best = v; }
+        if (d <= radius * radius) hits.push({ kind: 'vehicle', vehicle: v });
       }
-      if (best) return { kind: 'vehicle', vehicle: best };
     }
     const [wx, wy] = this.toWorld(px, py);
     const r = (radius + 4) / this.view.scale;
-    let bestS: Station | null = null, bestD = Infinity;
     for (let gx = Math.floor((wx - r) / this.cell); gx <= Math.floor((wx + r) / this.cell); gx++) {
       for (let gy = Math.floor((wy - r) / this.cell); gy <= Math.floor((wy + r) / this.cell); gy++) {
         for (const i of this.grid.get(`${gx},${gy}`) ?? []) {
           const s = this.net.stations[i];
           if (!this.stationVisible(s)) continue;
           const d = Math.hypot(s.sx - wx, s.sy - wy) * this.view.scale - (s.rank <= 2 ? 3 : 0);
-          const score = d + s.rank * 1.5;
-          if (d <= radius + 2 && score < bestD) { bestD = score; bestS = s; }
+          if (d <= radius + 2) hits.push({ kind: 'station', station: s });
         }
       }
     }
-    if (bestS) return { kind: 'station', station: bestS };
-    const tol = radius / this.view.scale;
-    let bestL: Line | null = null, bl = Infinity;
-    for (const l of this.net.lines) {
-      if (!this.lineVisible(l)) continue;
-      const [x0, y0, x1, y1] = l.bbox;
-      if (wx < x0 - tol || wx > x1 + tol || wy < y0 - tol || wy > y1 + tol) continue;
-      const weight = l.mode === 'bus' ? 1.6 : l.mode === 'rail' ? 1.15 : 1;
-      for (const p of l.paths) {
-        for (let i = 0; i + 3 < p.length; i += 2) {
-          const ax = p[i], ay = p[i + 1], dx = p[i + 2] - ax, dy = p[i + 3] - ay;
-          if ((wx < Math.min(ax, ax + dx) - tol) || (wx > Math.max(ax, ax + dx) + tol)) continue;
-          if ((wy < Math.min(ay, ay + dy) - tol) || (wy > Math.max(ay, ay + dy) + tol)) continue;
-          const den = dx * dx + dy * dy;
-          const t = den ? Math.max(0, Math.min(1, ((wx - ax) * dx + (wy - ay) * dy) / den)) : 0;
-          const d = Math.hypot(ax + t * dx - wx, ay + t * dy - wy) * weight;
-          if (d < bl) { bl = d; bestL = l; }
-        }
-      }
-    }
-    return bestL && bl <= tol * 1.6 ? { kind: 'line', line: bestL } : null;
+    const lines = linesNear(this.net.lines.filter(l => this.lineVisible(l)), wx, wy, radius / this.view.scale);
+    for (const line of lines) hits.push({ kind: 'line', line });
+    return hits;
   }
 
   private vehicleVisible(v: Vehicle) {

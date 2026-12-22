@@ -186,7 +186,7 @@ html .cm-panel .cm-strip button:hover, html .cm-panel .cm-strip button:focus-vis
 .cm-mini.bus { background: #FFC72C; color: #000; }
 
 /* station */
-.cm-serves { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
+.cm-serves { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 html .cm-panel .cm-pill { padding: 3px 10px; font-size: 13px; font-weight: 700; text-decoration: none; border-radius: 999px; border: 0; box-shadow: none; }
 html .cm-panel .cm-pill.bus { background: #FFC72C; color: #000; }
 html .cm-panel .cm-pill:hover { filter: brightness(.92); }
@@ -681,3 +681,53 @@ html body.cm .cm-go .cm-ride-actions .btn::after { content: none; }
 .cm-bus-scene::before { content:''; position:absolute; inset:0 0 auto; height:30%; z-index:1; pointer-events:none; background:linear-gradient(#fff,#fff0); }
 .cm-bus-vehicle,.cm-bus-sign { z-index:2; }
 .cm-bus-layer { will-change:transform; }
+/* Tall stop plate, with the destination below the route. */
+.cm-bus-scene { height:245px; }
+.cm-bus-sign { width:100px; height:218px; bottom:25px; }
+.cm-bus-sign:after { top:80px; left:47px; width:6px; bottom:-25px; }
+.cm-bus-plate { height:214px; border-radius:50px 50px 3px 3px; }
+.cm-bus-dome { height:46px; }
+.cm-bus-signbody { padding:9px 8px 3px; }
+.cm-bus-route { margin:0; align-items:center; justify-content:space-between; }
+.cm-bus-route b { border-radius:20px; padding:3px 9px; font:900 19px/1 'Roboto Condensed','Arial Narrow','Helvetica Neue Condensed',sans-serif; font-stretch:condensed; }
+.cm-bus-destination { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-top:6px; font-family:'Roboto Condensed','Arial Narrow','Helvetica Neue Condensed',sans-serif; font-stretch:condensed; font-weight:900; line-height:1.02; }
+.cm-bus-frequent { margin:0; width:23px; height:23px; border-radius:50%; display:grid; place-content:center; text-align:center; background:#f9b428; color:#111; font:900 8px/0.9 sans-serif; }
+.cm-bus-band { background:#f9b428; padding:5px 6px; }
+.cm-bus-stopname { font-family:'Roboto Condensed','Arial Narrow','Helvetica Neue Condensed',sans-serif; font-stretch:condensed; font-weight:900; }
+.cm-bus-code { padding:3px 0 0; text-align:right; font-size:6px; }
+.cm-walker { position:absolute; z-index:2; width:65px; height:135px; bottom:24px; left:30%; overflow:visible; }
+.cm-walk-station { position:absolute; z-index:2; bottom:33px; left:72%; width:12px; height:115px; border:2px solid #555; }
+.cm-walk-station span { position:absolute; top:-15px; left:-15px; width:38px; height:38px; border:4px solid #333; border-radius:50%; background:white; text-align:center; line-height:30px; }
+.cm-walk-running .cm-bus-back { animation:cm-bus-drift 32s linear infinite; }
+.cm-walk-running .cm-walk-arm,.cm-walk-running .cm-walk-leg { transform-box:fill-box; transform-origin:top center; animation:cm-walk-swing .7s ease-in-out infinite alternate; }
+.cm-walk-running .reverse { animation-direction:alternate-reverse; }
+@keyframes cm-walk-swing { from { transform:rotate(-20deg); } to { transform:rotate(20deg); } }
+@media (prefers-reduced-motion:reduce) { .cm-walk-running .cm-bus-back,.cm-walk-running .cm-walk-arm,.cm-walk-running .cm-walk-leg { animation:none; } }
+@keyframes cm-bus-drift { to { transform:translateX(-600px); } }
+@keyframes cm-bus-bob { to { transform:translateY(-2px); } }
+@keyframes cm-bus-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .cm-bus-running .cm-bus-back,.cm-bus-running .cm-bus-bob,.cm-bus-running .cm-bus-wheel { animation:none; } }
+.cm-walk-running .cm-bus-sign,.cm-walk-running .cm-walk-station { animation:cm-walk-marker 2s ease-out both; }
+@keyframes cm-walk-marker { from { transform:translateX(180px); } to { transform:translateX(0); } }
+@media (prefers-reduced-motion:reduce) { .cm-walk-running .cm-bus-sign,.cm-walk-running .cm-walk-station { animation:none; } }
+
+/* Line choices use separated, full-size sign pills throughout the app. */
+.cm-line-choices { display: grid; gap: 12px; }
+.cm-choice-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+html body.cm button.cm-choice-pill { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; min-width: 44px; padding: 0 15px; border-radius: 999px; font-size: 14px; font-weight: 750; cursor: pointer; background-image: none; text-shadow: none; }
+html body.cm button.cm-bus-choice { background: #FFC72C; color: #000; }
+html body.cm button.cm-choice-pill:focus-visible, .cm-choice-back:focus-visible { outline: 3px solid #1671d9; outline-offset: 2px; }
+.cm-choice-clock { width: 20px; height: 20px; border-radius: 50%; display: grid; place-content: center; text-align: center; background: #f9b428; color: #111; border: 1px solid #755000; font: 900 8px/.85 sans-serif; }
+html body.cm .cm-choice-back { min-height: 44px; padding: 0 12px; cursor: pointer; }
+.cm-map-choices { position: absolute; z-index: 20; width: min(272px, calc(100vw - 16px)); max-height: min(55vh, 400px); overflow: auto; padding: 10px; border-radius: 12px; background: white; color: #1d1d1f; box-shadow: 0 4px 20px #0004; }
+.cm-map-choice-head { display: flex; justify-content: space-between; align-items: center; }
+.cm-map-choice-head button { min-width: 44px; min-height: 44px; }
+.cm-map-station-choice { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 8px; text-align: left; margin-top: 8px; }
+.cm-map-station-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.cm-map-mini-pill { border-radius: 999px; padding: 3px 7px; font-size: 12px; font-weight: 700; }
+/* the real sign: the route number fills a wide black pill and the destination is big enough to read across a street */
+.cm-bus-plate .cm-bus-route { display:flex; gap:4px; }
+.cm-bus-plate .cm-bus-route b { flex:1; min-width:0; text-align:center; font-size:30px; padding:4px 6px 3px; border-radius:24px; letter-spacing:-.01em; }
+.cm-bus-plate .cm-bus-destination { font-size:13px !important; line-height:1.02; margin-top:6px; }
+.cm-bus-plate .cm-bus-stopname { font-size:12px; line-height:1.05; }
+.cm-bus-plate .cm-bus-code { font-size:7px; }

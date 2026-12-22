@@ -1,3 +1,4 @@
+import { LineChoices } from '../lineChoices';
 // The planner: From and To, when, then trip cards ("Leave in 6 min") and the chosen trip step by step.
 // Plans come from the timetable (api/v1/plan); only an opened trip asks for live times (api/v1/plan/live).
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
@@ -10,6 +11,8 @@ import { Ribbons } from '../Brand';
 import { createPortal } from 'react-dom';
 import { RideCard, useGps } from './ride';
 import { act, advance, createRideState, loadRideState, saveRideState, type RideState, type TrainReport, positionPhase, shouldAskRideCheck, estimatedDestinationAt } from './ridestate';
+import { clearActiveTrip, loadActiveTrip, rideKey, saveActiveTrip, type ActiveTrip } from './activetrip';
+import { WalkCard } from './walk';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
@@ -109,12 +112,29 @@ export function Planner(ctx: PluginContext) {
   const { net, sel, actions, me } = ctx;
   const [when, setWhen] = useState<When>({ mode: 'now', time: '' });
   const [chosen, setChosen] = useState<number | null>(null);
-  const [go, setGo] = useState(false);
+  const [active, setActive] = useState<ActiveTrip | null>(() => loadActiveTrip(nowS()));
+  const [go, setGo] = useState(() => !!loadActiveTrip(nowS()));
+  const [showActiveSteps, setShowActiveSteps] = useState(false);
   const [picking, setPicking] = useState<'a' | 'b' | null>(null);
   const plan = usePlan(sel.a, sel.b, when);
   const now = useNow(15_000);
   const trips = useTrips(me?.signedIn ?? false);
-  useEffect(() => { setChosen(null); setGo(false); }, [sel.a?.id, sel.b?.id, when.mode, when.time]);
+  useEffect(() => { setChosen(null); }, [sel.a?.id, sel.b?.id, when.mode, when.time]);
+  useEffect(() => {
+    if (!go) return;
+    history.pushState({ cmGo: true }, '', '#go');
+    const back = () => { if (active && loadRideState(rideKey(active.itinerary))?.state === 'arrived') { clearActiveTrip(); setActive(null); setShowActiveSteps(false); } else setShowActiveSteps(true); setGo(false); };
+    window.addEventListener('popstate', back);
+    return () => { window.removeEventListener('popstate', back); if (history.state?.cmGo) history.back(); };
+  }, [go]); // The active trip is fixed for this Go session.
+  useEffect(() => {
+    if (!go) return;
+    let lock: WakeLockSentinel | null = null, alive = true;
+    const request = async () => { if (document.visibilityState !== 'visible' || !navigator.wakeLock) return; try { const next = await navigator.wakeLock.request('screen'); if (alive) lock = next; else void next.release(); } catch { /* unsupported or denied */ } };
+    void request(); document.addEventListener('visibilitychange', request);
+    return () => { alive = false; document.removeEventListener('visibilitychange', request); if (lock) void lock.release(); };
+  }, [go]);
+  useEffect(() => { if (active && now >= active.itinerary.arr + 10800) { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); } }, [active, now]);
   const it = chosen !== null ? plan.its[chosen] ?? null : null;
   useTraces(net, it, ctx.map.traces, ctx.map.fit);
 
@@ -123,7 +143,7 @@ export function Planner(ctx: PluginContext) {
     actions.setPlaces(k === 'a' ? p : sel.a, k === 'b' ? p : sel.b);
   };
 
-  if (picking) return <PlacePicker net={net} label={picking === 'a' ? 'From' : 'To'} trips={trips.list}
+  if (picking) return <PlacePicker net={net} alerted={ctx.alerted} label={picking === 'a' ? 'From' : 'To'} trips={trips.list}
     onPick={p => { choose(picking, p); setPicking(null); }} onClose={() => setPicking(null)}
     onMap={() => { actions.pickOnMap(picking); setPicking(null); }} />;
 
@@ -135,6 +155,9 @@ export function Planner(ctx: PluginContext) {
         <PlaceField label="To" value={sel.b} onOpen={() => setPicking('b')} onClear={() => choose('b', null)} />
       </div>
       <WhenPicker when={when} onChange={setWhen} />
+      {active && !go && <button className="btn small" onClick={() => { setShowActiveSteps(true); setGo(true); }}>Back to your trip</button>}
+      {active && showActiveSteps && !go && <TripSteps net={net} it={active.itinerary} me={me} from={active.from} to={active.to} onBack={() => setShowActiveSteps(false)} onGo={() => setGo(true)} onSaved={trips.reload} />}
+      {active && go && createPortal(<GoMode net={net} it={active.itinerary} onBack={arrived => { if (arrived) { clearActiveTrip(); setActive(null); setShowActiveSteps(false); } else setShowActiveSteps(true); setGo(false); }} onExpire={() => { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); }} onCancel={() => { clearActiveTrip(); setActive(null); setGo(false); setChosen(null); setShowActiveSteps(false); }} />, document.body)}
 
       {!sel.a && !sel.b && <button className="cm-hello" onClick={() => setPicking('b')}><Ribbons /><span>Where to?</span></button>}
       {!sel.a && !sel.b && me?.signedIn && <NextCommutes trips={trips.list} now={now} onOpen={t => {
@@ -150,8 +173,7 @@ export function Planner(ctx: PluginContext) {
         {it === null && <ol className="cm-cards">
           {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} onOpen={() => setChosen(i)} /></li>)}
         </ol>}
-        {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} onBack={() => { setChosen(null); setGo(false); }} onGo={() => setGo(true)} onSaved={trips.reload} />}
-        {it && go && createPortal(<GoMode net={net} it={it} onBack={() => setGo(false)} onCancel={() => { setGo(false); setChosen(null); }} />, document.body)}
+        {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} onBack={() => setChosen(null)} onGo={() => { const next: ActiveTrip = { version: 1, itinerary: it, from: sel.a!, to: sel.b!, startedAt: nowS() }; try { if (!active || rideKey(active.itinerary) !== rideKey(it)) localStorage.removeItem(rideKey(it)); /* same trip you are on: keep where you are */ } catch { /* unavailable */ } saveActiveTrip(next); setActive(next); setShowActiveSteps(false); setGo(true); }} onSaved={trips.reload} />}
       </>}
     </section>
   );
@@ -175,13 +197,6 @@ function PlaceField({ label, value, onOpen, onClear }: { label: 'From' | 'To'; v
   );
 }
 
-const SUBWAY_ORDER = ['Red', 'Orange', 'Blue', 'Green-B', 'Green-C', 'Green-D', 'Green-E', 'Mattapan'];
-const GROUPS: { mode: Line['mode']; title: string; icon: string }[] = [
-  { mode: 'silver', title: 'Silver Line', icon: '🚌' },
-  { mode: 'rail', title: 'Commuter Rail', icon: '🚆' },
-  { mode: 'ferry', title: 'Ferry', icon: '⛴️' },
-];
-
 /** A line's stations in riding order: the longest pattern first, then what its branches add. */
 function lineStations(line: Line): number[] {
   const out0 = line.patterns.filter(p => p.dir === 0);
@@ -193,10 +208,10 @@ function lineStations(line: Line): number[] {
   return out;
 }
 
-type PickView = { kind: 'home' } | { kind: 'search' } | { kind: 'group'; mode: Line['mode'] } | { kind: 'line'; id: string };
+type PickView = { kind: 'home' } | { kind: 'search' } | { kind: 'line'; id: string };
 
-function PlacePicker({ net, label, trips, onPick, onClose, onMap }: {
-  net: Network; label: 'From' | 'To'; trips: SavedTrip[]; onPick: (p: PlaceRef) => void; onClose: () => void; onMap: () => void;
+function PlacePicker({ net, alerted, label, trips, onPick, onClose, onMap }: {
+  net: Network; alerted: Record<string, number>; label: 'From' | 'To'; trips: SavedTrip[]; onPick: (p: PlaceRef) => void; onClose: () => void; onMap: () => void;
 }) {
   const [stack, setStack] = useState<PickView[]>([{ kind: 'home' }]);
   const view = stack[stack.length - 1];
@@ -218,7 +233,6 @@ function PlacePicker({ net, label, trips, onPick, onClose, onMap }: {
     }
     return out.slice(0, 6);
   }, [trips, net]);
-  const subway = useMemo(() => SUBWAY_ORDER.map(id => net.lineById.get(id)).filter((l): l is Line => !!l), [net]);
 
   const locate = () => {
     if (!navigator.geolocation) { setLocating('denied'); return; }
@@ -236,7 +250,6 @@ function PlacePicker({ net, label, trips, onPick, onClose, onMap }: {
 
   const line = view.kind === 'line' ? net.lineById.get(view.id) : undefined;
   const title = view.kind === 'line' && line ? lineName(line)
-    : view.kind === 'group' ? GROUPS.find(g => g.mode === view.mode)?.title ?? ''
     : view.kind === 'search' ? 'Search' : label === 'From' ? 'Where from?' : 'Where to?';
 
   return (
@@ -263,34 +276,8 @@ function PlacePicker({ net, label, trips, onPick, onClose, onMap }: {
             </button></li>
           ))}</ul>
         </>}
-        <h3 className="cm-h">Subway</h3>
-        <div className="cm-linegrid">{subway.map(l => (
-          <button key={l.id} onClick={() => push({ kind: 'line', id: l.id })}>
-            <span className="cm-linebar" style={{ background: l.color }} aria-hidden="true" />
-            <span>{lineName(l)}</span>
-          </button>
-        ))}</div>
-        <h3 className="cm-h">More</h3>
-        <ul className="cm-plist">
-          {GROUPS.map(g => (
-            <li key={g.mode}><button onClick={() => push({ kind: 'group', mode: g.mode })}>
-              <span className="cm-plist-ico">{g.icon}</span><span className="cm-plist-name">{g.title}</span><span className="cm-chev">›</span>
-            </button></li>
-          ))}
-          <li><button onClick={() => push({ kind: 'search' })}>
-            <span className="cm-plist-ico">🚏</span><span className="cm-plist-name">Bus: find a route or stop</span><span className="cm-chev">›</span>
-          </button></li>
-        </ul>
+        <LineChoices net={net} alerted={alerted} onLine={id => push({ kind: 'line', id })} />
       </>}
-
-      {view.kind === 'group' && <ul className="cm-plist">
-        {net.lines.filter(l => l.mode === view.mode).sort((a, b) => lineName(a).localeCompare(lineName(b))).map(l => (
-          <li key={l.id}><button onClick={() => push({ kind: 'line', id: l.id })}>
-            <span className="cm-linebar" style={{ background: l.color }} aria-hidden="true" />
-            <span className="cm-plist-name">{lineName(l)}</span><span className="cm-chev">›</span>
-          </button></li>
-        ))}
-      </ul>}
 
       {view.kind === 'line' && line && <ol className="cm-stops" style={{ '--line': line.color } as CSSProperties}>
         {lineStations(line).map(si => {
@@ -471,12 +458,12 @@ function TripSteps({ net, it, me, from, to, onBack, onGo, onSaved }: {
 }
 
 /** Go: a big countdown to leaving, then to each next step, readable at arm's length. */
-function GoMode({ net, it, onBack, onCancel }: { net: Network; it: Itinerary; onBack: () => void; onCancel: () => void }) {
+function GoMode({ net, it, onBack, onCancel, onExpire }: { net: Network; it: Itinerary; onBack: (arrived: boolean) => void; onCancel: () => void; onExpire: () => void }) {
   const live = useLive(it);
   const now = useNow(1000);
-  const fix = useGps(it.legs.some(l => l.kind === 'ride'));
+  const fix = useGps(true);
   // one state for the trip, kept on the phone so a reload or a sleeping phone picks it up again (src/plugins/ridestate.ts)
-  const tripKey = `charliemaps.open-trip.${it.legs.map(l => l.kind === 'ride' ? l.trip : `${l.from.id}-${l.to.id}`).join('|')}`;
+  const tripKey = rideKey(it);
   const [ride, setRide] = useState<RideState>(() => loadRideState(tripKey) ?? createRideState(it, now));
   useEffect(() => { setRide(loadRideState(tripKey) ?? createRideState(it, now)); }, [tripKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const keep = (next: RideState) => { setRide(next); saveRideState(tripKey, next); };
@@ -513,6 +500,8 @@ function GoMode({ net, it, onBack, onCancel }: { net: Network; it: Itinerary; on
     keep(next);
   }, [now, fix?.at, liveLeg?.vehicle?.station, liveLeg?.vehicle?.status, routeVehicles, delay]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { if (ride.state === 'arrived' && now >= ride.updatedAt + 600) onExpire(); }, [ride.state, ride.updatedAt, now, onExpire]);
+
   const lastStop = leg ? leg.stops.length - 1 : 0;
   const getOffNext = ride.state === 'aboard' && !!leg && ride.stopIndex === lastStop - 1;
   useEffect(() => { if (getOffNext) navigator.vibrate?.([200, 100, 200]); }, [getOffNext, ride.leg]);
@@ -526,7 +515,7 @@ function GoMode({ net, it, onBack, onCancel }: { net: Network; it: Itinerary; on
   const name = leg ? (leg.shuttle ? 'Shuttle bus' : leg.short || leg.routeName) : '';
   let label: string, target: number | null;
   switch (ride.state) {
-    case 'walking': label = now < leave ? 'Leave in' : `Walk to ${leg?.from.name} · ${name} leaves in`; target = now < leave ? leave : depAt; break;
+    case 'walking': label = !leg ? `Walk to ${it.legs[ride.leg]?.to.name}` : now < leave ? 'Leave in' : `Walk to ${leg.from.name} · ${name} leaves in`; target = !leg ? null : now < leave ? leave : depAt; break;
     case 'waiting': label = now < depAt ? `${name} leaves ${leg?.from.name} in` : `${name} is due`; target = now < depAt ? depAt : null; break;
     case 'changing': label = `Change to ${name} at ${leg?.from.name} · leaves in`; target = depAt; break;
     case 'missed': label = `Your ${name} left ${leg?.from.name} without you`; target = null; break;
@@ -543,6 +532,7 @@ function GoMode({ net, it, onBack, onCancel }: { net: Network; it: Itinerary; on
   return (
     <div className={`cm-go${aboard ? ' aboard' : ''}`} role="dialog" aria-label="Go">
       <div className="cm-go-band">Go</div>
+      {(ride.state === 'walking' || ride.state === 'changing') && (() => { const walk = it.legs[ride.leg]?.kind === 'walk' ? it.legs[ride.leg] : it.legs[ride.leg - 1]; return walk?.kind === 'walk' ? <WalkCard leg={walk} nextRide={leg} fix={fix} now={now} /> : null; })()}
       {aboard && phase && <RideCard net={net} aboard={aboard} phase={phase} />}
       {grace && <div className="cm-ride-actions" role="status"><span>Are you still on this ride?</span><button className="btn" onClick={() => keep(act(ride, 'dismiss-grace', now))}>Still on</button><button className="btn" onClick={() => keep(act(ride, 'off', now))}>I got off</button></div>}
       <div className="cm-go-readout">
@@ -562,7 +552,7 @@ function GoMode({ net, it, onBack, onCancel }: { net: Network; it: Itinerary; on
         {steps.map((s, i) => <li key={i} className={s.state}><b>{clock(s.at)}</b> {s.text}</li>)}
         <li className={ride.state === 'arrived' ? 'next' : ''}><b>{clock(it.arr)}</b> Arrive</li>
       </ol>
-      <div className="k-foot"><button className="k-back" onClick={onBack}>Go back</button><button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
+      <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>Go back</button><button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
     </div>
   );
 }
