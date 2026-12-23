@@ -13,7 +13,7 @@ import { Ribbons } from '../Brand';
 import { createPortal } from 'react-dom';
 import { RideCard, useGps } from './ride';
 import { act, advance, createRideState, loadRideState, saveRideState, type RideState, type TrainReport, positionPhase, shouldAskRideCheck, estimatedDestinationAt } from './ridestate';
-import { clearActiveTrip, loadActiveTrip, rideKey, saveActiveTrip, type ActiveTrip } from './activetrip';
+import { clearActiveTrip, loadActiveTrip, rideKey, saveActiveTrip, showMap, type ActiveTrip } from './activetrip';
 import { WalkCard } from './walk';
 import { vehicleWord } from './ridehelpers';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
@@ -126,12 +126,15 @@ export function Planner(ctx: PluginContext) {
   const selection = useRef([sel.a?.id, sel.b?.id, when.mode, when.time].join('|'));
   useEffect(() => { const key = [sel.a?.id, sel.b?.id, when.mode, when.time].join('|'); if (selection.current !== key) { selection.current = key; setChosen(null); } }, [sel.a?.id, sel.b?.id, when.mode, when.time]);
   useEffect(() => { const refresh = () => { if (!loadActiveTrip(nowS())) { setActive(null); setGo(false); } }; window.addEventListener('cm-active-trip', refresh); return () => window.removeEventListener('cm-active-trip', refresh); }, []);
-  useEffect(() => { window.dispatchEvent(new CustomEvent('cm-go-visibility', { detail: go && !!active })); return () => { window.dispatchEvent(new CustomEvent('cm-go-visibility', { detail: false })); }; }, [go, active]);
+  const onScreen = !!active && (go || showActiveSteps);
+  useEffect(() => { window.dispatchEvent(new CustomEvent('cm-go-visibility', { detail: onScreen })); return () => { window.dispatchEvent(new CustomEvent('cm-go-visibility', { detail: false })); }; }, [onScreen]);
+  /** Leave the Go screen: arrived ends the trip; otherwise the map comes back and the floating pill returns to the trip. */
+  const leaveGo = (arrived: boolean) => { if (arrived) { clearActiveTrip(); setActive(null); } else showMap(); setShowActiveSteps(false); setGo(false); };
   useEffect(() => { saveSession({ version: 2, updatedAt: nowS(), from: sel.a, to: sel.b, when, itinerary: chosen, active, screen: go && active ? 'go' : chosen || (active && showActiveSteps) ? 'steps' : 'map' }); }, [sel.a, sel.b, when, chosen, active, go, showActiveSteps]);
   useEffect(() => {
     if (!go) return;
     history.pushState({ cmGo: true }, '', '#go');
-    const back = () => { if (active && loadRideState(rideKey(active.itinerary))?.state === 'arrived') { clearActiveTrip(); setActive(null); setShowActiveSteps(false); } else setShowActiveSteps(true); setGo(false); };
+    const back = () => leaveGo(!!active && loadRideState(rideKey(active.itinerary))?.state === 'arrived');
     window.addEventListener('popstate', back);
     return () => { window.removeEventListener('popstate', back); if (history.state?.cmGo) history.back(); };
   }, [go]); // The active trip is fixed for this Go session.
@@ -158,7 +161,7 @@ export function Planner(ctx: PluginContext) {
       </div>
       <WhenPicker when={when} onChange={setWhen} />
       {active && showActiveSteps && !go && <TripSteps net={net} it={active.itinerary} me={me} from={active.from} to={active.to} onBack={() => setShowActiveSteps(false)} onGo={() => setGo(true)} onSaved={trips.reload} />}
-      {active && go && createPortal(<GoMode net={net} it={active.itinerary} onBack={arrived => { if (arrived) { clearActiveTrip(); setActive(null); setShowActiveSteps(false); } else setShowActiveSteps(true); setGo(false); }} onExpire={() => { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); }} onCancel={() => { clearActiveTrip(); setActive(null); setGo(false); setChosen(null); setShowActiveSteps(false); }} />, document.body)}
+      {active && go && createPortal(<GoMode net={net} it={active.itinerary} onBack={leaveGo} onExpire={() => { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); }} onCancel={() => { clearActiveTrip(); setActive(null); setGo(false); setChosen(null); setShowActiveSteps(false); }} />, document.body)}
 
       {!sel.a && !sel.b && <button className="cm-hello" onClick={() => setPicking('b')}><Ribbons /><span>Where to?</span></button>}
       {!sel.a && !sel.b && me?.signedIn && <NextCommutes trips={trips.list} now={now} onOpen={t => {
@@ -576,7 +579,7 @@ export function GoMode({ net, it, onBack, onCancel, onExpire, demo }: { net: Net
         {steps.map((s, i) => <li key={i} className={s.state}><b>{clock(s.at)}</b> {s.text}</li>)}
         <li className={ride.state === 'arrived' ? 'next' : ''}><b>{clock(it.arr)}</b> Arrive</li>
       </ol>
-      <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>Go back</button><button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
+      <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>{ride.state === 'arrived' ? 'Done' : 'Map'}</button><button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
     </div>
   );
 }

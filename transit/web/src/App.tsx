@@ -1,5 +1,5 @@
 import { explicitTripLink, initialSession } from './plugins/trip-session';
-import { clearActiveTrip, loadActiveTrip, rideKey } from './plugins/activetrip';
+import { clearActiveTrip, loadActiveTrip, rideKey, showMap } from './plugins/activetrip';
 import { loadRideState } from './plugins/ridestate';
 import { vehicleWord } from './plugins/ridehelpers';
 import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -144,7 +144,8 @@ export default function App() {
   const [tip, setTip] = useState<{ hit: Hit; x: number; y: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const phone = typeof matchMedia === 'function' && matchMedia('(max-width: 760px)').matches;
-  const [sheet, setSheet] = useState<'peek' | 'half' | 'full'>(() => phone && !new URLSearchParams(location.search).has('b') ? 'peek' : 'half');
+  const [sheet, setSheet] = useState<'peek' | 'half' | 'full'>(() => phone && (!new URLSearchParams(location.search).has('b') || !!loadActiveTrip(Math.floor(Date.now() / 1000))) ? 'peek' : 'half');
+  useEffect(() => { const down = () => { if (phone) setSheet('peek'); }; window.addEventListener('cm-show-map', down); return () => window.removeEventListener('cm-show-map', down); }, [phone]);
   // "On the map" from the planner: the next station picked fills this field
   const [mapTarget, setMapTarget] = useState<'a' | 'b' | null>(null);
   const mapTargetRef = useRef<'a' | 'b' | null>(null);
@@ -463,10 +464,10 @@ function ReturnTrip({ net }: { net: Network }) {
   const legs = active.itinerary.legs;
   const current = legs.slice(state?.leg ?? 0).find(l => l.kind === 'ride') ?? legs.find(l => l.kind === 'ride');
   const label = current?.kind === 'ride' ? `${vehicleWord(current) === 'bus' ? current.short || current.routeName : current.routeName} to ${current.headsign || current.to.name}` : `Walk to ${active.to.name}`;
-  const close = () => setOpen(false);
+  const close = () => { setOpen(false); showMap(); };
   const end = () => { clearActiveTrip(); setOpen(false); setActive(null); };
   return <>
-    {!open && !otherGo && createPortal(<button className="cm-return-trip" style={{ background: current?.kind === 'ride' ? current.color : '#315e82', color: current?.kind === 'ride' ? current.text || '#fff' : '#fff' }} onClick={() => setOpen(true)}>Back to your trip · {label}</button>, document.body)}
+    {!open && !otherGo && createPortal(<button className="cm-return-trip" style={{ background: current?.kind === 'ride' ? current.color : '#315e82', color: current?.kind === 'ride' ? current.text || '#fff' : '#fff' }} onClick={() => setOpen(true)} aria-label={`Back to your trip: ${label}`}><span aria-hidden="true">↩</span> {label}</button>, document.body)}
     {open && createPortal(<GoMode net={net} it={active.itinerary} onBack={arrived => arrived ? end() : close()} onCancel={end} onExpire={end} />, document.body)}
   </>;
 }
