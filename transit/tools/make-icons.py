@@ -1,5 +1,7 @@
 """Charlie Maps home-screen icons from the Brand.tsx mark (32-unit box): white disc, dark ring, two crossing lines.
-Run: python3 tools/make-icons.py web/public   (needs pycairo)"""
+Run: python3 tools/make-icons.py OUT   (needs pycairo). They ship from go, public/assets/touch/transit*.png
+(icon-180 -> transit.png, icon-192/512/maskable-512 -> transit-192/512/maskable-512.png): the app is behind sign-in and
+phones fetch home-screen icons without the session."""
 import cairo, math, sys
 OUT = sys.argv[1]
 BG = (0x1d/255, 0x21/255, 0x2e/255)

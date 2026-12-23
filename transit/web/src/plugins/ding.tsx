@@ -7,7 +7,7 @@ import type { Itinerary } from './planner';
 const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 function localNote(title: string, body: string, tag: string) {
   if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
-  navigator.serviceWorker?.ready.then(r => r.showNotification(title, { body, tag, icon: 'icon-192.png' })).catch(() => {});
+  navigator.serviceWorker?.ready.then(r => r.showNotification(title, { body, tag, icon: 'https://go.fridge.run/assets/touch/transit-192.png' })).catch(() => {});
 }
 
 /** The Go screen's "Ding me" button: plans this trip's alerts (leave in 5, time to go, get off soon) and rings them. */

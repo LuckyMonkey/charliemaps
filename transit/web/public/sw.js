@@ -6,7 +6,7 @@ self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Charlie Maps', body: e.data ? e.data.text() : '' }; }
   e.waitUntil(self.registration.showNotification(d.title || 'Charlie Maps', {
-    body: d.body || '', tag: d.tag || 'trip', renotify: true, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [120, 80, 120],
+    body: d.body || '', tag: d.tag || 'trip', renotify: true, icon: 'https://go.fridge.run/assets/touch/transit-192.png', badge: 'https://go.fridge.run/assets/touch/transit-192.png', vibrate: [120, 80, 120],
   }));
 });
 self.addEventListener('notificationclick', e => {
