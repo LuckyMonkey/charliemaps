@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { Line, Network } from './data';
 import { sortRoutes } from './routeSort';
 
@@ -13,15 +12,17 @@ export function pillLabel(l: Line): string {
 export function LinePill({ line, alert, onClick }: { line: Line; alert?: number; onClick: () => void }) {
   return <button className="cm-pill cm-choice-pill" style={{ backgroundColor: line.mode === 'bus' ? '#FFC72C' : line.mode === 'rail' ? '#80276C' : line.color, color: line.mode === 'bus' ? '#000' : line.text || '#fff' }} title={line.name} aria-label={`${line.name}${line.frequent && line.mode === 'bus' ? ', frequent service' : ''}${alert ? ', service alert' : ''}`} onClick={onClick}>{pillLabel(line)}{line.mode === 'bus' && line.frequent && <span className="cm-choice-clock" aria-hidden="true">◷<br />15</span>}{!!alert && <span aria-hidden="true">⚠️</span>}</button>;
 }
+/** The lines as accordions (owner 2026-12-23): the subway open first; Commuter Rail, Bus (Silver Line first) and Ferry
+ * each their own fold, every route inside. */
 export function LineChoices({ net, alerted, onLine }: { net: Network; alerted: Record<string, number>; onLine: (id: string) => void }) {
-  const [bus, setBus] = useState(false);
-  const buses = net.lines.filter(l => l.mode === 'bus').sort(sortRoutes);
-  const groups: [string, Line[]][] = [
-    ['Subway', net.lines.filter(l => l.mode === 'subway' || l.mode === 'mattapan')],
-    ['Silver Line', net.lines.filter(l => l.mode === 'silver')],
-    ['Commuter Rail', net.lines.filter(l => l.mode === 'rail')],
-    ['Ferry', net.lines.filter(l => l.mode === 'ferry')],
+  const groups: [string, Line[], boolean][] = [
+    ['Subway', net.lines.filter(l => l.mode === 'subway' || l.mode === 'mattapan'), true],
+    ['Commuter Rail', net.lines.filter(l => l.mode === 'rail'), false],
+    ['Bus', [...net.lines.filter(l => l.mode === 'silver'), ...net.lines.filter(l => l.mode === 'bus').sort(sortRoutes)], false],
+    ['Ferry', net.lines.filter(l => l.mode === 'ferry'), false],
   ];
-  if (bus) return <section><button className="cm-choice-back" onClick={() => setBus(false)}>‹ Lines</button><h3 className="cm-h">Bus routes</h3><div className="cm-choice-grid">{buses.map(l => <LinePill key={l.id} line={l} alert={alerted[l.id]} onClick={() => onLine(l.id)} />)}</div></section>;
-  return <div className="cm-line-choices">{groups.map(([title, lines]) => lines.length > 0 && <section key={title}><h3 className="cm-h">{title}</h3><div className="cm-choice-grid">{lines.map(l => <LinePill key={l.id} line={l} alert={alerted[l.id]} onClick={() => onLine(l.id)} />)}</div></section>)}{buses.length > 0 && <section><h3 className="cm-h">Bus</h3><div className="cm-choice-grid"><button className="cm-pill cm-choice-pill cm-bus-choice" onClick={() => setBus(true)}>Bus · {buses.length}{buses.some(l => alerted[l.id]) && <span aria-label="Service alerts">⚠️</span>}</button></div></section>}</div>;
+  return <div className="cm-line-choices">{groups.map(([title, lines, open]) => lines.length > 0 && <details key={title} className="cm-line-fold" open={open}>
+    <summary><span className="cm-h">{title}</span><span className="cm-fold-n">{lines.length}</span></summary>
+    <div className="cm-choice-grid">{lines.map(l => <LinePill key={l.id} line={l} alert={alerted[l.id]} onClick={() => onLine(l.id)} />)}</div>
+  </details>)}</div>;
 }

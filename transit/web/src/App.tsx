@@ -411,7 +411,8 @@ export default function App() {
       {!lineOpen && <div className="cm-zoom" role="group" aria-label="Zoom">
         <button className="btn small" onClick={() => mapRef.current?.zoomAt(1.6)} aria-label="Zoom in" title="Zoom in">＋</button>
         <button className="btn small" onClick={() => mapRef.current?.zoomAt(1 / 1.6)} aria-label="Zoom out" title="Zoom out">－</button>
-        <button className="btn small" onClick={() => mapRef.current?.fitCore()} aria-label="Fit the subway" title="Fit the subway">⤢</button>
+        <button className="btn small" onClick={() => mapRef.current?.fitCore()} aria-label="Fit the subway" title="Fit the subway">🚇</button>
+        <FullMap />
         <button className="btn small" onClick={() => mapRef.current?.fitAll()} aria-label="Show the whole region" title="Whole region">🗺️</button>
         <NearMe net={net} onFound={(s, x, y) => { update({ station: s.id }); mapRef.current?.flyTo({ cx: x, cy: y, scale: 0.5 }); }} />
         <button className="btn small cm-map-options-button" onClick={() => setMapOptionsOpen(x => !x)} aria-expanded={mapOptionsOpen} aria-label="Map options" title="Map options">⚙︎</button>
@@ -470,6 +471,25 @@ function ReturnTrip({ net }: { net: Network }) {
     {!open && !otherGo && createPortal(<button className="cm-return-trip" style={{ background: current?.kind === 'ride' ? current.color : '#315e82', color: current?.kind === 'ride' ? current.text || '#fff' : '#fff' }} onClick={() => setOpen(true)} aria-label={`Back to your trip: ${label}`}><span aria-hidden="true">↩</span> {label}</button>, document.body)}
     {open && createPortal(<GoMode net={net} it={active.itinerary} onBack={arrived => arrived ? end() : close()} onCancel={end} onExpire={end} />, document.body)}
   </>;
+}
+
+/** Full map: the panel and the bar step aside, and the browser goes full screen where it can (not on iPhone, which
+ * only allows it for video); the same button or Escape brings everything back. */
+function FullMap() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    document.body.classList.toggle('cm-fullmap', on);
+    const el = document.documentElement;
+    if (on && el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(() => { /* not allowed here: the app's own full map is enough */ });
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOn(false); };
+    const left = () => { if (!document.fullscreenElement) setOn(false); };
+    window.addEventListener('keydown', key); document.addEventListener('fullscreenchange', left);
+    return () => { window.removeEventListener('keydown', key); document.removeEventListener('fullscreenchange', left); };
+  }, [on]);
+  useEffect(() => () => document.body.classList.remove('cm-fullmap'), []);
+  return <button className={`btn small cm-fullmap-btn${on ? ' on' : ''}`} onClick={() => setOn(x => !x)} aria-pressed={on}
+    aria-label={on ? 'Leave the full map' : 'Full map'} title={on ? 'Leave the full map' : 'Full map'}>{on ? '✕' : '⛶'}</button>;
 }
 
 function FeedWarning() {
