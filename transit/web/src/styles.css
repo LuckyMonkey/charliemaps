@@ -647,28 +647,10 @@ html body.cm .cm-go .cm-ride-actions .btn::after { content: none; }
 .cm-bus-layer svg { width:600px; height:150px; flex:none; }
 .cm-bus-ground { position:absolute; bottom:0; width:100%; height:40px; background:#81888a; border-top:8px solid #d9d1bc; }
 .cm-bus-vehicle { position:absolute; bottom:10px; left:15%; width:46%; max-width:210px; overflow:visible; }
-.cm-bus-sign { position:absolute; bottom:28px; left:66%; width:84px; height:172px; transform:translate3d(0,0,0); transition:transform 5s cubic-bezier(.2,.6,.3,1); }
-.cm-bus-sign:after { content:''; position:absolute; z-index:0; top:60px; bottom:-28px; left:40px; width:5px; background:#777; }
-.cm-bus-plate { position:relative; z-index:1; height:162px; display:flex; flex-direction:column; border:2px solid #343434; border-radius:42px 42px 5px 5px; overflow:hidden; background:#fff; }
-.cm-bus-dome { height:39px; flex:none; background:#f9b428; display:grid; place-items:center; }
-.cm-bus-signbody { padding:3px 3px 1px; flex:1; overflow:hidden; }
-.cm-bus-stopname { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font:800 9px/1.02 'Arial Narrow',sans-serif; }
-.cm-bus-route { margin-top:4px; display:flex; gap:2px; align-items:start; font:800 10px/1 'Arial Narrow',sans-serif; }
-.cm-bus-route b { background:#111; color:white; border-radius:5px; padding:2px; }
-.cm-bus-route span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.cm-bus-frequent { margin-top:3px; color:#ad7800; font-weight:900; font-size:9px; }
-.cm-bus-code { background:#f9b428; padding:3px 1px; text-align:center; font:900 8px/1 'Arial Narrow',sans-serif; overflow:hidden; white-space:nowrap; }
 .cm-bus-running .cm-bus-back { animation:cm-bus-drift 20s linear infinite; }
-.cm-bus-running .cm-bus-bob { animation:cm-bus-bob 1s ease-in-out infinite alternate; }
+.cm-bus-running .cm-bus-bob { transform-box:fill-box; transform-origin:50% 100%; animation:cm-bus-bob .9s ease-in-out infinite alternate; }
 .cm-bus-running .cm-bus-wheel { transform-box:fill-box; transform-origin:center; animation:cm-bus-spin .7s linear infinite; }
 
-/* the coming stop's sign: waits ahead at the right edge while "next stop", glides to the kerb on "approaching", the bus
-   stops beside it on "this is"; the passed sign slides away behind once */
-.cm-bus-sign-next { transform:translate3d(min(22vw,130px),0,0); }
-.cm-bus-sign-passed { animation:cm-bus-sign-past 3.5s cubic-bezier(.4,0,.8,.6) forwards; }
-@keyframes cm-bus-sign-past { from { transform:translate3d(0,0,0); } to { transform:translate3d(-520px,0,0); } }
-.cm-bus-card:not(.cm-bus-running) .cm-bus-sign-passed { display:none; }
-@media (prefers-reduced-motion:reduce) { .cm-bus-sign { transition:none; } .cm-bus-sign-passed { display:none; } }
 /* train screen: each phase looks different, like the car screens */
 .cm-ride.ph-approaching .cm-ride-head small { color:#ffc72c; animation:cm-ride-blink 1.1s steps(2,end) infinite; }
 .cm-ride.ph-this-is .cm-ride-head { background:#0f1630; box-shadow:inset 8px 0 0 var(--band,#ffc72c); }
@@ -679,22 +661,9 @@ html body.cm .cm-go .cm-ride-actions .btn::after { content: none; }
    top; the bus and the sign stay crisp */
 .cm-bus-layer,.cm-bus-ground { -webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent); mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent); }
 .cm-bus-scene::before { content:''; position:absolute; inset:0 0 auto; height:30%; z-index:1; pointer-events:none; background:linear-gradient(#fff,#fff0); }
-.cm-bus-vehicle,.cm-bus-sign { z-index:2; }
+.cm-bus-vehicle { z-index:2; }
 .cm-bus-layer { will-change:transform; }
-/* Tall stop plate, with the destination below the route. */
-.cm-bus-scene { height:245px; }
-.cm-bus-sign { width:100px; height:218px; bottom:25px; }
-.cm-bus-sign:after { top:80px; left:47px; width:6px; bottom:-25px; }
-.cm-bus-plate { height:214px; border-radius:50px 50px 3px 3px; }
-.cm-bus-dome { height:46px; }
-.cm-bus-signbody { padding:9px 8px 3px; }
-.cm-bus-route { margin:0; align-items:center; justify-content:space-between; }
-.cm-bus-route b { border-radius:20px; padding:3px 9px; font:900 19px/1 'Roboto Condensed','Arial Narrow','Helvetica Neue Condensed',sans-serif; font-stretch:condensed; }
-.cm-bus-destination { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-top:6px; font-family:'Roboto Condensed','Arial Narrow','Helvetica Neue Condensed',sans-serif; font-stretch:condensed; font-weight:900; line-height:1.02; }
-.cm-bus-frequent { margin:0; width:23px; height:23px; border-radius:50%; display:grid; place-content:center; text-align:center; background:#f9b428; color:#111; font:900 8px/0.9 sans-serif; }
-.cm-bus-band { background:#f9b428; padding:5px 6px; }
-.cm-bus-stopname { font-family:'Roboto Condensed','Arial Narrow','Helvetica Neue Condensed',sans-serif; font-stretch:condensed; font-weight:900; }
-.cm-bus-code { padding:3px 0 0; text-align:right; font-size:6px; }
+.cm-bus-scene { height:290px; }
 .cm-walker { position:absolute; z-index:2; width:65px; height:135px; bottom:24px; left:30%; overflow:visible; }
 .cm-walk-station { position:absolute; z-index:2; bottom:33px; left:72%; width:12px; height:115px; border:2px solid #555; }
 .cm-walk-station span { position:absolute; top:-15px; left:-15px; width:38px; height:38px; border:4px solid #333; border-radius:50%; background:white; text-align:center; line-height:30px; }
@@ -704,7 +673,7 @@ html body.cm .cm-go .cm-ride-actions .btn::after { content: none; }
 @keyframes cm-walk-swing { from { transform:rotate(-20deg); } to { transform:rotate(20deg); } }
 @media (prefers-reduced-motion:reduce) { .cm-walk-running .cm-bus-back,.cm-walk-running .cm-walk-arm,.cm-walk-running .cm-walk-leg { animation:none; } }
 @keyframes cm-bus-drift { to { transform:translateX(-600px); } }
-@keyframes cm-bus-bob { to { transform:translateY(-2px); } }
+@keyframes cm-bus-bob { 0% { transform:translateY(0) rotate(0); } 50% { transform:translateY(-3px) rotate(-.7deg); } 100% { transform:translateY(-1px) rotate(.3deg); } }
 @keyframes cm-bus-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .cm-bus-running .cm-bus-back,.cm-bus-running .cm-bus-bob,.cm-bus-running .cm-bus-wheel { animation:none; } }
 .cm-walk-running .cm-bus-sign,.cm-walk-running .cm-walk-station { animation:cm-walk-marker 2s ease-out both; }
@@ -725,12 +694,6 @@ html body.cm .cm-choice-back { min-height: 44px; padding: 0 12px; cursor: pointe
 .cm-map-station-choice { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 8px; text-align: left; margin-top: 8px; }
 .cm-map-station-pills { display: flex; flex-wrap: wrap; gap: 4px; }
 .cm-map-mini-pill { border-radius: 999px; padding: 3px 7px; font-size: 12px; font-weight: 700; }
-/* the real sign: the route number fills a wide black pill and the destination is big enough to read across a street */
-.cm-bus-plate .cm-bus-route { display:flex; gap:4px; }
-.cm-bus-plate .cm-bus-route b { flex:1; min-width:0; text-align:center; font-size:30px; padding:4px 6px 3px; border-radius:24px; letter-spacing:-.01em; }
-.cm-bus-plate .cm-bus-destination { font-size:13px !important; line-height:1.02; margin-top:6px; }
-.cm-bus-plate .cm-bus-stopname { font-size:12px; line-height:1.05; }
-.cm-bus-plate .cm-bus-code { font-size:7px; }
 
 .cm-go-eta { margin: 0.5em 1em; font-size: 15px; }
 .cm-card-eta { display: block; font-size: 13px; font-weight: 500; }
@@ -862,3 +825,20 @@ body:has(.cm-picker) .cm-share-fab { display: none; }
 .cm-hist-note { margin: 0 0 6px; font-size: .8rem; }
 .cm-hist-ride { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: .72rem; font-weight: 800; line-height: 1.5; vertical-align: 1px; }
 .cm-hist-ride.bus { border-radius: 3px; }
+
+/* The stop sign (MBTA 2024 design, 14 in wide, ~3x as tall). One block: it stands still at the kerb. */
+.cm-bus-sign { position:absolute; z-index:2; bottom:30px; left:68%; width:72px; display:flex; flex-direction:column; align-items:center; transform-origin:50% 100%; }
+.cm-go .cm-bus-sign { bottom:26px; transform:scale(.4); } /* the Go card keeps its short street; the sign keeps its shape */
+.cm-bus-sign::after { content:''; width:14px; height:30px; background:#a9a9a9; }
+.cm-bus-plate { width:72px; height:216px; display:flex; flex-direction:column; background:#fff; border-radius:36px 36px 4px 4px; overflow:hidden; box-shadow:0 0 0 1px #0002, 0 2px 4px #0002; font-family:'Roboto Condensed','Arial Narrow','Helvetica Neue Condensed',sans-serif; font-stretch:condensed; color:#111; }
+.cm-bus-dome { height:41px; flex:none; display:grid; place-items:center; padding-top:4px; background:#f6b22f; }
+.cm-bus-signbody { flex:1; min-height:0; padding:6px 5px 0; }
+.cm-bus-route { display:flex; align-items:center; gap:3px; }
+.cm-bus-route b { min-width:41px; padding:2px 7px 1px; border-radius:10px; background:#111; color:#fff; text-align:center; font:900 16px/1 'Roboto Condensed','Arial Narrow','Helvetica Neue Condensed',sans-serif; font-stretch:condensed; }
+.cm-bus-frequent { width:18px; height:18px; flex:none; border-radius:50%; display:grid; place-content:center; background:#f6b22f; box-shadow:inset 0 0 0 1.5px #111; font:900 7px/1 sans-serif; }
+.cm-bus-destination { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-top:3px; font-weight:900; line-height:1.02; }
+.cm-bus-tow { margin:0 2px 2px; padding:2px 0; border-radius:3px; background:#a7202f; color:#fff; text-align:center; font:800 6px/1.1 sans-serif; letter-spacing:.04em; }
+.cm-bus-tow span { display:block; }
+.cm-bus-band { height:18px; flex:none; display:flex; justify-content:space-between; align-items:flex-end; padding:0 3px 2px; background:#f6b22f; font:800 5px/1 sans-serif; }
+.cm-bus-code { text-align:right; font:900 9px/1 'Roboto Condensed','Arial Narrow','Helvetica Neue Condensed',sans-serif; font-stretch:condensed; }
+.cm-bus-code span { display:block; font:800 4.5px/1 sans-serif; }

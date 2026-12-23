@@ -11,8 +11,21 @@ export function Street() {
     <g fill="#5b8062"><circle cx="104" cy="93" r="23"/><circle cx="340" cy="95" r="26"/><circle cx="472" cy="96" r="22"/></g><g stroke="#665f53" strokeWidth="4"><path d="M104 100v40m236-40v40m132-40v40M75 140V53m0 0h14m180 87V57m0 0h14m230 83V53m0 0h14"/></g>
   </svg>;
 }
-export function StopSign({ leg, stop, frequent, extra = false, passed = false }: { leg: RideLeg; stop: Place; frequent: boolean; extra?: boolean; passed?: boolean }) {
-  return <div className={`cm-bus-sign${extra ? ' cm-bus-sign-next' : ''}${passed ? ' cm-bus-sign-passed' : ''}`}><div className="cm-bus-plate"><div className="cm-bus-dome"><Mark size={36}/></div><div className="cm-bus-signbody"><div className="cm-bus-route"><b>{leg.short || leg.routeName}</b>{frequent && <span className="cm-bus-frequent">◷<br/>15</span>}</div><strong className="cm-bus-destination" style={{ fontSize: Math.max(9, Math.min(16, 220 / Math.max(1, leg.headsign.length))) }}>{leg.headsign}</strong></div><div className="cm-bus-band"><b className="cm-bus-stopname" style={{ fontSize: Math.max(8, Math.min(13, 180 / Math.max(1, stop.name.length))) }}>{stop.name}</b><div className="cm-bus-code">BUS STOP # {stop.id.replace(/^place-/, '')}</div></div></div></div>;
+/** The stop's sign, drawn to the MBTA's 2024 design (14 in wide, about three times as tall): a yellow half-round head,
+ *  black route pills with the destination under each, the frequent-route clock, the tow-zone panel and a yellow foot
+ *  with the stop number. It stands still at the kerb; only the bus and the street move. */
+export function StopSign({ leg, stop, frequent }: { leg: RideLeg; stop: Place; frequent: boolean }) {
+  const fit = (text: string, most: number) => Math.max(8, Math.min(most, 260 / Math.max(1, text.length)));
+  const num = stop.id.replace(/^place-/, '');
+  return <div className="cm-bus-sign"><div className="cm-bus-plate">
+    <div className="cm-bus-dome"><Mark size={30}/></div>
+    <div className="cm-bus-signbody">
+      <div className="cm-bus-route"><b>{leg.short || leg.routeName}</b>{frequent && <span className="cm-bus-frequent">15</span>}</div>
+      <strong className="cm-bus-destination" style={{ fontSize: fit(leg.headsign, 14) }}>{leg.headsign}</strong>
+    </div>
+    <div className="cm-bus-tow"><span>NO STOPPING</span><span>TOW ZONE</span></div>
+    <div className="cm-bus-band"><span>MBTA.COM</span><span className="cm-bus-code"><span>BUS STOP #</span>{/^\d{1,6}$/.test(num) ? num : ''}</span></div>
+  </div></div>;
 }
 export function BusRide({ leg, stop, phase, frequent, eta }: { leg: RideLeg; stop: Place; phase: RidePhase; frequent: boolean; eta?: string }) {
   const ref = useRef<HTMLElement>(null), [visible, setVisible] = useState(false);
@@ -32,7 +45,7 @@ export function BusRide({ leg, stop, phase, frequent, eta }: { leg: RideLeg; sto
     <div className="cm-bus-title"><span>{heading}</span><strong aria-live="polite">{stop.name}</strong></div>
     <div className="cm-bus-scene" aria-hidden="true">
       <div className="cm-bus-layer cm-bus-back"><Street/><Street/></div><div className="cm-bus-layer cm-bus-foreground" aria-hidden="true"><svg viewBox="0 0 600 150"><g fill="#6e9b78"><circle cx="120" cy="130" r="20"/><circle cx="300" cy="133" r="19"/><circle cx="510" cy="130" r="22"/></g></svg><svg viewBox="0 0 600 150"><g fill="#6e9b78"><circle cx="120" cy="130" r="20"/><circle cx="300" cy="133" r="19"/><circle cx="510" cy="130" r="22"/></g></svg></div><div className="cm-bus-ground"/>
-      {phase.phase === 'next-stop' && phase.stopIndex > 0 && <StopSign key={`p-${leg.stops[phase.stopIndex - 1].id}`} leg={leg} stop={leg.stops[phase.stopIndex - 1]} frequent={frequent} passed/>}<StopSign key={`s-${stop.id}`} leg={leg} stop={stop} frequent={frequent} extra={phase.phase === 'next-stop'}/>
+      <StopSign leg={leg} stop={stop} frequent={frequent}/>
       <svg className="cm-bus-vehicle" viewBox="0 0 210 90"><g className="cm-bus-bob"><path d="M10 18Q10 8 22 8H175Q195 8 201 29L204 65H8z" fill="#f9b428" stroke="#262b30" strokeWidth="3"/><path d="M22 17h142v24H22zM171 17h10q10 0 13 24h-23z" fill="#b5dce2"/><path d="M10 49h192v7H10z" fill="#fff"/><circle cx="45" cy="65" r="13" fill="#2b3034"/><circle cx="168" cy="65" r="13" fill="#2b3034"/><g transform="translate(45 65)"><g className="cm-bus-wheel"><circle r="6" fill="#ddd"/><path d="M-6 0H6M0-6V6" stroke="#777"/></g></g><g transform="translate(168 65)"><g className="cm-bus-wheel"><circle r="6" fill="#ddd"/><path d="M-6 0H6M0-6V6" stroke="#777"/></g></g></g></svg>
     </div>
   </section>;
