@@ -19,6 +19,14 @@ walking around it; inside, show the path through the station by level. Reusable 
    (Start, Follow, Change level, Arrive). Concept: reference/stations/state/concept-layers-transfer.jpg (State,
    Orange Line southbound to the Blue Line).
 
+## Rendering (owner 23 Dec: "three.js for these maps")
+
+- The layered in-station view is a three.js scene: one flat slab per level (Street, Mezzanines, Platforms) stacked in
+  real 3D, stairs/escalators/elevators as connectors, platforms with the line colour, the route as a green tube with
+  moving arrows; orbit/tilt by drag, tap a level to lift it out. The station scenes can share the same kit later.
+- Loaded only when a station view opens (its own module, fetched on demand and cached), never with the map.
+- Station geometry is data (levels, outlines, connectors, platform edges), so stations are drawn from one format.
+
 ## References
 
 - `reference/stations/state/concept-layers-transfer.jpg`: owner's concept for the layered path view (not to scale).
