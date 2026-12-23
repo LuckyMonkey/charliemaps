@@ -26,6 +26,8 @@ walking around it; inside, show the path through the station by level. Reusable 
   connectors, platforms in the line colour. It plays a looping animation of the transfer: a walker follows the green
   route from the start spot (e.g. the Orange southbound platform) through each level change to the end spot (the Blue
   platform), the numbered step lighting as the walker reaches it, then starts again. Nothing to drag or orbit.
+- Simple, like a presentation slide (owner 23 Dec): a few clean slabs and the route, as in the concept image. Not a
+  walking simulator: no hallway-by-hallway indoor model, no sprawl; only the pieces the transfer passes through.
 - Loaded only when a station view opens (its own module, fetched on demand and cached), never with the map.
 - Station geometry is data (levels, outlines, connectors, platform edges), so stations are drawn from one format.
 
