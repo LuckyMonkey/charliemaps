@@ -36,3 +36,6 @@ export function loadActiveTrip(now: number, storage: Store = localStorage): Acti
     return trip;
   } catch { return null; }
 }
+
+/** Ask the app to lower its sheet so the map can be browsed (the trip stays on; the pill brings it back). */
+export function showMap(): void { window.dispatchEvent(new CustomEvent('cm-show-map')); }
