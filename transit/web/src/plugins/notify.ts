@@ -2,6 +2,7 @@
  *  Push needs a signed-in member and a browser that allows it (on iPhone: Charlie Maps added to the Home Screen).
  *  Without push, the app still dings while it is open. The choice is kept on this device only. */
 import { getJson, writeJson } from './api';
+import { BASE } from '../data';
 import type { TripAlert } from './alerts';
 
 const KEY = 'charliemaps.ding';
@@ -33,7 +34,7 @@ function key(b64: string) {
   return Uint8Array.from(s, c => c.charCodeAt(0));
 }
 async function subscription(): Promise<PushSubscription> {
-  const reg = await navigator.serviceWorker.register(new URL('sw.js', document.baseURI).pathname, { scope: new URL('./', document.baseURI).pathname });
+  const reg = await navigator.serviceWorker.register(`${BASE}sw.js`, { scope: BASE });
   await navigator.serviceWorker.ready;
   const had = await reg.pushManager.getSubscription();
   if (had) return had;
