@@ -1,0 +1,9 @@
+[out:json][timeout:180];
+(
+  way["railway"~"^(subway|light_rail|tram)$"](42.20,-71.30,42.45,-70.98);
+  way["railway"="platform"](42.20,-71.30,42.45,-70.98);
+  way["public_transport"="platform"]["subway"="yes"](42.20,-71.30,42.45,-70.98);
+  way["public_transport"="platform"]["light_rail"="yes"](42.20,-71.30,42.45,-70.98);
+  relation["railway"="platform"](42.20,-71.30,42.45,-70.98);
+);
+out geom tags;
