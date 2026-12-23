@@ -159,7 +159,7 @@ export function Planner(ctx: PluginContext) {
         <PlaceField label="To" value={sel.b} onOpen={() => setPicking('b')} onClear={() => choose('b', null)} />
       </div>
       <WhenPicker when={when} onChange={setWhen} />
-      {active && !go && <button className="btn small" onClick={() => { setShowActiveSteps(true); setGo(true); }}>Back to your trip</button>}
+      {active && !go && <button className="btn small cm-back-trip" onClick={() => { setShowActiveSteps(true); setGo(true); }}>Back to your trip</button>}
       {active && showActiveSteps && !go && <TripSteps net={net} it={active.itinerary} me={me} from={active.from} to={active.to} onBack={() => setShowActiveSteps(false)} onGo={() => setGo(true)} onSaved={trips.reload} />}
       {active && go && createPortal(<GoMode net={net} it={active.itinerary} onBack={arrived => { if (arrived) { clearActiveTrip(); setActive(null); setShowActiveSteps(false); } else setShowActiveSteps(true); setGo(false); }} onExpire={() => { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); }} onCancel={() => { clearActiveTrip(); setActive(null); setGo(false); setChosen(null); setShowActiveSteps(false); }} />, document.body)}
 
