@@ -19,6 +19,19 @@ walking around it; inside, show the path through the station by level. Reusable 
    (Start, Follow, Change level, Arrive). Concept: reference/stations/state/concept-layers-transfer.jpg (State,
    Orange Line southbound to the Blue Line).
 
+## Station specials (owner 23 Dec: what each place is known for, shown in its view)
+
+- **Park Street and Downtown Crossing**: connected stations; the walk between them (Winter St concourse) is part of
+  the view, so a Red to Orange transfer can show Park St to Downtown Crossing as one place.
+- **State**: the rainbow hallway (the connecting passage between the Orange and Blue platforms) is drawn as the
+  rainbow passage it is, in the transfer route.
+- **North Station**: Orange and Green below; the Commuter Rail upstairs at the end of a long tunnel/concourse: the
+  route shows the long walk and the level change up to the trains.
+- **Haymarket**: confusing, so worth the clearest view: a bus level with shops, and a lower level with the Orange and
+  Green Line trains; show which level you are on and which way to go.
+- More as found ("and such"): each special is a small named feature on a level (a passage, a concourse, a long walk,
+  a bus level), drawn from the same kit, not a new scene.
+
 ## Rendering (owner 23 Dec: "three.js for these maps")
 
 - The layered in-station view is a three.js scene with a FIXED camera (owner 23 Dec: no panning or moving around a
