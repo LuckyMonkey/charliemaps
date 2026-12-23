@@ -21,11 +21,20 @@ walking around it; inside, show the path through the station by level. Reusable 
 
 ## Rendering (owner 23 Dec: "three.js for these maps")
 
-- The layered in-station view is a three.js scene: one flat slab per level (Street, Mezzanines, Platforms) stacked in
-  real 3D, stairs/escalators/elevators as connectors, platforms with the line colour, the route as a green tube with
-  moving arrows; orbit/tilt by drag, tap a level to lift it out. The station scenes can share the same kit later.
+- The layered in-station view is a three.js scene with a FIXED camera (owner 23 Dec: no panning or moving around a
+  station): one slab per level (Street, Mezzanines, Platforms) stacked in 3D, stairs/escalators/elevators as
+  connectors, platforms in the line colour. It plays a looping animation of the transfer: a walker follows the green
+  route from the start spot (e.g. the Orange southbound platform) through each level change to the end spot (the Blue
+  platform), the numbered step lighting as the walker reaches it, then starts again. Nothing to drag or orbit.
 - Loaded only when a station view opens (its own module, fetched on demand and cached), never with the map.
 - Station geometry is data (levels, outlines, connectors, platform edges), so stations are drawn from one format.
+
+## Where station layouts come from
+
+- MBTA GTFS (public): levels.txt and pathways.txt (walkways, stairs, escalators, elevators, fare gates between
+  entrances, mezzanines and platforms, with levels) cover the network; build them into one station format.
+- OpenStreetMap indoor tags where GTFS is thin; owner photos (like State's panel) are the canon when they exist.
+- Fire alarm annunciator plans are not published; nobody needs to photograph every station.
 
 ## References
 
