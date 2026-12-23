@@ -481,15 +481,13 @@ function ReturnTrip({ net }: { net: Network }) {
  * only allows it for video); the same button or Escape brings everything back. */
 function FullMap() {
   const [on, setOn] = useState(false);
+  // The app's own full map: the chrome hides and the map pins itself to the screen (styles: body.cm-fullmap).
+  // Never the browser's Fullscreen API: on iPhone (WebKit) it hid or froze the whole app (2026-12-23).
   useEffect(() => {
     document.body.classList.toggle('cm-fullmap', on);
-    const el = document.documentElement;
-    if (on && el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(() => { /* not allowed here: the app's own full map is enough */ });
-    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOn(false); };
-    const left = () => { if (!document.fullscreenElement) setOn(false); };
-    window.addEventListener('keydown', key); document.addEventListener('fullscreenchange', left);
-    return () => { window.removeEventListener('keydown', key); document.removeEventListener('fullscreenchange', left); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
   }, [on]);
   useEffect(() => () => document.body.classList.remove('cm-fullmap'), []);
   return <button className={`btn small cm-fullmap-btn${on ? ' on' : ''}`} onClick={() => setOn(x => !x)} aria-pressed={on}
