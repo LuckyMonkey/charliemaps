@@ -102,6 +102,9 @@ function writeUrl(sel: Sel, view: View | null, push: boolean) {
   if (sel.line && sel.branch) q.set('branch', String(sel.branch));
   if (sel.station) q.set('station', sel.station);
   if (view) q.set('at', `${Math.round(view.cx)},${Math.round(view.cy)},${view.scale.toPrecision(3)}`);
+  // a chosen trip (?trip=&dep=, see plugins/share.ts) stays in the address while From and To stay the same
+  const cur = new URLSearchParams(location.search);
+  if (cur.get('a') === q.get('a') && cur.get('b') === q.get('b')) for (const k of ['trip', 'dep']) { const v = cur.get(k); if (v) q.set(k, v); }
   const url = `${location.pathname}${q.toString() ? `?${q}` : ''}`;
   if (url === `${location.pathname}${location.search}`) return;
   (push ? history.pushState : history.replaceState).call(history, null, '', url);
@@ -145,6 +148,7 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(true);
   const phone = typeof matchMedia === 'function' && matchMedia('(max-width: 760px)').matches;
   const [sheet, setSheet] = useState<'peek' | 'half' | 'full'>(() => phone && (!new URLSearchParams(location.search).has('b') || !!loadActiveTrip(Math.floor(Date.now() / 1000))) ? 'peek' : 'half');
+  useEffect(() => { const up = () => setSheet('half'); window.addEventListener('cm-open-sheet', up); return () => window.removeEventListener('cm-open-sheet', up); }, []);
   useEffect(() => { const down = () => { if (phone) setSheet('peek'); }; window.addEventListener('cm-show-map', down); return () => window.removeEventListener('cm-show-map', down); }, [phone]);
   // "On the map" from the planner: the next station picked fills this field
   const [mapTarget, setMapTarget] = useState<'a' | 'b' | null>(null);

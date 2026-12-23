@@ -1,6 +1,7 @@
 // Share my location with other fridge people for a while (fridge sign-in). The API keeps positions in memory
 // only; they vanish when sharing ends. The page sends a position only while it is open and visible.
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getJson, writeJson } from './api';
 import type { PluginContext } from './registry';
 import { useTrips } from './trips';
@@ -9,6 +10,10 @@ export type Incoming = { id: string; from: string; name: string; lat: number; lo
 type Outgoing = { id: string; to: string[]; until: number; trip?: string };
 
 const KEY = 'charliemaps.sharing';
+/** Who you shared with last time and for how long: the floating button repeats it in one tap. */
+const LAST = 'charliemaps.share-last';
+type Last = { to: string[]; minutes: number };
+const loadLast = (): Last | null => { try { const l = JSON.parse(localStorage.getItem(LAST) ?? 'null'); return Array.isArray(l?.to) && l.to.length && [15, 60, 240].includes(l.minutes) ? l : null; } catch { return null; } };
 const untilText = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const ago = (ms: number) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : `${m} min ago`; };
 
@@ -63,15 +68,24 @@ export function Share({ me }: PluginContext) {
     try { if (mine) sessionStorage.setItem(KEY, JSON.stringify(mine)); else sessionStorage.removeItem(KEY); } catch { /* private mode */ }
   }, [mine]);
 
+  const [last, setLast] = useState(loadLast);
+  const [goOpen, setGoOpen] = useState(false);
+  useEffect(() => { const on = (e: Event) => setGoOpen(!!(e as CustomEvent).detail); window.addEventListener('cm-go-visibility', on); return () => window.removeEventListener('cm-go-visibility', on); }, []);
+
   if (!signedIn) return null;
 
-  const start = async () => {
+  const start = async (again?: Last) => {
     setError(null);
-    const handles = to.split(/[\s,]+/).map(h => h.replace(/^@/, '').trim()).filter(Boolean);
+    const handles = again ? again.to : to.split(/[\s,]+/).map(h => h.replace(/^@/, '').trim()).filter(Boolean);
+    const mins = again ? again.minutes : minutes;
     if (!handles.length) { setError('Add at least one fridge handle.'); return; }
     try {
-      const d = await writeJson<{ id: string; until: number | string }>('api/v1/shares', 'POST', { to: handles, minutes, ...(trip ? { trip } : {}) });
-      if (d) { setMine({ id: d.id, to: handles, until: typeof d.until === 'number' ? d.until : Date.parse(d.until), trip: trip || undefined }); setOpen(false); }
+      const d = await writeJson<{ id: string; until: number | string }>('api/v1/shares', 'POST', { to: handles, minutes: mins, ...(trip && !again ? { trip } : {}) });
+      if (d) {
+        const l = { to: handles, minutes: mins };
+        try { localStorage.setItem(LAST, JSON.stringify(l)); } catch { /* private mode */ }
+        setLast(l);
+        setMine({ id: d.id, to: handles, until: typeof d.until === 'number' ? d.until : Date.parse(d.until), trip: again ? undefined : trip || undefined }); setOpen(false); }
     } catch (e) {
       setError(String((e as Error).message) === '400' ? 'Check the handles (letters, numbers, . _ -; up to 10, not yourself).' : 'Could not start sharing right now.');
     }
@@ -81,8 +95,17 @@ export function Share({ me }: PluginContext) {
     setMine(null);
   };
 
+  // Not sharing: a small floating button. With the people from last time it shares in one tap, then goes away;
+  // the first time it opens the form so you choose who.
+  const fab = !mine && !open && !goOpen && createPortal(
+    <button className="cm-share-fab" onClick={() => { if (last) void start(last); else { setOpen(true); window.dispatchEvent(new CustomEvent('cm-open-sheet')); } }}
+      aria-label={last ? `Share my location with ${last.to.join(', ')} for ${last.minutes < 60 ? `${last.minutes} minutes` : `${last.minutes / 60} hours`}` : 'Share my location'}>
+      📍 {last ? `Share with ${last.to.length === 1 ? last.to[0] : `${last.to.length} people`}` : 'Share location'}
+    </button>, document.body);
+
   return (
     <section className="cm-share">
+      {fab}
       {mine && (
         <p className="cm-share-banner" role="status">
           📡 Sharing your location with {mine.to.join(', ')} until {untilText(mine.until)}

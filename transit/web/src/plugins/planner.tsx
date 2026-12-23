@@ -16,6 +16,7 @@ import { act, advance, createRideState, loadRideState, saveRideState, type RideS
 import { clearActiveTrip, loadActiveTrip, rideKey, saveActiveTrip, showMap, type ActiveTrip } from './activetrip';
 import { WalkCard } from './walk';
 import { vehicleWord } from './ridehelpers';
+import { departTime, matchShared, sendLink, sharedAtLoad, shareQuery, shareUrl } from './triplink';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
@@ -114,7 +115,10 @@ function usePlan(a: PlaceRef | null, b: PlaceRef | null, when: When) {
 export function Planner(ctx: PluginContext) {
   const { net, sel, actions, me } = ctx;
   const [initial] = useState(() => explicitTripLink(location.search) ? null : loadSession(nowS()));
-  const [when, setWhen] = useState<When>(initial?.when ?? { mode: 'now', time: '' });
+  // Opened from a shared trip link: plan that departure, then open the itinerary that rides the same trips.
+  const [shared, setShared] = useState(sharedAtLoad);
+  const [sharedNote, setSharedNote] = useState<string | null>(null);
+  const [when, setWhen] = useState<When>(initial?.when ?? (sharedAtLoad && sharedAtLoad.dep > nowS() ? { mode: 'depart', time: departTime(sharedAtLoad.dep) } : { mode: 'now', time: '' }));
   const [chosen, setChosen] = useState<Itinerary | null>(initial?.screen === 'steps' ? initial.itinerary : null);
   const [active, setActive] = useState<ActiveTrip | null>(() => initial ? initial.active : !new URLSearchParams(location.search).has('a') && !new URLSearchParams(location.search).has('b') ? loadActiveTrip(nowS()) : null);
   const [go, setGo] = useState(() => initial ? initial.screen === 'go' : !new URLSearchParams(location.search).has('a') && !new URLSearchParams(location.search).has('b') && !!loadActiveTrip(nowS()));
@@ -140,6 +144,24 @@ export function Planner(ctx: PluginContext) {
   }, [go]); // The active trip is fixed for this Go session.
 
   useEffect(() => { if (active && now >= active.itinerary.arr + 10800) { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); } }, [active, now]);
+  useEffect(() => {
+    if (!shared || plan.loading || !sel.a || !sel.b) return;
+    const match = matchShared(plan.its, shared);
+    if (match) { setChosen(match); setSharedNote(null); }
+    else if (plan.its.length || plan.error) setSharedNote(shared.dep <= nowS() ? `The shared trip left at ${clock(shared.dep)}. Here are the next ones.` : 'The shared trip is not in the timetable any more. Here are the nearest ones.');
+    else return;
+    setShared(null);
+  }, [shared, plan.its, plan.loading, plan.error, sel.a?.id, sel.b?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The address carries the chosen trip, so the address itself is a link to it.
+  useEffect(() => {
+    if (shared) return; // still opening a shared link: leave its address alone
+    const q = new URLSearchParams(location.search);
+    const t = chosen ? shareQuery(chosen, sel.a, sel.b) : null;
+    if (t?.get('trip') && q.get('a') === t.get('a') && q.get('b') === t.get('b')) { q.set('trip', t.get('trip')!); q.set('dep', t.get('dep')!); }
+    else { q.delete('trip'); q.delete('dep'); }
+    const url = `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`;
+    if (url !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', url);
+  }, [chosen, shared, sel.a?.id, sel.b?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const it = chosen;
   useTraces(net, it, ctx.map.traces, ctx.map.fit);
 
@@ -160,8 +182,8 @@ export function Planner(ctx: PluginContext) {
         <PlaceField label="To" value={sel.b} onOpen={() => setPicking('b')} onClear={() => choose('b', null)} />
       </div>
       <WhenPicker when={when} onChange={setWhen} />
-      {active && showActiveSteps && !go && <TripSteps net={net} it={active.itinerary} me={me} from={active.from} to={active.to} onBack={() => setShowActiveSteps(false)} onGo={() => setGo(true)} onSaved={trips.reload} />}
-      {active && go && createPortal(<GoMode net={net} it={active.itinerary} onBack={leaveGo} onExpire={() => { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); }} onCancel={() => { clearActiveTrip(); setActive(null); setGo(false); setChosen(null); setShowActiveSteps(false); }} />, document.body)}
+      {active && showActiveSteps && !go && <TripSteps net={net} it={active.itinerary} me={me} from={active.from} to={active.to} share onBack={() => setShowActiveSteps(false)} onGo={() => setGo(true)} onSaved={trips.reload} />}
+      {active && go && createPortal(<GoMode net={net} it={active.itinerary} from={active.from} to={active.to} onBack={leaveGo} onExpire={() => { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); }} onCancel={() => { clearActiveTrip(); setActive(null); setGo(false); setChosen(null); setShowActiveSteps(false); }} />, document.body)}
 
       {!sel.a && !sel.b && <button className="cm-hello" onClick={() => setPicking('b')}><Ribbons /><span>Where to?</span></button>}
       {!sel.a && !sel.b && me?.signedIn && <NextCommutes trips={trips.list} now={now} onOpen={t => {
@@ -174,10 +196,11 @@ export function Planner(ctx: PluginContext) {
         {!plan.loading && plan.error && <p className="notice warn">{plan.error === 'unknown_place' || plan.error === '404'
           ? 'One of the places is not in the timetable.' : 'No trip found. Try another time.'}</p>}
         {!plan.loading && !plan.error && !plan.its.length && <p className="notice warn">No trip in the next few hours.</p>}
+        {sharedNote && it === null && <p className="notice warn">{sharedNote}</p>}
         {it === null && <ol className="cm-cards">
           {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} onOpen={() => setChosen(o)} /></li>)}
         </ol>}
-        {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} onBack={() => setChosen(null)} onGo={() => { const next: ActiveTrip = { version: 1, itinerary: it, from: sel.a!, to: sel.b!, startedAt: nowS() }; try { if (!active || rideKey(active.itinerary) !== rideKey(it)) localStorage.removeItem(rideKey(it)); /* same trip you are on: keep where you are */ } catch { /* unavailable */ } saveActiveTrip(next); setActive(next); setChosen(null); setShowActiveSteps(false); setGo(true); }} onSaved={trips.reload} />}
+        {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} share onBack={() => setChosen(null)} onGo={() => { const next: ActiveTrip = { version: 1, itinerary: it, from: sel.a!, to: sel.b!, startedAt: nowS() }; try { if (!active || rideKey(active.itinerary) !== rideKey(it)) localStorage.removeItem(rideKey(it)); /* same trip you are on: keep where you are */ } catch { /* unavailable */ } saveActiveTrip(next); setActive(next); setChosen(null); setShowActiveSteps(false); setGo(true); }} onSaved={trips.reload} />}
       </>}
     </section>
   );
@@ -401,8 +424,19 @@ function useLive(it: Itinerary | null) {
 
 const delta = (s: number | null) => (s === null ? null : Math.abs(s) < 60 ? 'on time' : s > 0 ? `${Math.round(s / 60)} min late` : `${Math.round(-s / 60)} min early`);
 
-function TripSteps({ net, it, me, from, to, onBack, onGo, onSaved }: {
-  net: Network; it: Itinerary; me: PluginContext['me']; from: PlaceRef | null; to: PlaceRef | null;
+/** Share a trip: the phone's share sheet, or copy the link. The link never carries your position (see share.ts). */
+function ShareButton({ it, from, to, className }: { it: Itinerary; from: PlaceRef | null; to: PlaceRef | null; className: string }) {
+  const [said, setSaid] = useState('');
+  const send = async () => {
+    const r = await sendLink(shareUrl(it, from, to, `${location.origin}${location.pathname}`), `Trip to ${to?.name ?? 'a stop'} · ${clock(it.dep)}`);
+    setSaid(r === 'copied' ? 'Link copied' : r === 'failed' ? 'Could not share' : '');
+    if (r === 'copied' || r === 'failed') window.setTimeout(() => setSaid(''), 2500);
+  };
+  return <button className={className} onClick={send} aria-live="polite">{said || '↗ Share'}</button>;
+}
+
+function TripSteps({ net, it, me, from, to, share, onBack, onGo, onSaved }: {
+  net: Network; it: Itinerary; me: PluginContext['me']; from: PlaceRef | null; to: PlaceRef | null; share?: boolean;
   onBack: () => void; onGo: () => void; onSaved: () => void;
 }) {
   const live = useLive(it);
@@ -415,6 +449,7 @@ function TripSteps({ net, it, me, from, to, onBack, onGo, onSaved }: {
       <div className="cm-trip-head">
         <b>Your trip</b>
         <span className="cm-trip-actions">
+          {share && <ShareButton it={it} from={from} to={to} className="btn small" />}
           {me?.signedIn && from && to && <button className="btn small" onClick={() => setSaving(s => !s)}>☆ Save</button>}
           <button className="btn small primary" onClick={onGo}>Go</button>
         </span>
@@ -462,7 +497,7 @@ function TripSteps({ net, it, me, from, to, onBack, onGo, onSaved }: {
 }
 
 /** Go: a big countdown to leaving, then to each next step, readable at arm's length. */
-export function GoMode({ net, it, onBack, onCancel, onExpire, demo }: { net: Network; it: Itinerary; onBack: (arrived: boolean) => void; onCancel: () => void; onExpire: () => void; demo?: { state: RideState; stopIndex?: number; phase?: 'next-stop' | 'approaching' | 'this-is'; walkPhase?: 'almost' | 'at' } }) {
+export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: { net: Network; it: Itinerary; from?: PlaceRef; to?: PlaceRef; onBack: (arrived: boolean) => void; onCancel: () => void; onExpire: () => void; demo?: { state: RideState; stopIndex?: number; phase?: 'next-stop' | 'approaching' | 'this-is'; walkPhase?: 'almost' | 'at' } }) {
   useEffect(() => {
     if (demo) return;
     let lock: WakeLockSentinel | null = null, alive = true;
@@ -579,7 +614,7 @@ export function GoMode({ net, it, onBack, onCancel, onExpire, demo }: { net: Net
         {steps.map((s, i) => <li key={i} className={s.state}><b>{clock(s.at)}</b> {s.text}</li>)}
         <li className={ride.state === 'arrived' ? 'next' : ''}><b>{clock(it.arr)}</b> Arrive</li>
       </ol>
-      <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>{ride.state === 'arrived' ? 'Done' : 'Map'}</button><button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
+      <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>{ride.state === 'arrived' ? 'Done' : 'Map'}</button>{from && to && <ShareButton it={it} from={from} to={to} className="k-back" />}<button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
     </div>
   );
 }
