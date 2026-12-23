@@ -1,4 +1,4 @@
-import { parseActiveTrip, rideKey, type ActiveTrip } from './activetrip.ts';
+import { ACTIVE_TRIP_KEY, parseActiveTrip, rideKey, type ActiveTrip } from './activetrip.ts';
 import type { Itinerary, When } from './planner';
 import type { PlaceRef } from './registry';
 import { stateFromStorage } from './ridestate.ts';
@@ -17,6 +17,22 @@ export function parseSession(value: string | null, now: number): TripSession | n
   } catch { return null; }
 }
 export const explicitTripLink = (search: string) => { const q = new URLSearchParams(search); return q.has('a') || q.has('b'); };
-export function loadSession(now: number): TripSession | null { try { const s = parseSession(localStorage.getItem('cm-active-trip'), now); if (!s) return null; if (s.active && stateFromStorage(localStorage.getItem(rideKey(s.active.itinerary)))?.state === 'arrived') return { ...s, active: null, screen: s.itinerary ? 'steps' : 'map' }; return s; } catch { return null; } }
-export function saveSession(s: TripSession): void { try { localStorage.setItem('cm-active-trip', JSON.stringify(s)); } catch { /* unavailable */ } }
+export const SESSION_KEY = 'cm-trip-session';
+export function loadSession(now: number): TripSession | null {
+  try {
+    const current = localStorage.getItem(SESSION_KEY);
+    const legacy = current ? null : parseSession(localStorage.getItem(ACTIVE_TRIP_KEY), now);
+    const s = current ? parseSession(current, now) : legacy;
+    if (!s) return null;
+    // Older versions stored the session and the active trip in the same slot.
+    if (legacy) {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(legacy));
+      if (legacy.active) localStorage.setItem(ACTIVE_TRIP_KEY, JSON.stringify(legacy.active));
+      else localStorage.removeItem(ACTIVE_TRIP_KEY);
+    }
+    if (s.active && (!parseActiveTrip(localStorage.getItem(ACTIVE_TRIP_KEY), now) || stateFromStorage(localStorage.getItem(rideKey(s.active.itinerary)))?.state === 'arrived')) return { ...s, active: null, screen: s.itinerary ? 'steps' : 'map' };
+    return s;
+  } catch { return null; }
+}
+export function saveSession(s: TripSession): void { try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch { /* unavailable */ } }
 export const initialSession = typeof location !== 'undefined' && !explicitTripLink(location.search) ? loadSession(Math.floor(Date.now() / 1000)) : null;

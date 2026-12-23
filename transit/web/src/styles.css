@@ -734,3 +734,48 @@ html body.cm .cm-choice-back { min-height: 44px; padding: 0 12px; cursor: pointe
 
 .cm-go-eta { margin: 0.5em 1em; font-size: 15px; }
 .cm-card-eta { display: block; font-size: 13px; font-weight: 500; }
+
+/* The car display keeps the photographed screen's proportions at every width. */
+.cm-ride { container-type: inline-size; aspect-ratio: 16 / 9; display: grid; grid-template-rows: 26% 10% 48% 16%; margin: 6px 8px 0; border-radius: 0; box-shadow: none; }
+.cm-ride-head, .cm-ride.ph-this-is .cm-ride-head { min-width: 0; padding: 2cqw 3.5cqw; gap: 2cqw; background: #131d36; box-shadow: none; }
+.cm-ride-change { flex: 1; min-width: 0; overflow: hidden; }
+body.cm .cm-ride-head small, .cm-ride.ph-this-is .cm-ride-head small, .cm-ride.ph-approaching .cm-ride-head small { color: #fff; font-size: 3.3cqw; line-height: 1; letter-spacing: .05em; animation: none; }
+.cm-ride-head b { font-size: 7.4cqw; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.cm-ride-step { width: 6.5cqw; height: 6.5cqw; }
+.cm-ride-band { min-height: 0; padding: 0 3.5cqw; color: white; font-size: 3.5cqw; line-height: 1; }
+.cm-ride-body { min-height: 0; overflow: hidden; padding: 1.4cqw 3.5cqw; background: #e0e7f0; }
+body.cm .cm-ride-body > small { font-size: 3.2cqw; line-height: 1.1; }
+.cm-ride-pills { gap: 1cqw; margin-top: 1cqw; max-height: 13cqw; overflow: hidden; }
+.cm-ride-pills span { height: 5.5cqw; padding: 0 1.8cqw; border-radius: 4cqw; font-size: 4cqw; line-height: 1; box-shadow: none; white-space: nowrap; }
+.cm-ride-marquee, body.cm .cm-ride-marquee { height: auto; padding: 0; font-size: 5.3cqw; line-height: 9cqw; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .cm-ride-marquee > div { display: inline-flex; } .cm-ride-marquee span + span { display: inline; } }
+body.cm { --cm-text-scale: 1; font-size: calc(17px * var(--cm-text-scale)); }
+body.cm .cm-planner, body.cm .cm-trip, body.cm .cm-go { font-size: calc(16px * var(--cm-text-scale)); }
+body.cm .cm-panel-body { padding: 6px 10px 10px; }
+body.cm .cm-trip .cm-trip-leave, body.cm .cm-trip .cm-legs { padding: 6px 8px; }
+body.cm .cm-trip .cm-legs { gap: 6px; }
+body.cm .cm-trip .cm-legs li { padding: 6px 8px; }
+body.cm .cm-go, body.cm .cm-go.aboard { overflow-y: auto; }
+body.cm .cm-go-band { padding: max(5px, env(safe-area-inset-top)) 8px 5px; font-size: calc(16px * var(--cm-text-scale)); border-bottom-width: 2px; }
+body.cm .cm-go-readout { padding: 5px 8px; }
+body.cm .cm-go-label { font-size: calc(15px * var(--cm-text-scale)); }
+body.cm .cm-go-count { margin: 2px 0 0; font-size: calc(26px * var(--cm-text-scale)); }
+body.cm .cm-go-eta { margin: 3px 8px; font-size: calc(13px * var(--cm-text-scale)); }
+body.cm .cm-go .cm-ride-actions { padding: 5px 8px; gap: 6px; }
+html body.cm .cm-go .cm-ride-actions .btn { min-height: 44px; padding: 0 8px; font-size: calc(15px * var(--cm-text-scale)); }
+body.cm .cm-go > .cm-go-steps { flex: 1 1 auto; min-height: 0; padding: 6px 8px; gap: 4px; font-size: calc(14px * var(--cm-text-scale)); }
+body.cm .cm-go-steps li { padding: 5px 7px; }
+body.cm .cm-go .k-foot { position: static; gap: 6px; padding: 5px 8px max(5px, env(safe-area-inset-bottom)); }
+html body.cm .cm-go .k-foot button { min-height: 44px; min-width: 80px; font-size: calc(15px * var(--cm-text-scale)); }
+.cm-bus-card { margin: 6px 8px 0; }
+.cm-go .cm-bus-scene { height: min(35vw, 135px); }
+.cm-go .cm-bus-title { padding: 6px 10px; }
+.cm-walk-maps { display: block; min-height: 44px; padding: 10px; box-sizing: border-box; text-align: center; font-weight: 700; color: #10357f; }
+.cm-return-trip { position: fixed; z-index: 25; bottom: max(8px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); max-width: calc(100vw - 16px); min-height: 44px; border: 1px solid #3336; border-radius: 999px; padding: 6px 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 3px 14px #0005; }
+
+.cm-ride-body { position: relative; }
+.cm-ride-measure { position: absolute; visibility: hidden; left: 0; top: 0; width: max-content; max-height: none; flex-wrap: nowrap; pointer-events: none; }
+/* Text preference affects the surrounding controls and itinerary, while the car screen remains proportional. */
+body.cm .cm-place-btn, body.cm .cm-trip .cm-leg-body, body.cm .cm-trip .cm-trip-leave { font-size: calc(16px * var(--cm-text-scale)); }
+body.cm .cm-when .btn, body.cm .cm-trip .cm-source, body.cm .cm-planner .muted { font-size: calc(15px * var(--cm-text-scale)); }
+body.cm .cm-trip-head b, body.cm .cm-leave { font-size: calc(19px * var(--cm-text-scale)); }

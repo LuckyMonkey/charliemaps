@@ -59,7 +59,7 @@ test('trusted progress never returns to an earlier confirmed stop', () => {
 test('between is not at a station; phases distinguish dwell, next and approach', () => {
   assert.equal(alongLine(stops, fix(1.95, 1000)).index, 1);
   const p: Position = { index: 0, fraction: .1, dwelling: false, at: 1000, source: 'gps' };
-  assert.equal(positionPhase(leg, p).phase, 'next-stop'); assert.equal(positionPhase(leg, { ...p, fraction: .7 }).phase, 'approaching');
+  assert.equal(positionPhase(leg, p).phase, 'next-stop'); assert.equal(positionPhase(leg, { ...p, fraction: .7 }).phase, 'next-stop');
   assert.equal(positionPhase(leg, { ...p, index: 1, fraction: 0, dwelling: true }).phase, 'this-is');
   const s = advance(board(), { now: 1010, fix: fix(.90, 1010) }); assert.equal(s.position?.dwelling, false); assert.equal(positionPhase(leg, s.position!).phase, 'approaching');
   assert.equal(estimatePosition(leg, { ...p, fraction: 0 }, 1105).dwelling, true);
@@ -122,4 +122,40 @@ test('a final walk remains active until a good fix reaches its destination', () 
   assert.equal(advance(state, { now:1600 }).state, 'walking');
   assert.equal(advance(state, { now:1600, fix:fix(3,1600) }).state, 'arrived');
   assert.equal(createRideState({legs:[walk]}, 1500).state, 'walking');
+});
+
+
+test('phase thresholds on short and long segments for trains and buses', () => {
+  for (const length of [400, 2000]) {
+    const a = { id: 'a', name: 'A', lat: 0, lon: 0 };
+    const b = { id: 'b', name: 'B', lat: length / 111320, lon: 0 };
+    const run = { ...leg, from:a, to:b, stops:[a,b], dep:0, arr:200, stopTimes:[0,200] };
+    const p: Position = { index:0, fraction:0.1, dwelling:false, at:0, source:'gps' };
+    for (const mode of ['subway', 'bus']) {
+      const vehicle = { ...run, mode };
+      assert.equal(positionPhase(vehicle, p).phase, 'next-stop');
+      assert.equal(positionPhase(vehicle, {...p, fraction:.49}, true).phase, 'next-stop');
+      assert.equal(positionPhase(vehicle, {...p, fraction:.98}, true).phase, 'approaching');
+      assert.equal(positionPhase(vehicle, {...p, index:1, fraction:0, dwelling:true}).phase, 'this-is');
+    }
+  }
+  const a = {id:'a', name:'A', lat:0, lon:0}, b = {id:'b', name:'B', lat:400/111320, lon:0};
+  const short = {...leg, from:a, to:b, stops:[a,b], dep:0, arr:200, stopTimes:[0,200]};
+  const p: Position = {index:0, fraction:.7, dwelling:false, at:0, source:'gps'};
+  assert.equal(positionPhase({...short, mode:'subway'}, p).phase, 'approaching');
+  assert.equal(positionPhase({...short, mode:'bus'}, p).phase, 'next-stop');
+  assert.equal(positionPhase({...short, mode:'bus'}, {...p, fraction:.8}).phase, 'approaching');
+  const shortFast = { ...leg, mode:'bus', arr:10, stopTimes:undefined };
+  assert.equal(positionPhase(shortFast, {index:0, fraction:.4, dwelling:false, at:0, source:'gps'}).phase, 'next-stop');
+});
+
+test('initial and connecting walks hand over to the next ride', () => {
+  const walk = {kind:'walk' as const, from:stops[0], to:stops[1], dep:900, arr:990};
+  const journey = { legs:[walk, leg] };
+  const walking = createRideState(journey, 900);
+  assert.equal(walking.leg, 0);
+  const at = advance(walking, {now:950, fix:fix(1,950)});
+  assert.equal(at.state, 'walking');
+  const waiting = advance(at, {now:958, fix:fix(1,958)});
+  assert.equal(waiting.state, 'waiting'); assert.equal(waiting.leg, 1);
 });

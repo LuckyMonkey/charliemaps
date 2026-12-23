@@ -13,7 +13,7 @@ const params = new URLSearchParams(location.search);
 const demo = params.get('ridedemo');
 const requestedPhase = params.get('phase');
 const phase: RidePhase['phase'] = requestedPhase === 'approaching' || requestedPhase === 'this-is' ? requestedPhase : 'next-stop';
-if (demo === 'train' || demo === 'bus' || demo === 'walk') createRoot(root).render(<RideDemo mode={demo} phase={phase} />);
+if (demo === 'go' || demo === 'train' || demo === 'bus' || demo === 'walk') createRoot(root).render(<RideDemo mode={demo === 'go' ? params.get('mode') || 'train' : demo} phase={requestedPhase || phase} />);
 else {
   createRoot(bar).render(<React.StrictMode><AppBar /></React.StrictMode>);
   createRoot(root).render(<React.StrictMode><App /></React.StrictMode>);

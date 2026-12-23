@@ -1,6 +1,7 @@
+import { vehicleWord } from './ridehelpers.ts';
 /** Ride progress is local to the phone. Times are seconds; stopTimes are offsets from boarding. */
 export type Place = { id: string; name: string; lat: number; lon: number };
-export type RideLegLike = { kind: 'ride'; trip: string; from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes?: number[] };
+export type RideLegLike = { mode?: string; shuttle?: boolean; kind: 'ride'; trip: string; from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes?: number[] };
 export type WalkLegLike = { kind: 'walk'; from: Place; to: Place; dep: number; arr: number };
 export type TripLike = { legs: (RideLegLike | WalkLegLike)[] };
 export type RideStateName = 'walking' | 'waiting' | 'aboard' | 'changing' | 'missed' | 'arrived';
@@ -80,15 +81,18 @@ export function positionPhase(leg: RideLegLike, p: Position, sure = true): RideP
   if (p.dwelling || i >= last) return { phase: 'this-is', stopIndex: i, source: p.source, sure };
   const metres = distance(leg.stops[i], leg.stops[i + 1]) * (1 - p.fraction);
   const seconds = durations(leg)[i] * (1 - p.fraction);
-  return { phase: metres <= 400 || seconds <= 45 ? 'approaching' : 'next-stop', stopIndex: i + 1, source: p.source, sure };
+  const bus = vehicleWord(leg) === 'bus';
+  return { phase: p.fraction >= 0.5 && (metres <= (bus ? 100 : 150) || seconds <= (bus ? 15 : 20)) ? 'approaching' : 'next-stop', stopIndex: i + 1, source: p.source, sure };
 }
 export function createRideState(trip: TripLike, now: number): RideState {
   const first = nextRide(trip, 0);
-  return { version: 2, state: first < 0 ? (trip.legs[0]?.kind === 'walk' ? 'walking' : 'arrived') : first === 0 ? 'waiting' : 'walking', leg: Math.max(first, 0), stopIndex: 0, updatedAt: now, trip };
+  return { version: 2, state: first < 0 ? (trip.legs[0]?.kind === 'walk' ? 'walking' : 'arrived') : first === 0 ? 'waiting' : 'walking', leg: first > 0 && trip.legs[0]?.kind === 'walk' ? 0 : Math.max(first, 0), stopIndex: 0, updatedAt: now, trip };
 }
 function finishRide(s: RideState, now: number): RideState {
   const n = nextRide(s.trip, s.leg + 1), done = ride(s);
   if (n < 0) { const walkIndex = s.trip.legs.findIndex((l, i) => i > s.leg && l.kind === 'walk'); return walkIndex < 0 ? { ...s, state: 'arrived', stopIndex: (done?.stops.length ?? 1) - 1, updatedAt: now } : { ...s, state: 'walking', leg: walkIndex, updatedAt: now }; }
+  const walkIndex = s.trip.legs.findIndex((l, i) => i > s.leg && i < n && l.kind === 'walk');
+  if (walkIndex >= 0) return { ...s, state: 'walking', leg: walkIndex, seenAtStop: undefined, updatedAt: now };
   const next = s.trip.legs[n] as RideLegLike, same = !!done && distance(done.to, next.from) <= 300;
   return { version: 2, state: same ? 'waiting' : 'changing', leg: n, stopIndex: 0, updatedAt: now, trip: s.trip, seenAtStop: same ? now : undefined };
 }
@@ -106,7 +110,7 @@ export function advance(prev: RideState, t: Tick): RideState {
   const leg = ride(prev); if (prev.state === 'arrived') return prev;
   const walking = prev.trip.legs[prev.leg];
   if (prev.state === 'walking' && walking?.kind === 'walk') {
-    if (good(t.fix, t.now) && distance(t.fix, walking.to) <= 80) { const next = prev.trip.legs[prev.leg + 1]; return next?.kind === 'walk' ? { ...prev, leg: prev.leg + 1, updatedAt: t.now } : { ...prev, state: 'arrived', updatedAt: t.now }; }
+    if (good(t.fix, t.now) && distance(t.fix, walking.to) <= 25) { const next = prev.trip.legs[prev.leg + 1]; if (!next) return { ...prev, state: 'arrived', updatedAt: t.now }; if (prev.seenAtStop === undefined) return { ...prev, seenAtStop: t.now, updatedAt: t.now }; if (t.now - prev.seenAtStop < 8) return prev; return { ...prev, state: next.kind === 'walk' ? 'walking' : 'waiting', leg: prev.leg + 1, stopIndex: 0, seenAtStop: next.kind === 'walk' ? undefined : t.now, updatedAt: t.now }; }
     return prev;
   }
   if (!leg || !leg.stops.length) return { ...prev, state: 'arrived', updatedAt: t.now };

@@ -104,7 +104,8 @@ def main():
         zpath = download()
         info = feed_info(zpath)
         digest = hashlib.sha256(zpath.read_bytes()).hexdigest()[:12]
-        slug = re.sub(r"[^a-z0-9]+", "-", info.get("feed_version", "feed").lower()).strip("-")[:60] + "-" + digest
+        # Include the projection schema so a code upgrade rebuilds even an unchanged feed.
+        slug = re.sub(r"[^a-z0-9]+", "-", info.get("feed_version", "feed").lower()).strip("-")[:60] + "-" + digest + "-connections2"
         folder = ROOT / slug
         if current_target() == slug and (folder / "schedule.json").exists():
             status(result="unchanged", version=info.get("feed_version", ""), folder=slug)

@@ -113,6 +113,9 @@ with zipfile.ZipFile(ARCHIVE) as zf:
     stops = {s["stop_id"]: s for s in rows(zf, "stops.txt")}
     directions = {(d["route_id"], d["direction_id"]): d for d in rows(zf, "directions.txt")}
     all_patterns = list(rows(zf, "route_patterns.txt"))
+    # Only station-to-station transfers: trip-specific through-services do not describe a connection.
+    transfers = [(r["from_stop_id"], r["to_stop_id"]) for r in rows(zf, "transfers.txt")
+                 if r.get("transfer_type") != "3" and not r.get("from_trip_id") and not r.get("to_trip_id")]
 
     # Patterns drawn: every typical (typicality 1) pattern, both directions, plus each
     # route's canonical patterns (the rail branches). Atypical patterns (short turns,
@@ -267,6 +270,40 @@ for p in extra:
             i = station_idx(parent)
             if li not in stations[i]["lines"]:
                 stations[i]["lines"].append(li)
+
+# Screen connections: transfer partners plus surface stops within 200 m of any station
+# entrance/platform. Keep this separate from the station's own lines so map topology stays intact.
+partners = defaultdict(set)
+for a, b in transfers:
+    a, b = station_of(a), station_of(b)
+    if a and b and a != b:
+        partners[a].add(b)
+        partners[b].add(a)
+children = defaultdict(list)
+for sid, stop in stops.items():
+    if stop.get("stop_lat") and stop.get("stop_lon"):
+        children[station_of(sid)].append(xy(float(stop["stop_lat"]), float(stop["stop_lon"])))
+surface = [s for s in stations if any(out_lines[i]["mode"] in ("bus", "silver") for i in s["lines"])]
+ferries = [s for s in stations if any(out_lines[i]["mode"] == "ferry" for i in s["lines"])]
+for station in stations:
+    if not station["parent"]:
+        continue
+    found = set(station["lines"])
+    for partner in partners[station["id"]]:
+        if partner in station_index:
+            found.update(stations[station_index[partner]]["lines"])
+    points = children[station["id"]]
+    for nearby in surface:
+        if any((x - nearby["x"]) ** 2 + (y - nearby["y"]) ** 2 <= 200 ** 2 for x, y in points):
+            found.update(i for i in nearby["lines"] if out_lines[i]["mode"] in ("bus", "silver"))
+    # Some named ferry terminals are explicitly associated with a station but lie
+    # outside the 200 m surface-stop radius (e.g. Lovejoy Wharf (North Station)).
+    for ferry in ferries:
+        if f"({station['name']})".casefold() in ferry["name"].casefold() and any(
+            (x - ferry["x"]) ** 2 + (y - ferry["y"]) ** 2 <= 400 ** 2 for x, y in points
+        ):
+            found.update(i for i in ferry["lines"] if out_lines[i]["mode"] == "ferry")
+    station["connections"] = sorted(found)
 
 # Every station knows the modes that call there (for level-of-detail drawing).
 for s in stations:

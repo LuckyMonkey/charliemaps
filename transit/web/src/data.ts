@@ -12,7 +12,7 @@ export type Line = {
 };
 export type Station = {
   id: string; name: string; x: number; y: number; muni: string; acc: boolean; parent: boolean;
-  lines: number[]; modes: Mode[]; index: number;
+  lines: number[]; connections?: number[]; modes: Mode[]; index: number;
   /** 0 subway/light rail, 1 Silver Line, 2 Commuter Rail, 3 ferry, 4 bus stop */
   rank: number; transfer: boolean; sx: number; sy: number;
 };

@@ -15,11 +15,21 @@ export function parseActiveTrip(value: string | null, now: number): ActiveTrip |
     return p as ActiveTrip;
   } catch { return null; }
 }
-export function saveActiveTrip(trip: ActiveTrip, storage: Store = localStorage): void { try { storage.setItem(ACTIVE_TRIP_KEY, JSON.stringify(trip)); } catch { /* unavailable */ } }
-export function clearActiveTrip(storage: Store = localStorage): void { try { storage.removeItem(ACTIVE_TRIP_KEY); } catch { /* unavailable */ } }
+export function saveActiveTrip(trip: ActiveTrip, storage: Store = localStorage): void { try { storage.setItem(ACTIVE_TRIP_KEY, JSON.stringify(trip)); if (typeof window !== 'undefined') window.dispatchEvent(new Event('cm-active-trip'));  } catch { /* unavailable */ } }
+export function clearActiveTrip(storage: Store = localStorage): void { try { storage.removeItem(ACTIVE_TRIP_KEY); if (typeof window !== 'undefined') window.dispatchEvent(new Event('cm-active-trip'));  } catch { /* unavailable */ } }
 export function loadActiveTrip(now: number, storage: Store = localStorage): ActiveTrip | null {
   try {
-    const value = storage.getItem(ACTIVE_TRIP_KEY), trip = parseActiveTrip(value, now);
+    let value = storage.getItem(ACTIVE_TRIP_KEY);
+    // The previous planner stored its whole session under the active-trip key.
+    // Recover the embedded trip even when an explicit deep link skips session restore.
+    if (value) {
+      try {
+        const old = JSON.parse(value);
+        const embedded = old?.version === 2 ? parseActiveTrip(JSON.stringify(old.active), now) : null;
+        if (embedded) { if (!storage.getItem('cm-trip-session')) storage.setItem('cm-trip-session', value); value = JSON.stringify(embedded); storage.setItem(ACTIVE_TRIP_KEY, value); }
+      } catch { /* normal validation below */ }
+    }
+    const trip = parseActiveTrip(value, now);
     if (!trip) { if (value) clearActiveTrip(storage); return null; }
     const ride = stateFromStorage(storage.getItem(rideKey(trip.itinerary)));
     if (ride?.state === 'arrived') { if (now >= ride.updatedAt + 600) clearActiveTrip(storage); return null; }

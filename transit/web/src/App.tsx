@@ -1,5 +1,7 @@
 import { explicitTripLink, initialSession } from './plugins/trip-session';
-import { loadActiveTrip } from './plugins/activetrip';
+import { clearActiveTrip, loadActiveTrip, rideKey } from './plugins/activetrip';
+import { loadRideState } from './plugins/ridestate';
+import { vehicleWord } from './plugins/ridehelpers';
 import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Basemap, Layer, Line, Network, Station } from './data';
@@ -8,7 +10,7 @@ import type { Hit, PersonMarker, Trace, Vehicle, View } from './MapView';
 import { MapView, sliceTrack } from './MapView';
 import { useFocusedLine } from './timetable';
 import { plugins, registerPlugin, type Me, type PlaceRef, type PluginContext } from './plugins/registry';
-import { Planner } from './plugins/planner';
+import { GoMode, Planner } from './plugins/planner';
 import { Trips } from './plugins/trips';
 import { Share, useIncoming } from './plugins/share';
 import SchematicView from './plugins/schematic/SchematicView';
@@ -128,6 +130,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel>({ line: null, branch: 0, station: null, a: null, b: null });
   const [layers, setLayers] = useState<Set<Layer>>(() => new Set(['subway', 'rail', 'ferry', 'bus', 'live']));
+  const [textSize, setTextSize] = useState(() => { try { const v = localStorage.getItem('charliemaps.text-size'); return v === 'smaller' || v === 'larger' ? v : 'normal'; } catch { return 'normal'; } });
+  useEffect(() => { document.body.style.setProperty('--cm-text-scale', textSize === 'smaller' ? '.88' : textSize === 'larger' ? '1.15' : '1'); try { localStorage.setItem('charliemaps.text-size', textSize); } catch { /* private mode */ } }, [textSize]);
   const [mapOptionsOpen, setMapOptionsOpen] = useState(false);
   const [mapOptions, setMapOptions] = useState(() => { try { return JSON.parse(localStorage.getItem('charliemaps.map-options') ?? '{"labels":true,"detail":true}') as { labels: boolean; detail: boolean }; } catch { return { labels: true, detail: true }; } });
   const big = false;
@@ -411,6 +415,7 @@ export default function App() {
         <button className="btn small cm-map-options-button" onClick={() => setMapOptionsOpen(x => !x)} aria-expanded={mapOptionsOpen} aria-label="Map options" title="Map options">⚙︎</button>
         {mapOptionsOpen && <div className="cm-map-options" role="dialog" aria-label="Map options">
           <b>Map options</b>
+          <label>Text size <select value={textSize} onChange={e => setTextSize(e.target.value)}><option value="smaller">Smaller</option><option value="normal">Normal</option><option value="larger">Larger</option></select></label>
           <Layers layers={layers} toggle={toggleLayer} />
           <label><input type="checkbox" checked={mapOptions.labels} onChange={e => setMapOptions(x => ({ ...x, labels: e.target.checked }))} /> Station labels</label>
           <label><input type="checkbox" checked={mapOptions.detail} onChange={e => setMapOptions(x => ({ ...x, detail: e.target.checked }))} /> Detailed base map</label>
@@ -427,8 +432,41 @@ export default function App() {
         </div>
       </Status>}
       <FeedWarning />
+      <ReturnTrip net={net} />
       {tip && !lineOpen && <Tooltip tip={tip} net={net} />}
     </>}
+  </>;
+}
+
+function ReturnTrip({ net }: { net: Network }) {
+  const [active, setActive] = useState(() => loadActiveTrip(Math.floor(Date.now() / 1000)));
+  const [otherGo, setOtherGo] = useState(false);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const refresh = () => setActive(loadActiveTrip(Math.floor(Date.now() / 1000)));
+    const visibility = (event: Event) => setOtherGo(!!(event as CustomEvent<boolean>).detail);
+    window.addEventListener('cm-active-trip', refresh); window.addEventListener('storage', refresh);
+    window.addEventListener('cm-go-visibility', visibility);
+    const timer = window.setInterval(refresh, 15000);
+    return () => { window.removeEventListener('cm-active-trip', refresh); window.removeEventListener('storage', refresh); window.removeEventListener('cm-go-visibility', visibility); clearInterval(timer); };
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    history.pushState({ cmReturnGo: true }, '', '#go');
+    const back = () => setOpen(false);
+    window.addEventListener('popstate', back);
+    return () => { window.removeEventListener('popstate', back); if (history.state?.cmReturnGo) history.back(); };
+  }, [open]);
+  if (!active) return null;
+  const state = loadRideState(rideKey(active.itinerary));
+  const legs = active.itinerary.legs;
+  const current = legs.slice(state?.leg ?? 0).find(l => l.kind === 'ride') ?? legs.find(l => l.kind === 'ride');
+  const label = current?.kind === 'ride' ? `${vehicleWord(current) === 'bus' ? current.short || current.routeName : current.routeName} to ${current.headsign || current.to.name}` : `Walk to ${active.to.name}`;
+  const close = () => setOpen(false);
+  const end = () => { clearActiveTrip(); setOpen(false); setActive(null); };
+  return <>
+    {!open && !otherGo && createPortal(<button className="cm-return-trip" style={{ background: current?.kind === 'ride' ? current.color : '#315e82', color: current?.kind === 'ride' ? current.text || '#fff' : '#fff' }} onClick={() => setOpen(true)}>Back to your trip · {label}</button>, document.body)}
+    {open && createPortal(<GoMode net={net} it={active.itinerary} onBack={arrived => arrived ? end() : close()} onCancel={end} onExpire={end} />, document.body)}
   </>;
 }
 

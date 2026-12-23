@@ -1,4 +1,4 @@
-import { initialSession, saveSession } from './trip-session';
+import { explicitTripLink, loadSession, saveSession } from './trip-session';
 import { smoothClock, countdown, confirmDelay, type SmoothClock, type ConfirmedDelay } from './calm-time';
 import { LineChoices } from '../lineChoices';
 // The planner: From and To, when, then trip cards ("Leave in 6 min") and the chosen trip step by step.
@@ -15,6 +15,7 @@ import { RideCard, useGps } from './ride';
 import { act, advance, createRideState, loadRideState, saveRideState, type RideState, type TrainReport, positionPhase, shouldAskRideCheck, estimatedDestinationAt } from './ridestate';
 import { clearActiveTrip, loadActiveTrip, rideKey, saveActiveTrip, type ActiveTrip } from './activetrip';
 import { WalkCard } from './walk';
+import { vehicleWord } from './ridehelpers';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
@@ -42,7 +43,7 @@ export const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { 
 export const mins = (s: number) => (s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
 const nowS = () => Math.floor(Date.now() / 1000);
 const FACILITY = new Set(['ELEVATOR_CLOSURE', 'ESCALATOR_CLOSURE', 'ACCESS_ISSUE', 'FACILITY_ISSUE', 'PARKING_ISSUE', 'PARKING_CLOSURE', 'BIKE_ISSUE', 'STATION_ISSUE']);
-const isBus = (l: RideLeg) => l.mode === 'bus' || l.mode === 'shuttle' || l.shuttle;
+const isBus = (l: RideLeg) => vehicleWord(l) === 'bus';
 
 /** "08:45" today as epoch seconds; a time more than 12 h past means tomorrow. */
 export function todayAt(hhmm: string): number {
@@ -112,17 +113,20 @@ function usePlan(a: PlaceRef | null, b: PlaceRef | null, when: When) {
 // ---- the plugin -------------------------------------------------------------------------------------------
 export function Planner(ctx: PluginContext) {
   const { net, sel, actions, me } = ctx;
-  const [when, setWhen] = useState<When>(initialSession?.when ?? { mode: 'now', time: '' });
-  const [chosen, setChosen] = useState<Itinerary | null>(initialSession?.screen === 'steps' ? initialSession.itinerary : null);
-  const [active, setActive] = useState<ActiveTrip | null>(() => initialSession ? initialSession.active : !new URLSearchParams(location.search).has('a') && !new URLSearchParams(location.search).has('b') ? loadActiveTrip(nowS()) : null);
-  const [go, setGo] = useState(() => initialSession ? initialSession.screen === 'go' : !new URLSearchParams(location.search).has('a') && !new URLSearchParams(location.search).has('b') && !!loadActiveTrip(nowS()));
-  const [showActiveSteps, setShowActiveSteps] = useState(initialSession?.screen === 'steps' && !!initialSession.active && !initialSession.itinerary);
+  const [initial] = useState(() => explicitTripLink(location.search) ? null : loadSession(nowS()));
+  const [when, setWhen] = useState<When>(initial?.when ?? { mode: 'now', time: '' });
+  const [chosen, setChosen] = useState<Itinerary | null>(initial?.screen === 'steps' ? initial.itinerary : null);
+  const [active, setActive] = useState<ActiveTrip | null>(() => initial ? initial.active : !new URLSearchParams(location.search).has('a') && !new URLSearchParams(location.search).has('b') ? loadActiveTrip(nowS()) : null);
+  const [go, setGo] = useState(() => initial ? initial.screen === 'go' : !new URLSearchParams(location.search).has('a') && !new URLSearchParams(location.search).has('b') && !!loadActiveTrip(nowS()));
+  const [showActiveSteps, setShowActiveSteps] = useState(initial?.screen === 'steps' && !!initial.active && !initial.itinerary);
   const [picking, setPicking] = useState<'a' | 'b' | null>(null);
   const plan = usePlan(sel.a, sel.b, when);
   const now = useNow(15_000);
   const trips = useTrips(me?.signedIn ?? false);
   const selection = useRef([sel.a?.id, sel.b?.id, when.mode, when.time].join('|'));
   useEffect(() => { const key = [sel.a?.id, sel.b?.id, when.mode, when.time].join('|'); if (selection.current !== key) { selection.current = key; setChosen(null); } }, [sel.a?.id, sel.b?.id, when.mode, when.time]);
+  useEffect(() => { const refresh = () => { if (!loadActiveTrip(nowS())) { setActive(null); setGo(false); } }; window.addEventListener('cm-active-trip', refresh); return () => window.removeEventListener('cm-active-trip', refresh); }, []);
+  useEffect(() => { window.dispatchEvent(new CustomEvent('cm-go-visibility', { detail: go && !!active })); return () => { window.dispatchEvent(new CustomEvent('cm-go-visibility', { detail: false })); }; }, [go, active]);
   useEffect(() => { saveSession({ version: 2, updatedAt: nowS(), from: sel.a, to: sel.b, when, itinerary: chosen, active, screen: go && active ? 'go' : chosen || (active && showActiveSteps) ? 'steps' : 'map' }); }, [sel.a, sel.b, when, chosen, active, go, showActiveSteps]);
   useEffect(() => {
     if (!go) return;
@@ -131,13 +135,7 @@ export function Planner(ctx: PluginContext) {
     window.addEventListener('popstate', back);
     return () => { window.removeEventListener('popstate', back); if (history.state?.cmGo) history.back(); };
   }, [go]); // The active trip is fixed for this Go session.
-  useEffect(() => {
-    if (!go) return;
-    let lock: WakeLockSentinel | null = null, alive = true;
-    const request = async () => { if (document.visibilityState !== 'visible' || !navigator.wakeLock) return; try { const next = await navigator.wakeLock.request('screen'); if (alive) lock = next; else void next.release(); } catch { /* unsupported or denied */ } };
-    void request(); document.addEventListener('visibilitychange', request);
-    return () => { alive = false; document.removeEventListener('visibilitychange', request); if (lock) void lock.release(); };
-  }, [go]);
+
   useEffect(() => { if (active && now >= active.itinerary.arr + 10800) { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); } }, [active, now]);
   const it = chosen;
   useTraces(net, it, ctx.map.traces, ctx.map.fit);
@@ -159,7 +157,6 @@ export function Planner(ctx: PluginContext) {
         <PlaceField label="To" value={sel.b} onOpen={() => setPicking('b')} onClear={() => choose('b', null)} />
       </div>
       <WhenPicker when={when} onChange={setWhen} />
-      {active && !go && <button className="btn small" onClick={() => { setShowActiveSteps(true); setGo(true); }}>Back to your trip</button>}
       {active && showActiveSteps && !go && <TripSteps net={net} it={active.itinerary} me={me} from={active.from} to={active.to} onBack={() => setShowActiveSteps(false)} onGo={() => setGo(true)} onSaved={trips.reload} />}
       {active && go && createPortal(<GoMode net={net} it={active.itinerary} onBack={arrived => { if (arrived) { clearActiveTrip(); setActive(null); setShowActiveSteps(false); } else setShowActiveSteps(true); setGo(false); }} onExpire={() => { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); }} onCancel={() => { clearActiveTrip(); setActive(null); setGo(false); setChosen(null); setShowActiveSteps(false); }} />, document.body)}
 
@@ -462,17 +459,27 @@ function TripSteps({ net, it, me, from, to, onBack, onGo, onSaved }: {
 }
 
 /** Go: a big countdown to leaving, then to each next step, readable at arm's length. */
-function GoMode({ net, it, onBack, onCancel, onExpire }: { net: Network; it: Itinerary; onBack: (arrived: boolean) => void; onCancel: () => void; onExpire: () => void }) {
-  const live = useLive(it);
+export function GoMode({ net, it, onBack, onCancel, onExpire, demo }: { net: Network; it: Itinerary; onBack: (arrived: boolean) => void; onCancel: () => void; onExpire: () => void; demo?: { state: RideState; stopIndex?: number; phase?: 'next-stop' | 'approaching' | 'this-is'; walkPhase?: 'almost' | 'at' } }) {
+  useEffect(() => {
+    if (demo) return;
+    let lock: WakeLockSentinel | null = null, alive = true;
+    const request = async () => { if (document.visibilityState !== 'visible' || !navigator.wakeLock) return; try { const next = await navigator.wakeLock.request('screen'); if (alive) lock = next; else void next.release(); } catch { /* unsupported or denied */ } };
+    void request(); document.addEventListener('visibilitychange', request);
+    return () => { alive = false; document.removeEventListener('visibilitychange', request); if (lock) void lock.release(); };
+  }, [demo]);
+  const live = useLive(demo ? null : it);
   const now = useNow(1000);
-  const fix = useGps(true);
+  const realFix = useGps(!demo);
+  const walkEnd = it.legs[0].to;
+  const fix = demo?.walkPhase ? { lat: walkEnd.lat + (demo.walkPhase === 'almost' ? .0005 : 0), lon: walkEnd.lon, acc: 10, at: Date.now() } : realFix;
   // one state for the trip, kept on the phone so a reload or a sleeping phone picks it up again (src/plugins/ridestate.ts)
   const tripKey = rideKey(it);
-  const [ride, setRide] = useState<RideState>(() => loadRideState(tripKey) ?? createRideState(it, now));
-  useEffect(() => { setRide(loadRideState(tripKey) ?? createRideState(it, now)); }, [tripKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const keep = (next: RideState) => { setRide(next); saveRideState(tripKey, next); };
+  const [ride, setRide] = useState<RideState>(() => demo?.state ?? loadRideState(tripKey) ?? createRideState(it, now));
+  useEffect(() => { if (!demo) setRide(loadRideState(tripKey) ?? createRideState(it, now)); }, [tripKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keep = (next: RideState) => { setRide(next); if (!demo) saveRideState(tripKey, next); };
   const rideNo = (i: number) => it.legs.slice(0, i).filter(x => x.kind === 'ride').length;
   const leg = it.legs[ride.leg]?.kind === 'ride' ? it.legs[ride.leg] as RideLeg : null;
+  const nextWalkingRide = it.legs.slice(ride.leg + 1).find((l): l is RideLeg => l.kind === 'ride') ?? null;
   const liveLeg = leg ? live?.legs[rideNo(ride.leg)] : undefined;
   const [confirmed, setConfirmed] = useState<ConfirmedDelay>({ value: 0, candidate: null, count: 0 });
   useEffect(() => { setConfirmed({ value: 0, candidate: null, count: 0 }); }, [ride.leg]);
@@ -483,7 +490,7 @@ function GoMode({ net, it, onBack, onCancel, onExpire }: { net: Network; it: Iti
   const delay = confirmed.value;
   const [routeVehicles, setRouteVehicles] = useState<NonNullable<TrainReport>[]>([]);
   useEffect(() => {
-    if (!leg || ride.state === 'arrived') return;
+    if (demo || !leg || ride.state === 'arrived') return;
     let alive = true;
     const fetchVehicles = () => getJson<{ live: boolean; vehicles: NonNullable<TrainReport>[] }>(`api/vehicles?route=${encodeURIComponent(leg.route)}`)
       .then(data => { if (alive) setRouteVehicles(data.live ? data.vehicles : []); }).catch(() => { if (alive) setRouteVehicles([]); });
@@ -493,7 +500,7 @@ function GoMode({ net, it, onBack, onCancel, onExpire }: { net: Network; it: Iti
   }, [leg?.route, ride.state === 'arrived']);
 
   useEffect(() => {
-    if (ride.state === 'arrived') return;
+    if (demo || ride.state === 'arrived') return;
     const learned = loadLearning();
     const next = advance(ride, {
       now, delay, trains: routeVehicles,
@@ -517,7 +524,7 @@ function GoMode({ net, it, onBack, onCancel, onExpire }: { net: Network; it: Iti
   useEffect(() => { if (getOffNext) navigator.vibrate?.([200, 100, 200]); }, [getOffNext, ride.leg]);
 
   const aboard = ride.state === 'aboard' && leg ? { leg, last: nextRideAfter(it, ride.leg) < 0 } : null;
-  const phase = leg && ride.position ? positionPhase(leg, ride.position, ride.sure !== false) : null;
+  const phase = leg && ride.position ? demo?.phase ? { phase: demo.phase, stopIndex: demo.stopIndex ?? 1, source: 'gps' as const, sure: true } : positionPhase(leg, ride.position, ride.sure !== false) : null;
   // arrival counted from where you really are (GPS, your train, or the schedule from the last sure place), not the planned departure
   const arrAt = leg && ride.position ? estimatedDestinationAt(leg, ride.position) : (leg?.arr ?? it.arr) + confirmedArrival.value;
   const depAt = (leg?.dep ?? it.dep) + delay;
@@ -548,21 +555,21 @@ function GoMode({ net, it, onBack, onCancel, onExpire }: { net: Network; it: Iti
   return (
     <div className={`cm-go${aboard ? ' aboard' : ''}`} role="dialog" aria-label="Go">
       <div className="cm-go-band">Go</div>
-      {(ride.state === 'walking' || ride.state === 'changing') && (() => { const walk = it.legs[ride.leg]?.kind === 'walk' ? it.legs[ride.leg] : it.legs[ride.leg - 1]; return walk?.kind === 'walk' ? <WalkCard leg={walk} nextRide={leg} fix={fix} now={now} eta={etaText} /> : null; })()}
-      {aboard && phase && <RideCard net={net} aboard={aboard} phase={phase} eta={etaText} />}
+      {(ride.state === 'walking' || ride.state === 'changing') && (() => { const walk = it.legs[ride.leg]?.kind === 'walk' ? it.legs[ride.leg] : it.legs[ride.leg - 1]; return walk?.kind === 'walk' ? <WalkCard leg={walk} nextRide={leg ?? nextWalkingRide} fix={fix} now={now} /> : null; })()}
+      {aboard && phase && <RideCard net={net} aboard={aboard} phase={phase} />}
       {grace && <div className="cm-ride-actions" role="status"><span>Are you still on this ride?</span><button className="btn" onClick={() => keep(act(ride, 'dismiss-grace', now))}>Still on</button><button className="btn" onClick={() => keep(act(ride, 'off', now))}>I got off</button></div>}
       <div className="cm-go-readout">
         <p className="cm-go-label">{label}</p>
         {left !== null && <p className="cm-go-count" aria-live={getOffNext ? 'assertive' : 'off'}>{countdown(left)}</p>}
       </div>
-      <p className="cm-go-eta">{etaText} at {it.legs[it.legs.length - 1].to.name}</p>
+      <p className="cm-go-eta">{phase ? `${phase.sure ? '' : 'Possibly aboard · '}${phase.source === 'gps' ? 'by GPS' : phase.source === 'train' ? 'vehicle report' : 'estimated'} · ${Math.max(0, lastStop - (ride.position?.index ?? phase.stopIndex))} stops · ` : ''}{etaText.toLowerCase()}</p>
       {(ride.state === 'waiting' || ride.state === 'walking' || ride.state === 'changing' || ride.state === 'missed') && leg && (
-        <div className="cm-ride-actions"><button className="btn primary" onClick={() => keep(act(ride, 'on', now))}>{ride.state === 'missed' ? 'I’m on it after all' : 'I’m on'}</button></div>
+        <div className="cm-ride-actions"><button className="btn primary" onClick={() => keep(act(ride, 'on', now))}>{ride.state === 'missed' ? 'I’m on it after all' : `I’m on this ${vehicleWord(leg)}`}</button></div>
       )}
       {ride.state === 'aboard' && (
         <div className={`cm-ride-actions${ride.sure === false ? ' unsure' : ''}`}>
           <button className="btn" onClick={() => keep(act(ride, 'off', now))}>I got off</button>
-          <button className="btn" onClick={() => keep(act(ride, 'not-this-train', now))}>Not on this train</button>
+          <button className="btn" onClick={() => keep(act(ride, 'not-this-train', now))}>Not on this {vehicleWord(leg!)}</button>
         </div>
       )}
       <ol className="cm-go-steps">

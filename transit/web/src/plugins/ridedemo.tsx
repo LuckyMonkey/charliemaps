@@ -1,16 +1,29 @@
-import type { Network } from '../data';
-import type { RideLeg } from './planner';
-import type { RidePhase } from './ridestate';
-import { WalkCard } from './walk';
-import { RideCard } from './ride';
-export function RideDemo({ mode, phase }: { mode: string; phase: RidePhase['phase'] }) {
+import type { Line, Network, Station } from '../data';
+import { GoMode, type Itinerary, type RideLeg } from './planner';
+import { createRideState, type RideState } from './ridestate';
+
+export function RideDemo({ mode, phase }: { mode: string; phase: string }) {
+  const now = Math.floor(Date.now() / 1000);
   const stops = [
-    { id: 'place-alfcl', name: 'Fictional Stop One', lat: 10, lon: 10 },
-    { id: 'place-astao', name: 'Fictional Stop Two', lat: 10.01, lon: 10 },
-    { id: 'place-ccmnl', name: 'Fictional Stop Three', lat: 10.02, lon: 10 },
+    { id: 'place-state', name: 'State', lat: 42.358, lon: -71.057 },
+    { id: 'place-dwnxg', name: 'Downtown Crossing', lat: 42.3555, lon: -71.0605 },
+    { id: 'place-masta', name: 'Massachusetts Avenue', lat: 42.3415, lon: -71.083 },
+    { id: 'place-ogmnl', name: 'Oak Grove', lat: 42.4367, lon: -71.071 },
   ];
-  const leg: RideLeg = { kind:'ride', route:'demo', routeName:'42', short:'42', mode:mode === 'bus' ? 'bus' : 'subway', color:'#ed8b00', text:'#000', trip:'demo', headsign:'Fictional Stop Three', from:stops[0], to:stops[2], dep:0, arr:300, stops };
-  const net = { stationById: new Map(), lineById: new Map(), lines: [] } as unknown as Network;
-  if (mode === 'walk') return <main style={{ maxWidth: 560, margin: '30px auto' }}><WalkCard leg={{kind:'walk', from:stops[0], to:stops[1], dep:0, arr:300}} nextRide={leg} fix={null} now={phase === 'approaching' ? 250 : 100} /></main>;
-  return <main style={{ maxWidth: 560, margin: '30px auto' }}><RideCard net={net} aboard={{leg, last:true}} phase={{phase, stopIndex:1, source:'schedule', sure:true}} demo /></main>;
+  const bus = mode === 'bus';
+  const leg: RideLeg = { kind:'ride', route:bus ? '111' : 'Orange', routeName:bus ? '111' : 'Orange Line', short:bus ? '111' : '', mode:bus ? 'bus' : 'subway', color:bus ? '#FFC72C' : '#ed8b00', text:bus ? '#000' : '#fff', trip:'demo', headsign:'Oak Grove', from:stops[0], to:stops[3], dep:now-60, arr:now+900, stops };
+  const walk = {kind:'walk' as const, from:stops[0], to:stops[1], dep:now-60, arr:now+300, seconds:360};
+  const it: Itinerary = { dep:now-60, arr:now+900, duration:960, transfers:0, legs:mode === 'walk' ? [walk, leg] : [leg] };
+  const lines = [
+    { id:'Orange', name:'Orange Line', mode:'subway', group:'Orange', color:'#ed8b00', text:'#fff' },
+    { id:'Red', name:'Red Line', mode:'subway', group:'Red', groupName:'Red Line', color:'#da291c', text:'#fff' },
+    { id:'Green', name:'Green Line', mode:'subway', group:'Green', groupName:'Green Line', color:'#00843d', text:'#fff' },
+    { id:'SL5', name:'Silver Line 5', short:'SL5', mode:'silver', color:'#7c878e', text:'#fff' },
+  ] as unknown as Line[];
+  const stations = stops.map(s => ({...s, acc:true, lines:[0,1,2,3]} as unknown as Station));
+  const net = { stationById:new Map(stations.map(s => [s.id,s])), lineById:new Map(lines.map(l => [l.id,l])), lines } as unknown as Network;
+  const position = { index:0, fraction:.5, at:now, dwelling:false, source:'gps' as const };
+  const state: RideState = mode === 'walk' ? createRideState(it, now) : { ...createRideState(it, now), state:'aboard', position, anchor:position, sure:true };
+  const ridePhase = phase === 'approaching' || phase === 'this-is' ? phase : 'next-stop';
+  return <GoMode net={net} it={it} demo={{ state, stopIndex:phase === 'this-is' && mode === 'train' ? 2 : 1, phase:ridePhase, walkPhase:phase === 'almost' || phase === 'at' ? phase : undefined }} onBack={() => {}} onCancel={() => {}} onExpire={() => {}} />;
 }
