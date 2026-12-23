@@ -147,9 +147,11 @@ export default function App() {
   const [tip, setTip] = useState<{ hit: Hit; x: number; y: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const phone = typeof matchMedia === 'function' && matchMedia('(max-width: 760px)').matches;
-  const [sheet, setSheet] = useState<'peek' | 'half' | 'full'>(() => phone && (!new URLSearchParams(location.search).has('b') || !!loadActiveTrip(Math.floor(Date.now() / 1000))) ? 'peek' : 'half');
+  const [sheet, setSheet] = useState<Sheet>(() => phone && (!new URLSearchParams(location.search).has('b') || !!loadActiveTrip(Math.floor(Date.now() / 1000))) ? 'peek' : 'half');
   useEffect(() => { const up = () => setSheet('half'); window.addEventListener('cm-open-sheet', up); return () => window.removeEventListener('cm-open-sheet', up); }, []);
-  useEffect(() => { const down = () => { if (phone) setSheet('peek'); }; window.addEventListener('cm-show-map', down); return () => window.removeEventListener('cm-show-map', down); }, [phone]);
+  useEffect(() => { const down = () => { if (phone) setSheet('map'); }; window.addEventListener('cm-show-map', down); return () => window.removeEventListener('cm-show-map', down); }, [phone]);
+  const panelRef = useRef<HTMLElement>(null);
+  const sheetDrag = useSheetDrag(panelRef, phone, sheet, next => { setSheet(next); setPanelOpen(true); });
   // "On the map" from the planner: the next station picked fills this field
   const [mapTarget, setMapTarget] = useState<'a' | 'b' | null>(null);
   const mapTargetRef = useRef<'a' | 'b' | null>(null);
@@ -351,7 +353,7 @@ export default function App() {
 
   const lineOpen = !!line;
   const forceTarget = mapTarget ? (mapTarget === 'a' ? 'A' : 'B') as 'A' | 'B' : undefined;
-  useEffect(() => { if (sel.station && sheet === 'peek') { setSheet('half'); setPanelOpen(true); } }, [sel.station]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (sel.station && (sheet === 'peek' || sheet === 'map')) { setSheet('half'); setPanelOpen(true); } }, [sel.station]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctx: PluginContext | null = net ? {
     net, sel: { line: sel.line, station: sel.station, a: sel.a, b: sel.b }, me, layers, alerted, vehicles,
@@ -387,10 +389,10 @@ export default function App() {
         onBranch={b => update({ branch: b }, false)}
         onClose={() => { setMorph(null); update({ line: null, station: null }); }}
         onPick={p => { setMorph(null); pick(p); }} />}
-      {!lineOpen && <aside className={`card cm-panel${panelOpen ? '' : ' closed'}${big ? ' big' : ''} sheet-${sheet}`} aria-label="Charlie Maps">
-        <div className="cm-panel-top">
-          <button className="link cm-grip" onClick={() => { const next = sheet === 'peek' ? 'full' : sheet === 'half' ? 'full' : 'peek'; setSheet(next); setPanelOpen(phone || next !== 'peek'); }}
-            aria-expanded={panelOpen} aria-label={`Sheet: ${sheet}. Change its height`}><span /></button>
+      {!lineOpen && <aside ref={panelRef} className={`card cm-panel${panelOpen ? '' : ' closed'}${big ? ' big' : ''} sheet-${sheet}`} aria-label="Charlie Maps">
+        <div className="cm-panel-top" {...sheetDrag.handlers}>
+          <button className="link cm-grip" onClick={() => { if (sheetDrag.dragged()) return; const next: Sheet = phone ? (sheet === 'map' ? 'half' : 'map') : sheet === 'peek' ? 'full' : 'peek'; setSheet(next); setPanelOpen(phone || next !== 'peek'); }}
+            aria-expanded={panelOpen} aria-label={sheet === 'map' ? 'Show the panel' : 'Lower the panel to see the map'}><span /></button>
           <Wordmark />
         </div>
         {panelOpen && <div className="cm-panel-body" onClickCapture={() => { if (phone && sheet === 'peek') setSheet('full'); }}>
@@ -498,6 +500,46 @@ function FeedWarning() {
   const { data } = useJson<{ stale?: boolean; end?: string }>(`${BASE}api/v1/feed`, 300_000);
   if (!data?.stale) return null;
   return <div className="cm-feed-warning" role="status">Timetable out of date{data.end ? ` (ends ${data.end})` : ''}</div>;
+}
+
+type Sheet = 'map' | 'peek' | 'half' | 'full';
+const SHEETS: Sheet[] = ['map', 'peek', 'half', 'full'];
+/** Drag the panel's top edge on a phone: it follows the finger, then settles on the nearest height (map only, the
+ *  trip inputs, half, full). A quick flick moves one step in its direction. The grip still works as a tap. */
+function useSheetDrag(panel: React.RefObject<HTMLElement | null>, phone: boolean, sheet: Sheet, settle: (s: Sheet) => void) {
+  const d = useRef<{ y0: number; h0: number; y: number; t: number; v: number; moved: boolean; id: number } | null>(null);
+  const was = useRef(false);
+  const end = (e: React.PointerEvent) => {
+    const g = d.current, el = panel.current; d.current = null;
+    if (!g || !el || !g.moved) return;
+    const room = el.parentElement?.getBoundingClientRect().height || innerHeight, f = el.getBoundingClientRect().height / room;
+    let i = f < 0.13 ? 0 : f < 0.36 ? 1 : f < 0.75 ? 2 : 3;
+    const from = SHEETS.indexOf(sheet);
+    if (g.v > 0.5) i = Math.min(i, Math.max(0, from - 1)); else if (g.v < -0.5) i = Math.max(i, Math.min(3, from + 1));
+    el.style.height = ''; el.style.maxHeight = ''; el.classList.remove('dragging');
+    (e.currentTarget as HTMLElement).releasePointerCapture?.(g.id);
+    was.current = true; setTimeout(() => { was.current = false; }, 300);
+    settle(SHEETS[i]);
+  };
+  return {
+    dragged: () => was.current,
+    handlers: {
+      onPointerDown: (e: React.PointerEvent) => {
+        if (!phone || !panel.current || (e.target as HTMLElement).closest('input, a, button:not(.cm-grip)')) return;
+        d.current = { y0: e.clientY, h0: panel.current.getBoundingClientRect().height, y: e.clientY, t: e.timeStamp, v: 0, moved: false, id: e.pointerId };
+      },
+      onPointerMove: (e: React.PointerEvent) => {
+        const g = d.current, el = panel.current;
+        if (!g || !el) return;
+        const dy = e.clientY - g.y0;
+        if (!g.moved) { if (Math.abs(dy) < 6) return; g.moved = true; (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); el.classList.add('dragging'); }
+        g.v = (e.clientY - g.y) / Math.max(1, e.timeStamp - g.t); g.y = e.clientY; g.t = e.timeStamp;
+        const room = el.parentElement?.getBoundingClientRect().height || innerHeight;
+        el.style.maxHeight = 'none'; el.style.height = `${Math.round(Math.max(48, Math.min(room * 0.94, g.h0 - dy)))}px`;
+      },
+      onPointerUp: end, onPointerCancel: end,
+    },
+  };
 }
 
 /** A phone-sized screen (the sheet layout); read once per render, which is enough for a placeholder. */

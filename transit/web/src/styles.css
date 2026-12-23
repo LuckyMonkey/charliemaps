@@ -842,3 +842,13 @@ body:has(.cm-picker) .cm-share-fab { display: none; }
 .cm-bus-band { height:18px; flex:none; display:flex; justify-content:space-between; align-items:flex-end; padding:0 3px 2px; background:#f6b22f; font:800 5px/1 sans-serif; }
 .cm-bus-code { text-align:right; font:900 9px/1 'Roboto Condensed','Arial Narrow','Helvetica Neue Condensed',sans-serif; font-stretch:condensed; }
 .cm-bus-code span { display:block; font:800 4.5px/1 sans-serif; }
+
+/* Phone sheet: drag the top edge. "map" leaves only the handle so the whole map is free to pan and pinch. */
+@media (max-width: 760px) {
+  body.cm .cm-panel-top { touch-action: none; cursor: grab; }
+  body.cm .cm-panel.dragging { transition: none; user-select: none; }
+  body.cm .cm-panel.dragging .cm-panel-body { overflow: hidden; }
+  body.cm .cm-panel.sheet-map { max-height: none; }
+  body.cm .cm-panel.sheet-map .cm-panel-body { display: none; }
+  body.cm .cm-panel.sheet-map ~ .cm-schematic-host { bottom: 64px; }
+}
