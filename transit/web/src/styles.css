@@ -845,3 +845,20 @@ body.cm-fullmap .cm-share-fab { display: none; }
 /* the share button floats over the map only: not over the open picker or a phone sheet pulled up */
 body:has(.cm-picker) .cm-share-fab { display: none; }
 @media (max-width: 760px) { body:has(.cm-panel.sheet-full) .cm-share-fab, body:has(.cm-panel.sheet-half) .cm-share-fab { display: none; } }
+
+/* trip history and usual trips (2026-12-23) */
+.cm-history { display: grid; gap: 6px; }
+.cm-usual, .cm-hist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cm-usual button { all: unset; box-sizing: border-box; display: flex; gap: 12px; align-items: center; width: 100%; padding: 10px 12px; border-radius: 12px; background: #fff7d6; border: 1px solid #e6c65a; cursor: pointer; }
+.cm-usual button:focus-visible, .cm-hist-again:focus-visible { outline: 3px solid #1671d9; outline-offset: 2px; }
+.cm-usual-time { font-size: 1.25rem; font-weight: 800; white-space: nowrap; }
+.cm-usual-what { display: grid; gap: 2px; min-width: 0; }
+.cm-hist li { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #eef0f3; }
+.cm-hist li.cancelled .cm-hist-what { opacity: .7; }
+.cm-hist-again { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: grid; gap: 2px; padding: 8px 2px; cursor: pointer; }
+.cm-hist-when { font-size: .8rem; color: #5d6470; }
+.cm-hist-what { font-weight: 650; overflow-wrap: anywhere; }
+.cm-hist-remove { min-width: 36px; min-height: 36px; font-size: 1rem; color: #8a2b1f; }
+.cm-hist-note { margin: 0 0 6px; font-size: .8rem; }
+.cm-hist-ride { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: .72rem; font-weight: 800; line-height: 1.5; vertical-align: 1px; }
+.cm-hist-ride.bus { border-radius: 3px; }

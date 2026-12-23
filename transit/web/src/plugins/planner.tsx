@@ -16,6 +16,7 @@ import { act, advance, createRideState, loadRideState, saveRideState, type RideS
 import { clearActiveTrip, loadActiveTrip, rideKey, saveActiveTrip, showMap, type ActiveTrip } from './activetrip';
 import { WalkCard } from './walk';
 import { vehicleWord } from './ridehelpers';
+import { againFrom, againTo, dayText, loadHistory, minutesOf, planTime, recordEnd, recordStart, removeTrip, timeText, usualTrips } from './history';
 import { departTime, matchShared, sendLink, sharedAtLoad, shareQuery, shareUrl } from './triplink';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
 
@@ -133,7 +134,7 @@ export function Planner(ctx: PluginContext) {
   const onScreen = !!active && (go || showActiveSteps);
   useEffect(() => { window.dispatchEvent(new CustomEvent('cm-go-visibility', { detail: onScreen })); return () => { window.dispatchEvent(new CustomEvent('cm-go-visibility', { detail: false })); }; }, [onScreen]);
   /** Leave the Go screen: arrived ends the trip; otherwise the map comes back and the floating pill returns to the trip. */
-  const leaveGo = (arrived: boolean) => { if (arrived) { clearActiveTrip(); setActive(null); } else showMap(); setShowActiveSteps(false); setGo(false); };
+  const leaveGo = (arrived: boolean) => { if (arrived) { if (active) recordEnd(active.itinerary, 'arrived'); clearActiveTrip(); setActive(null); } else showMap(); setShowActiveSteps(false); setGo(false); };
   useEffect(() => { saveSession({ version: 2, updatedAt: nowS(), from: sel.a, to: sel.b, when, itinerary: chosen, active, screen: go && active ? 'go' : chosen || (active && showActiveSteps) ? 'steps' : 'map' }); }, [sel.a, sel.b, when, chosen, active, go, showActiveSteps]);
   useEffect(() => {
     if (!go) return;
@@ -183,13 +184,14 @@ export function Planner(ctx: PluginContext) {
       </div>
       <WhenPicker when={when} onChange={setWhen} />
       {active && showActiveSteps && !go && <TripSteps net={net} it={active.itinerary} me={me} from={active.from} to={active.to} share onBack={() => setShowActiveSteps(false)} onGo={() => setGo(true)} onSaved={trips.reload} />}
-      {active && go && createPortal(<GoMode net={net} it={active.itinerary} from={active.from} to={active.to} onBack={leaveGo} onExpire={() => { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); }} onCancel={() => { clearActiveTrip(); setActive(null); setGo(false); setChosen(null); setShowActiveSteps(false); }} />, document.body)}
+      {active && go && createPortal(<GoMode net={net} it={active.itinerary} from={active.from} to={active.to} onBack={leaveGo} onExpire={() => { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); }} onCancel={() => { recordEnd(active.itinerary, 'cancelled'); clearActiveTrip(); setActive(null); setGo(false); setChosen(null); setShowActiveSteps(false); }} />, document.body)}
 
       {!sel.a && !sel.b && <button className="cm-hello" onClick={() => setPicking('b')}><Ribbons /><span>Where to?</span></button>}
       {!sel.a && !sel.b && me?.signedIn && <NextCommutes trips={trips.list} now={now} onOpen={t => {
         actions.setPlaces(placeOf(t.from), placeOf(t.to));
         if (t.arriveBy) setWhen({ mode: 'arrive', time: t.arriveBy });
       }} />}
+      {!sel.a && !sel.b && <TripHistory now={now} onPlan={(from, to, minutes) => { actions.setPlaces(from, to); setWhen({ mode: 'depart', time: planTime(minutes) }); }} />}
 
       {sel.a && sel.b && <>
         {plan.loading && !plan.its.length && <p className="muted">Planning…</p>}
@@ -200,8 +202,48 @@ export function Planner(ctx: PluginContext) {
         {it === null && <ol className="cm-cards">
           {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} onOpen={() => setChosen(o)} /></li>)}
         </ol>}
-        {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} share onBack={() => setChosen(null)} onGo={() => { const next: ActiveTrip = { version: 1, itinerary: it, from: sel.a!, to: sel.b!, startedAt: nowS() }; try { if (!active || rideKey(active.itinerary) !== rideKey(it)) localStorage.removeItem(rideKey(it)); /* same trip you are on: keep where you are */ } catch { /* unavailable */ } saveActiveTrip(next); setActive(next); setChosen(null); setShowActiveSteps(false); setGo(true); }} onSaved={trips.reload} />}
+        {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} share onBack={() => setChosen(null)} onGo={() => { const next: ActiveTrip = { version: 1, itinerary: it, from: sel.a!, to: sel.b!, startedAt: nowS() }; recordStart(it, sel.a!, sel.b!, nowS()); try { if (!active || rideKey(active.itinerary) !== rideKey(it)) localStorage.removeItem(rideKey(it)); /* same trip you are on: keep where you are */ } catch { /* unavailable */ } saveActiveTrip(next); setActive(next); setChosen(null); setShowActiveSteps(false); setGo(true); }} onSaved={trips.reload} />}
       </>}
+    </section>
+  );
+}
+
+/** Usual trips (learned from the history) and the history itself: every trip you started, until you remove it. */
+function TripHistory({ now, onPlan }: { now: number; onPlan: (from: PlaceRef, to: PlaceRef, minutes: number) => void }) {
+  const [list, setList] = useState(() => loadHistory());
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    const reload = () => setList(loadHistory());
+    window.addEventListener('cm-history', reload); window.addEventListener('storage', reload);
+    return () => { window.removeEventListener('cm-history', reload); window.removeEventListener('storage', reload); };
+  }, []);
+  if (!list.length) return null;
+  const usual = usualTrips(list, now).slice(0, 3);
+  const shown = all ? list : list.slice(0, 5);
+  const chip = (r: { short: string; routeName: string; mode: string; color: string; text: string }, i: number) =>
+    <span key={i} className={`cm-hist-ride${r.mode === 'bus' ? ' bus' : ''}`} style={{ background: r.mode === 'bus' ? '#FFC72C' : r.color, color: r.mode === 'bus' ? '#000' : r.text || '#fff' }}>{r.short || r.routeName}</span>;
+  return (
+    <section className="cm-history" aria-label="Your trips">
+      {usual.length > 0 && <>
+        <h3 className="cm-h">Usual trips</h3>
+        <ul className="cm-usual">{usual.map(u => <li key={u.key}><button onClick={() => onPlan(u.from, u.to, u.minutes)}>
+          <b className="cm-usual-time">{timeText(u.minutes)}</b>
+          <span className="cm-usual-what"><span>{u.from.name} → {u.to.name}</span>
+            <small className="muted">{u.weekdays ? 'Weekdays' : 'Most days'} · {u.days} times lately {u.rides.map(chip)}</small></span>
+        </button></li>)}</ul>
+      </>}
+      <details className="cm-line-fold" open={!usual.length}>
+        <summary><span className="cm-h">Trip history</span><span className="cm-fold-n">{list.length}</span></summary>
+        <p className="muted cm-hist-note">Kept on this phone. Remove the trips that aren't habits: your usual trips come from what is left.</p>
+        <ul className="cm-hist">{shown.map(e => <li key={e.id} className={e.ended === 'cancelled' ? 'cancelled' : ''}>
+          <button className="cm-hist-again" onClick={() => onPlan(againFrom(e), againTo(e), minutesOf(e.dep))} aria-label={`Plan again: ${againFrom(e).name} to ${againTo(e).name} at ${clock(e.dep)}`}>
+            <span className="cm-hist-when">{dayText(e.dep, now)} · {clock(e.dep)}{e.ended === 'cancelled' ? ' · cancelled' : ''}</span>
+            <span className="cm-hist-what">{againFrom(e).name} → {againTo(e).name} {e.rides.map(chip)}</span>
+          </button>
+          <button className="link cm-hist-remove" onClick={() => removeTrip(e.id)} aria-label={`Remove ${againFrom(e).name} to ${againTo(e).name}, ${dayText(e.dep, now)}, from the history`}>✕</button>
+        </li>)}</ul>
+        {list.length > shown.length && <button className="link" onClick={() => setAll(true)}>Show all {list.length}</button>}
+      </details>
     </section>
   );
 }
