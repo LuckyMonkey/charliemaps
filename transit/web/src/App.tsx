@@ -143,7 +143,8 @@ export default function App() {
   const [mapChoices, setMapChoices] = useState<{ hits: NonNullable<Hit>[]; x: number; y: number } | null>(null);
   const [tip, setTip] = useState<{ hit: Hit; x: number; y: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
-  const [sheet, setSheet] = useState<'peek' | 'half' | 'full'>('half');
+  const phone = typeof matchMedia === 'function' && matchMedia('(max-width: 760px)').matches;
+  const [sheet, setSheet] = useState<'peek' | 'half' | 'full'>(() => phone && !new URLSearchParams(location.search).has('b') ? 'peek' : 'half');
   // "On the map" from the planner: the next station picked fills this field
   const [mapTarget, setMapTarget] = useState<'a' | 'b' | null>(null);
   const mapTargetRef = useRef<'a' | 'b' | null>(null);
@@ -383,11 +384,11 @@ export default function App() {
         onPick={p => { setMorph(null); pick(p); }} />}
       {!lineOpen && <aside className={`card cm-panel${panelOpen ? '' : ' closed'}${big ? ' big' : ''} sheet-${sheet}`} aria-label="Charlie Maps">
         <div className="cm-panel-top">
-          <button className="link cm-grip" onClick={() => { const next = sheet === 'peek' ? 'half' : sheet === 'half' ? 'full' : 'peek'; setSheet(next); setPanelOpen(next !== 'peek'); }}
+          <button className="link cm-grip" onClick={() => { const next = sheet === 'peek' ? 'full' : sheet === 'half' ? 'full' : 'peek'; setSheet(next); setPanelOpen(phone || next !== 'peek'); }}
             aria-expanded={panelOpen} aria-label={`Sheet: ${sheet}. Change its height`}><span /></button>
           <Wordmark />
         </div>
-        {panelOpen && <div className="cm-panel-body">
+        {panelOpen && <div className="cm-panel-body" onClickCapture={() => { if (phone && sheet === 'peek') setSheet('full'); }}>
           {followId
             ? <VehiclePanel net={net} id={followId} following={following} onFollow={() => setFollowing(true)}
                 onLine={id => { setFollowId(null); openLine(id); }} onClose={() => setFollowId(null)} />
@@ -655,8 +656,8 @@ function LineStage({ net, line, branch, sel, forceTarget, vehicles, alerted, ori
         {choices.map(({ p, i }) => <a key={p.id} role="tab" href="#" aria-current={i === current.i ? 'page' : undefined} aria-selected={i === current.i}
           onClick={e => { e.preventDefault(); setOpen(null); onBranch(i); }}>{line.mode === 'bus' ? `to ${p.to || p.name}` : p.name}</a>)}
       </div>}
-      {service.length > 0 && <Alerts alerts={service} />}
     </header>
+    {service.length > 0 && <details className="cm-ls-alerts"><summary>⚠️ {service.length} service alert{service.length > 1 ? 's' : ''} on this line</summary><Alerts alerts={service} /></details>}
     <ol ref={stripRef} className="cm-ls-strip" aria-label={`${pattern.name}, stops in order`}>
       <LiveOnLine net={net} line={line} stops={pattern.stops} dir={pattern.dir} vehicles={here} rows={dots} strip={stripRef} />
       {pattern.stops.map((si, k) => {

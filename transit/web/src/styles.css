@@ -779,3 +779,39 @@ html body.cm .cm-go .k-foot button { min-height: 44px; min-width: 80px; font-siz
 body.cm .cm-place-btn, body.cm .cm-trip .cm-leg-body, body.cm .cm-trip .cm-trip-leave { font-size: calc(16px * var(--cm-text-scale)); }
 body.cm .cm-when .btn, body.cm .cm-trip .cm-source, body.cm .cm-planner .muted { font-size: calc(15px * var(--cm-text-scale)); }
 body.cm .cm-trip-head b, body.cm .cm-leave { font-size: calc(19px * var(--cm-text-scale)); }
+/* Pills keep their line colour: the house's card-button gradient must not paint over them. */
+html body.cm button.cm-choice-pill, html body.cm button.cm-bus-choice { background-image: none !important; border: 0 !important; box-shadow: none !important; }
+html body.cm button.cm-choice-pill:hover { transform: none; filter: brightness(.94); }
+
+/* Line view alerts: one folded row under the header, never covering the line. */
+.cm-ls-alerts { max-width: 760px; margin: 6px auto 0; padding: 0 20px; position: relative; z-index: 3; }
+.cm-ls-alerts > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 10px; background: #fff4c7; font-size: 14px; font-weight: 650; list-style: none; }
+.cm-ls-alerts > summary::-webkit-details-marker { display: none; }
+.cm-ls-alerts > summary::after { content: "Show"; margin-left: auto; font-weight: 500; text-decoration: underline; }
+.cm-ls-alerts[open] > summary::after { content: "Hide"; }
+
+/* Phones: the drawer starts as just Where from / Where to, small; a tap opens it wide; the map gets the rest. */
+@media (max-width: 760px) {
+  body.cm .cm-panel.sheet-peek { max-height: none; }
+  body.cm .cm-panel.sheet-peek .cm-registered-panels > :not(.cm-planner),
+  body.cm .cm-panel.sheet-peek .cm-planner > :not(.cm-places):not(.cm-back-trip) { display: none !important; }
+  body.cm .cm-panel.sheet-peek .cm-panel-body { overflow: hidden; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  body.cm .cm-panel.sheet-peek .cm-back-trip { margin-top: 6px; width: 100%; }
+  body.cm .cm-panel.sheet-peek ~ .cm-schematic-host { bottom: 130px; }
+  html body.cm .cm-place-btn { min-height: 40px; gap: 10px; font-size: calc(15px * var(--cm-text-scale, 1)); }
+  body.cm .cm-places { gap: 4px 8px; }
+  body.cm .cm-places::before { top: 26px; height: 32px; }
+  html body.cm .cm-swap { min-width: 38px; width: 38px; height: 38px; font-size: 17px; }
+  .cm-ls-alerts { padding: 0 12px; }
+}
+@media (max-width: 760px) {
+  /* the house's round button sits bottom-right: keep Swap clear of it */
+  body.cm .cm-panel.sheet-peek .cm-places { padding-right: 50px; }
+}
+@media (max-width: 760px) {
+  /* Back to your trip floats over the map under the top bar, never over the drawer */
+  .cm-return-trip { top: calc(env(safe-area-inset-top) + 112px); bottom: auto; }
+}
+/* the house's round button sits bottom-right: keep Go's footer buttons clear of it */
+body.cm .cm-go .k-foot { padding-right: 60px; }
+@media (max-width: 760px) { .cm-return-trip { left: 8px; right: 58px; transform: none; max-width: none; } }
