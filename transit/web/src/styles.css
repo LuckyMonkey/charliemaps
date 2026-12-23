@@ -852,3 +852,8 @@ body:has(.cm-picker) .cm-share-fab { display: none; }
   body.cm .cm-panel.sheet-map .cm-panel-body { display: none; }
   body.cm .cm-panel.sheet-map ~ .cm-schematic-host { bottom: 64px; }
 }
+
+/* Trip dings (plugins/ding.tsx) */
+.k-foot:has(.cm-ding-note) { flex-wrap: wrap; }
+.cm-ding[aria-pressed="true"] { background: #fff4d0; }
+.cm-ding-note { flex-basis: 100%; margin: 6px 2px 0; font-size: 13px; line-height: 1.35; color: #555; }

@@ -17,6 +17,7 @@ import { clearActiveTrip, loadActiveTrip, rideKey, saveActiveTrip, showMap, type
 import { WalkCard } from './walk';
 import { vehicleWord } from './ridehelpers';
 import { againFrom, againTo, dayText, loadHistory, minutesOf, planTime, recordEnd, recordStart, removeTrip, timeText, usualTrips } from './history';
+import { TripDing } from './ding';
 import { departTime, matchShared, sendLink, sharedAtLoad, shareQuery, shareUrl } from './triplink';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
 
@@ -656,7 +657,7 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
         {steps.map((s, i) => <li key={i} className={s.state}><b>{clock(s.at)}</b> {s.text}</li>)}
         <li className={ride.state === 'arrived' ? 'next' : ''}><b>{clock(it.arr)}</b> Arrive</li>
       </ol>
-      <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>{ride.state === 'arrived' ? 'Done' : 'Map'}</button>{from && to && <ShareButton it={it} from={from} to={to} className="k-back" />}<button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
+      <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>{ride.state === 'arrived' ? 'Done' : 'Map'}</button>{from && to && <ShareButton it={it} from={from} to={to} className="k-back" />}{!demo && <TripDing it={it} leave={(it.leaveAt ?? it.dep) + (live?.legs[0]?.depDelta ?? 0)} tripKey={tripKey} />}<button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
     </div>
   );
 }

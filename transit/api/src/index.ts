@@ -18,6 +18,7 @@ import geo from './plugins/geo.js';
 import me from './plugins/me.js';
 import trips from './plugins/trips.js';
 import share from './plugins/share.js';
+import push from './plugins/push.js';
 import lines from './plugins/lines.js';
 import { searchNode } from './search.js';
 
@@ -35,7 +36,7 @@ app.use(['/api', '/api/v1'], (_req, res, next) => {
   next();
 });
 const ctx: Context = { identity, bus, feedDir, onFeedChange };
-const plugins: Plugin[] = [feed, network, lines, realtime, search, planner, geo, me, trips, share];
+const plugins: Plugin[] = [feed, network, lines, realtime, search, planner, geo, me, trips, share, push];
 function mount(prefix: string) {
   for (const p of plugins) {
     const r = express.Router();
