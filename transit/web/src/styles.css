@@ -900,9 +900,9 @@ body:has(.cm-picker) .cm-share-fab { display: none; }
   .cm-ride-marquee { white-space: nowrap; padding: 0 4cqw; line-height: 1; }
   .cm-ride-marquee > div { display: block; overflow: hidden; text-overflow: ellipsis; }
 }
-/* the street scenes (bus ride, walking): one 420 x 230 picture scaled to the card's width (busride.tsx useSceneScale) */
-.cm-bus-scene, .cm-go .cm-bus-scene { height: auto; aspect-ratio: 420 / 230; }
-.cm-bus-stage { position: absolute; left: 0; top: 0; width: 420px; height: 230px; transform-origin: 0 0; transform: scale(var(--s, 1)); }
+/* the street scenes (bus ride, walking): one 420 x 196 picture (buildings to the top edge: no sky) scaled to the card's width (busride.tsx useSceneScale) */
+.cm-bus-scene, .cm-go .cm-bus-scene { height: auto; aspect-ratio: 420 / 196; }
+.cm-bus-stage { position: absolute; left: 0; top: 0; width: 420px; height: 196px; transform-origin: 0 0; transform: scale(var(--s, 1)); }
 .cm-bus-vehicle { width: 190px; max-width: none; left: 12%; }
 .cm-bus-stage .cm-bus-sign { bottom: 30px; transform: scale(.4); }   /* the same sign size on every card: a real stop sign is about a third of a three-storey front */
 .cm-bus-stage .cm-walker { width: 34px; height: 72px; bottom: 30px; }   /* a person beside a house, not as tall as it */

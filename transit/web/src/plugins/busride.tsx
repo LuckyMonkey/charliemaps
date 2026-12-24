@@ -3,10 +3,10 @@ import { Mark } from '../Brand';
 import type { RideLeg } from './planner';
 import type { Place, RidePhase } from './ridestate';
 
-/** The street scenes are one fixed 420 x 230 picture scaled to the card's width, so a phone and a desktop show the
+/** The street scenes are one fixed 420 x 196 picture scaled to the card's width, so a phone and a desktop show the
  *  same street: buildings, bus, sign and walker keep their sizes to each other (owner: "the bus stop proportions are
  *  all fucked because of the responsive scaling"). */
-export const SCENE_W = 420;
+export const SCENE_W = 420;   // x 196 (styles.css .cm-bus-stage)
 export function useSceneScale() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
