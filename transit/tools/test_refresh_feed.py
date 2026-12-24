@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import importlib.util
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +30,21 @@ class StationCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):
                 refresh_feed.check_stations(Path(tmp))
+
+    def test_build_fares_projects_real_feed(self):
+        archive = HERE.parent.parent / '.scratch' / 'MBTA_GTFS.zip'
+        if not archive.exists():
+            self.skipTest('real MBTA archive is not checked out')
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'fares.json'
+            subprocess.run([sys.executable, str(HERE / 'build-fares.py'), str(archive), str(out)], check=True)
+            data = json.loads(out.read_text())
+            self.assertEqual(data['products']['prod_rapid_transit_smartcard']['amounts']['charliecard'], 240)
+            self.assertEqual(data['products']['prod_local_bus_cash']['amounts']['cash'], 170)
+            self.assertEqual(data['routes']['Red'], 'rapid_transit')
+            self.assertEqual(data['routes']['Mattapan'], 'm_rapid_transit')
+            for station in ('place-pktrm', 'place-state', 'place-harsq', 'place-sstat'):
+                self.assertIn(station, data['stations'])
 
 
 if __name__ == "__main__":

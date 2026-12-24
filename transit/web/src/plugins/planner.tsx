@@ -31,7 +31,8 @@ export type RideLeg = {
 };
 type WalkLeg = { kind: 'walk'; from: Place; to: Place; dep: number; arr: number; seconds: number };
 type Leg = RideLeg | WalkLeg;
-export type Itinerary = { dep: number; arr: number; leaveAt?: number; duration: number; transfers: number; walkS?: number; legs: Leg[]; notes?: string[] };
+export type Fare = { card: number | null; cash: number | null; currency: 'USD'; parts: { legIndex: number; product: string; amount: number }[]; notes: string[] };
+export type Itinerary = { dep: number; arr: number; leaveAt?: number; duration: number; transfers: number; walkS?: number; legs: Leg[]; notes?: string[]; fare?: Fare };
 type LiveLeg = {
   instead: { trip: string; dep: number; arr: number | null; vehicle: string | null } | null; trip: string; status: string;
   depDelta: number | null; arrDelta: number | null; depPredicted: number | null; arrPredicted: number | null;
@@ -50,6 +51,15 @@ export const mins = (s: number) => (s < 3600 ? `${Math.max(1, Math.round(s / 60)
 const nowS = () => Math.floor(Date.now() / 1000);
 const FACILITY = new Set(['ELEVATOR_CLOSURE', 'ESCALATOR_CLOSURE', 'ACCESS_ISSUE', 'FACILITY_ISSUE', 'PARKING_ISSUE', 'PARKING_CLOSURE', 'BIKE_ISSUE', 'STATION_ISSUE']);
 const isBus = (l: RideLeg) => vehicleWord(l) === 'bus';
+const dollars = (c: number) => `$${(c / 100).toFixed(2)}`;
+/** The trip's fare from the MBTA's fare data (the API prices it); nothing at all from an API without fares. */
+function fareLine(f?: Fare) {
+  if (!f) return null;
+  if (f.card === null && f.cash === null) return 'Fare not known';
+  if (f.card !== null && f.cash !== null)
+    return f.card === f.cash ? `${dollars(f.card)} with a CharlieCard, contactless or cash` : `${dollars(f.card)} with a CharlieCard or contactless · ${dollars(f.cash)} cash`;
+  return f.card !== null ? `${dollars(f.card)} with a CharlieCard or contactless` : `${dollars(f.cash!)} cash`;
+}
 
 /** "Leave in 6 min", "Leave now", "Leave at 8:12". */
 export function leaveText(leaveAt: number, now: number, today = true) {
@@ -462,6 +472,7 @@ function ItineraryCard({ it, now, today, onOpen }: { net: Network; it: Itinerary
         <span className="cm-dur">{mins(it.duration)}</span>
       </span>
       <span className="cm-card-times">{clock(it.dep)} – {clock(it.arr)}{it.transfers ? ` · ${it.transfers} change${it.transfers > 1 ? 's' : ''}` : ' · direct'}</span>
+      {it.fare && <span className="cm-card-fare">{fareLine(it.fare)}</span>}
       <span className="cm-card-legs">{it.legs.map((l, i) => <LegChip key={i} leg={l} />)}</span>
       {shuttle && <span className="cm-card-note">🚧 Shuttle bus{shuttle.replaces ? ` replaces the ${shuttle.replaces}` : ''}</span>}
     </button>
@@ -523,6 +534,7 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
         </span>
       </div>
       <p className="cm-trip-leave"><b>{leaveText(leave, now, liveAllowed)}</b> · Leave {clock(leave)}{it.legs.some(l => l.kind === 'ride') ? ' · 2 min to spare at the stop' : ''} · arrive {clock(it.arr)} · {mins(it.duration)}</p>
+      {it.fare && <p className="cm-trip-fare"><b>{fareLine(it.fare)}</b></p>}
       {saving && from && to && <SaveTrip from={from} to={to} arrive={it.arr} onDone={() => { setSaving(false); onSaved(); }} />}
       <ol className="cm-legs">
         {it.legs.map((leg, i) => {
@@ -563,6 +575,13 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
           );
         })}
       </ol>
+      {!!it.fare?.parts.length && <div className="cm-fare-breakdown">
+        <b>Fare{it.fare.card !== null ? ' with a CharlieCard or contactless' : ''}</b>
+        {it.fare.parts.map((p, n) => { const l = it.legs[p.legIndex]; return <div key={`${p.legIndex}-${n}`}>{l?.kind === 'ride' ? l.routeName : 'Ride'}: {p.product} · {dollars(p.amount)}</div>; })}
+      </div>}
+      {!!it.fare?.notes.length && <p className="cm-fare-note muted">{it.fare.notes[0]}</p>}
+      {it.fare && it.fare.card === null && it.fare.cash !== null && <p className="cm-fare-note muted">No CharlieCard price for this trip in the MBTA's data (the Commuter Rail takes tickets, mTicket and cash).</p>}
+      {it.fare && <p className="cm-fare-note muted">Reduced fares (TAP, seniors, students, youth) are not in the MBTA's data: see <a href="https://www.mbta.com/fares" target="_blank" rel="noreferrer">mbta.com/fares</a>.</p>}
       <p className="cm-source muted">The plan is MBTA's published timetable{live?.asOf ? `; live check ${clock(live.asOf)}` : ''}.</p>
       <div className="k-foot"><button className="k-back" onClick={onBack}>Go back</button></div>
     </div>
