@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { act, advance, alongLine, createRideState, estimatePosition, estimatedDestinationAt, positionPhase, shouldAskRideCheck, loadRideState, saveRideState, type Position, type RideLegLike, type TripLike } from '../src/plugins/ridestate.ts';
+import { act, advance, jumpTo, alongLine, createRideState, estimatePosition, estimatedDestinationAt, positionPhase, shouldAskRideCheck, loadRideState, saveRideState, type Position, type RideLegLike, type TripLike } from '../src/plugins/ridestate.ts';
 // Fictional line and coordinates, using real stop identifiers only.
 const ids = ['place-alfcl', 'place-astao', 'place-ccmnl', 'place-north', 'place-haecl'];
 const stops = ids.map((id, i) => ({ id, name: `Fictional stop ${i + 1}`, lat: 10 + i * .009, lon: 10 }));
@@ -154,8 +154,44 @@ test('initial and connecting walks hand over to the next ride', () => {
   const journey = { legs:[walk, leg] };
   const walking = createRideState(journey, 900);
   assert.equal(walking.leg, 0);
-  const at = advance(walking, {now:950, fix:fix(1,950)});
-  assert.equal(at.state, 'walking');
-  const waiting = advance(at, {now:958, fix:fix(1,958)});
+  // 2026-12-24: reaching the station hands over at once (no 8 s dwell): waiting only changes the card shown.
+  const waiting = advance(walking, {now:950, fix:fix(1,950)});
   assert.equal(waiting.state, 'waiting'); assert.equal(waiting.leg, 1);
+});
+
+
+// Owner 2026-12-24: standing outside State, the walk never ended (25 m from the station point was required).
+test('walk to a station ends within the station radius and waits for the ride', () => {
+  const st = { id: 'place-state', name: 'State', lat: 42.3589, lon: -71.0576 };
+  const home = { id: 'home', name: 'Home', lat: 42.3500, lon: -71.0600 };
+  const next = { id: 'place-dwnxg', name: 'Downtown Crossing', lat: 42.3555, lon: -71.0605 };
+  const trip = { legs: [
+    { kind: 'walk' as const, from: home, to: st, dep: 1000, arr: 1600 },
+    { kind: 'ride' as const, trip: 't1', from: st, to: next, dep: 1800, arr: 1900, stops: [st, next] },
+  ] };
+  const s0 = createRideState(trip, 1000);
+  assert.equal(s0.state, 'walking');
+  // 90 m north of the station point (an entrance), accuracy 30 m
+  const s1 = advance(s0, { now: 1500, fix: { lat: 42.3597, lon: -71.0576, acc: 30, at: 1500 } });
+  assert.equal(s1.state, 'waiting');
+  assert.equal(s1.leg, 1);
+  // 600 m away: still walking
+  const s2 = advance(s0, { now: 1500, fix: { lat: 42.3535, lon: -71.0576, acc: 30, at: 1500 } });
+  assert.equal(s2.state, 'walking');
+});
+
+test('jumpTo starts from any step', () => {
+  const a = { id: 'a', name: 'A', lat: 42.35, lon: -71.06 }, b = { id: 'b', name: 'B', lat: 42.36, lon: -71.06 };
+  const c = { id: 'c', name: 'C', lat: 42.37, lon: -71.06 };
+  const trip = { legs: [
+    { kind: 'walk' as const, from: a, to: b, dep: 0, arr: 300 },
+    { kind: 'ride' as const, trip: 't1', from: b, to: c, dep: 400, arr: 900, stops: [b, c] },
+    { kind: 'walk' as const, from: c, to: a, dep: 900, arr: 1200 },
+  ] };
+  const s0 = createRideState(trip, 0);
+  const r = jumpTo(s0, 1, 50);
+  assert.equal(r.state, 'waiting'); assert.equal(r.leg, 1); assert.equal(r.stopIndex, 0);
+  const w = jumpTo(r, 2, 60);
+  assert.equal(w.state, 'walking'); assert.equal(w.leg, 2);
+  assert.equal(jumpTo(w, 9, 70), w);
 });

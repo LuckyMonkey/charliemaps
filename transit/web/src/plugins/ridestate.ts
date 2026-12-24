@@ -99,6 +99,15 @@ function finishRide(s: RideState, now: number): RideState {
 function board(s: RideState, now: number, evidence: Evidence, anchor: Position, vehicleId?: string): RideState {
   return { ...s, state: 'aboard', evidence, sure: evidence !== 'signal-lost', boardedAt: now, anchor, position: anchor, source: anchor.source, stopIndex: anchor.index, confirmedPast: anchor.index, vehicleId, lastEvidenceAt: now, graceAsked: false, holdUntil: undefined, updatedAt: now };
 }
+/** Start the trip from step `index` (owner 2026-12-24: "we need a way to skip to a step in a route ... then start from
+ * there"). A walk starts walking; a ride starts waiting at its boarding stop (then the rider or GPS boards it). */
+export function jumpTo(prev: RideState, index: number, now: number): RideState {
+  const l = prev.trip.legs[index];
+  if (!l) return prev;
+  const base: RideState = { version: 2, trip: prev.trip, leg: index, stopIndex: 0, updatedAt: now, state: 'walking' };
+  if (l.kind === 'walk') return base;
+  return { ...base, state: 'waiting', seenAtStop: now };
+}
 export function act(prev: RideState, action: Action, now: number): RideState {
   if (!ride(prev) || prev.state === 'arrived') return prev;
   if (action === 'dismiss-grace') return { ...prev, graceAsked: true };
@@ -110,8 +119,18 @@ export function advance(prev: RideState, t: Tick): RideState {
   const leg = ride(prev); if (prev.state === 'arrived') return prev;
   const walking = prev.trip.legs[prev.leg];
   if (prev.state === 'walking' && walking?.kind === 'walk') {
-    if (good(t.fix, t.now) && distance(t.fix, walking.to) <= 25) { const next = prev.trip.legs[prev.leg + 1]; if (!next) return { ...prev, state: 'arrived', updatedAt: t.now }; if (prev.seenAtStop === undefined) return { ...prev, seenAtStop: t.now, updatedAt: t.now }; if (t.now - prev.seenAtStop < 8) return prev; return { ...prev, state: next.kind === 'walk' ? 'walking' : 'waiting', leg: prev.leg + 1, stopIndex: 0, seenAtStop: next.kind === 'walk' ? undefined : t.now, updatedAt: t.now }; }
-    return prev;
+    // Owner 2026-12-24, outside State with the walk still showing: a station is big and its point sits in the middle
+    // (often underground), so reaching a station counts within the same radius as waiting at a stop; reaching the
+    // boarding stop of the ride that follows ends the walk too. A plain address keeps a tight radius.
+    if (!good(t.fix, t.now)) return prev;
+    const next = prev.trip.legs[prev.leg + 1];
+    const toStation = next?.kind === 'ride';
+    const radius = toStation ? AT_STOP_M + t.fix.acc / 2 : 40 + Math.min(t.fix.acc, 60) / 2;
+    const there = distance(t.fix, walking.to) <= radius || (toStation && distance(t.fix, next.from) <= radius);
+    if (!there) return prev;
+    if (!next) return { ...prev, state: 'arrived', updatedAt: t.now };
+    if (next.kind === 'walk') return { ...prev, leg: prev.leg + 1, seenAtStop: undefined, updatedAt: t.now };
+    return { ...prev, state: 'waiting', leg: prev.leg + 1, stopIndex: 0, seenAtStop: t.now, updatedAt: t.now };
   }
   if (!leg || !leg.stops.length) return { ...prev, state: 'arrived', updatedAt: t.now };
   const s = { ...prev, updatedAt: t.now }, now = t.now, dep = leg.dep + (t.delay ?? 0), last = leg.stops.length - 1;

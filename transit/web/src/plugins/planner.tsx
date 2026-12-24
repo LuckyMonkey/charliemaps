@@ -13,7 +13,7 @@ import { SaveTrip, useTrips, type SavedTrip } from './trips';
 import { Ribbons } from '../Brand';
 import { createPortal } from 'react-dom';
 import { RideCard, useGps } from './ride';
-import { act, advance, createRideState, loadRideState, saveRideState, type RideState, type TrainReport, positionPhase, shouldAskRideCheck, estimatedDestinationAt } from './ridestate';
+import { act, advance, createRideState, jumpTo, loadRideState, saveRideState, type RideState, type TrainReport, positionPhase, shouldAskRideCheck, estimatedDestinationAt } from './ridestate';
 import { clearActiveTrip, loadActiveTrip, rideKey, saveActiveTrip, showMap, type ActiveTrip } from './activetrip';
 import { WalkCard } from './walk';
 import { vehicleWord } from './ridehelpers';
@@ -638,6 +638,7 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
   const [ride, setRide] = useState<RideState>(() => demo?.state ?? loadRideState(tripKey) ?? createRideState(it, now));
   useEffect(() => { if (!demo) setRide(loadRideState(tripKey) ?? createRideState(it, now)); }, [tripKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const keep = (next: RideState) => { setRide(next); if (!demo) saveRideState(tripKey, next); };
+  const [pick, setPick] = useState<number | null>(null);
   const rideNo = (i: number) => it.legs.slice(0, i).filter(x => x.kind === 'ride').length;
   const leg = it.legs[ride.leg]?.kind === 'ride' ? it.legs[ride.leg] as RideLeg : null;
   const nextWalkingRide = it.legs.slice(ride.leg + 1).find((l): l is RideLeg => l.kind === 'ride') ?? null;
@@ -734,7 +735,10 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
         </div>
       )}
       <ol className="cm-go-steps">
-        {steps.map((s, i) => <li key={i} className={s.state}><b>{clock(s.at)}</b> {s.text}</li>)}
+        {steps.map((s, i) => <li key={i} className={`${s.state}${pick === i ? ' picked' : ''}`} onClick={() => setPick(pick === i ? null : i)}>
+          <b>{clock(s.at)}</b> {s.text}
+          {pick === i && s.state !== 'next' && <button className="btn cm-step-start" onClick={e => { e.stopPropagation(); keep(jumpTo(ride, i, now)); setPick(null); }}>Start from here</button>}
+        </li>)}
         <li className={ride.state === 'arrived' ? 'next' : ''}><b>{clock(it.arr)}</b> Arrive</li>
       </ol>
       <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>{ride.state === 'arrived' ? 'Done' : 'Map'}</button>{from && to && <ShareButton it={it} from={from} to={to} className="k-back" />}{!demo && <TripDing it={it} leave={(it.leaveAt ?? it.dep) + (live?.legs[0]?.depDelta ?? 0)} tripKey={tripKey} />}<button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
