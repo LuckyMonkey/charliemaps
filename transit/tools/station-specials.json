@@ -1,0 +1,7 @@
+[
+  {"station": "place-state", "match": ["70022", "forest hills passage"], "min_metres": 100, "label": "The rainbow hallway", "style": "rainbow"},
+  {"station": "place-pktrm", "match": ["concourse"], "label": "Winter Street concourse to Downtown Crossing", "style": "concourse"},
+  {"station": "place-dwnxg", "match": ["concourse"], "label": "Winter Street concourse to Park Street", "style": "concourse"},
+  {"station": "place-north", "match": ["commuter rail"], "min_metres": 60, "label": "The long walk to the Commuter Rail", "style": "long"},
+  {"station": "place-haecl", "match": ["bus"], "label": "Bus level and shops", "style": "buslevel"}
+]
