@@ -76,29 +76,64 @@ export function shortestWalk(data: StationData, from: number, to: number, stepFr
 export type Step = { kind: 'start' | 'signs' | 'gate' | 'level' | 'special' | 'arrive'; text: string; at: number };
 
 const levelOf = (data: StationData, node: number) => data.levels[data.nodes[node][2]];
-const placeName = (n: StationNode) => n[3] === 'platform' ? `the ${n[4] || 'bus'} platform${n[5] ? ` toward ${n[5]}` : ''}` : n[1];
+export const towardOf = (n: StationNode) => n[5] && !n[5].toLowerCase().startsWith((n[4] || '~').toLowerCase()) ? n[5] : '';
+const placeName = (n: StationNode) => n[3] === 'platform' ? `the ${n[4] || 'bus'} platform${towardOf(n) ? ` toward ${towardOf(n)}` : ''}` : n[1];
 const MOVER: Partial<Record<Mode, string>> = { stairs: 'stairs', escalator: 'escalator', elevator: 'elevator', moving: 'moving walkway' };
+// "the lobby", "the upper platforms", but "the Oak Grove platform": generic level words lose their capital, names keep it
+const GENERIC = new Set(['lobby', 'upper', 'lower', 'street', 'mezzanine', 'landing', 'platform', 'platforms', 'concourse', 'ground', 'paid', 'unpaid', 'busway', 'bus', 'middle', 'main', 'track', 'tracks']);
+export function levelPhrase(name: string): string {
+  if (/^on street$/i.test(name) || /^street( level)?$/i.test(name) || /^ground( level)?$/i.test(name)) return 'the street';
+  if (/^the /i.test(name)) return name.charAt(0).toLowerCase() + name.slice(1);
+  const first = name.split(/\s+/)[0].toLowerCase();
+  return `the ${GENERIC.has(first) ? name.charAt(0).toLowerCase() + name.slice(1) : name}`;
+}
 
 /** The steps to read beside the animation; `at` = where along the route (0..1, by presentation distance) each begins. */
+const ABBR: Record<string, string> = { OL: 'Orange Line', BL: 'Blue Line', RL: 'Red Line', GL: 'Green Line', CR: 'Commuter Rail' };
+/** A sign's text, short: the parts that name where you're going (the line you change to), else the first two. */
+export function signText(signs: string, goingTo: string): string {
+  const parts = signs.split(/\s*[|,;]\s*/).map(x => x.trim()).filter(Boolean);
+  const line = goingTo.toLowerCase(), short = Object.entries(ABBR).find(([, v]) => v.toLowerCase() === line)?.[0];
+  const mentions = parts.filter(x => x.toLowerCase().includes(line) || (short && new RegExp(`\\b${short}\\b`).test(x)) || (line === 'commuter rail' && /amtrak|commuter/i.test(x)));
+  const keep = (mentions.length ? mentions : parts).slice(0, 2).map(x => x.replace(/\b(OL|BL|RL|GL|CR)\b/g, m => ABBR[m]));
+  return keep.join(', ');
+}
+/** A walk names a special once per kind (Park Street and Downtown Crossing share one graph, so both concourse names
+ *  are on it: only the first one met is the one you walk). */
+export function specialsOnWalk(data: StationData, path: number[]): Map<number, number> {
+  const firstOfStyle = new Map<string, number>(), out = new Map<number, number>();
+  path.forEach((ei, k) => {
+    const sp = data.edges[ei][6];
+    if (sp < 0) return;
+    const style = data.specials[sp].style;
+    if (!firstOfStyle.has(style)) firstOfStyle.set(style, sp);
+    if (firstOfStyle.get(style) === sp) out.set(k, sp);
+  });
+  return out;
+}
+
 export function walkSteps(data: StationData, from: number, path: number[], layoutAt: number[]): Step[] {
   const first = data.nodes[from];
   const steps: Step[] = [{ kind: 'start', text: `Start at ${placeName(first)}${first[3] === 'platform' ? '' : ` (${levelOf(data, from)[2]})`}.`, at: 0 }];
   let gate = false, signed = '', special = -1;
+  const lastNode = path.length ? data.edges[path[path.length - 1]][1] : from, goingTo = data.nodes[lastNode][4] || 'Bus';
+  const named = specialsOnWalk(data, path), told = new Set<number>();
   path.forEach((ei, k) => {
     const e = data.edges[ei], at = layoutAt[k];
-    if (e[6] >= 0 && e[6] !== special) { special = e[6]; steps.push({ kind: 'special', text: `${data.specials[e[6]].label}.`, at }); }
+    const sp = named.get(k) ?? -1;
+    if (sp >= 0 && sp !== special && !told.has(sp)) { special = sp; told.add(sp); steps.push({ kind: 'special', text: `${data.specials[sp].label}.`, at }); }
     if ((e[2] === 'faregate' || e[2] === 'exitgate') && !gate) { gate = true; steps.push({ kind: 'gate', text: e[2] === 'faregate' ? 'Go through the fare gates.' : 'Go out through the exit gates.', at }); }
-    const mover = MOVER[e[2]];
     const a = levelOf(data, e[0]), b = levelOf(data, e[1]);
+    // a walk between levels is a ramp (or a sloped passage): the MBTA marks it as walking
+    const mover = MOVER[e[2]] ?? (e[2] === 'walk' && a[1] !== b[1] ? (/ramp/i.test(`${data.nodes[e[0]][1]} ${data.nodes[e[1]][1]}`) ? 'ramp' : 'slope') : undefined);
     if (mover && a[1] !== b[1]) {
       const prev = steps[steps.length - 1];
-      const text = `Take the ${mover} ${b[1] > a[1] ? 'up' : 'down'} to ${b[2].toLowerCase().startsWith('the ') ? b[2] : `the ${b[2].toLowerCase()}`}.`;
-      if (prev.kind === 'level' && prev.text.startsWith(`Take the ${mover}`)) prev.text = text; else steps.push({ kind: 'level', text, at });
+      const text = `${mover === 'slope' ? 'Walk' : `Take the ${mover}`} ${b[1] > a[1] ? 'up' : 'down'} to ${levelPhrase(b[2])}.`;
+      if (prev.kind === 'level' && prev.text.startsWith(text.split(' ').slice(0, 3).join(' '))) prev.text = text; else steps.push({ kind: 'level', text, at });
     }
-    if (e[5] && e[5] !== signed && e[2] === 'walk') { signed = e[5]; steps.push({ kind: 'signs', text: `Follow signs for ${e[5]}.`, at }); }
+    if (e[5] && e[5] !== signed && e[2] === 'walk') { signed = e[5]; const t = signText(e[5], goingTo); if (t) steps.push({ kind: 'signs', text: `Follow signs for ${t}.`, at }); }
   });
-  const last = path.length ? data.edges[path[path.length - 1]][1] : from;
-  steps.push({ kind: 'arrive', text: `Arrive at ${placeName(data.nodes[last])}.`, at: 1 });
+  steps.push({ kind: 'arrive', text: `Arrive at ${placeName(data.nodes[lastNode])}.`, at: 1 });
   // the sign sentences repeat the destination; keep at most two of them
   let signs = 0;
   return steps.filter(s => s.kind !== 'signs' || ++signs <= 2);

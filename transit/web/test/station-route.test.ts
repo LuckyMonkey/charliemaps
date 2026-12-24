@@ -45,3 +45,18 @@ test('the street to a platform starts at the nearest entrance', () => {
 test('no route between unknown nodes; same node is an empty walk', () => {
   assert.equal(shortestWalk(state, -1, 3), null); assert.deepEqual(shortestWalk(state, 3, 3), []);
 });
+test('level names read naturally; a ramp between levels is a step', async () => {
+  const { levelPhrase } = await import('../src/plugins/station/route.ts');
+  assert.equal(levelPhrase('Lobby'), 'the lobby'); assert.equal(levelPhrase('Oak Grove platform'), 'the Oak Grove platform');
+  assert.equal(levelPhrase('Upper platforms'), 'the upper platforms'); assert.equal(levelPhrase('On street'), 'the street');
+  const from = findPlatform(state, 'place-state', 'Orange Line', 'Forest Hills'), to = findPlatform(state, 'place-state', 'Blue Line', 'Bowdoin');
+  const path = shortestWalk(state, from, to)!, steps = walkSteps(state, from, path, layoutWalk(state, from, path).at);
+  assert.ok(steps.some(s => /ramp up to the lobby/.test(s.text)), JSON.stringify(steps.map(s => s.text)));
+  assert.ok(!steps.some(s => /oak grove platform/.test(s.text)), 'names keep their capitals');
+});
+test('signs are short and name where you are going', async () => {
+  const { signText } = await import('../src/plugins/station/route.ts');
+  assert.equal(signText('Exits | Concourse transfer to OL - All trains | GL - Gov Ctr & North', 'Orange Line'), 'Concourse transfer to Orange Line - All trains');
+  assert.equal(signText('Causeway St, TD Garden, Commuter Rail, Amtrak, Green Line - All Trains | Buses', 'Commuter Rail'), 'Commuter Rail, Amtrak');
+  assert.equal(signText('Washington St, Milk St', 'Blue Line'), 'Washington St, Milk St');
+});

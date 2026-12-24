@@ -3,7 +3,8 @@ import { smoothClock, countdown, confirmDelay, type SmoothClock, type ConfirmedD
 import { LineChoices } from '../lineChoices';
 // The planner: From and To, when, then trip cards ("Leave in 6 min") and the chosen trip step by step.
 // Plans come from the timetable (api/v1/plan); only an opened trip asks for live times (api/v1/plan/live).
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { stationIndex } from './station/data';
 import { project, type Line, type Network } from '../data';
 import { sliceTrack, type Trace } from '../MapView';
 import { getJson } from './api';
@@ -508,6 +509,7 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
   const live = useLive(it, liveAllowed);
   const now = useNow(15_000);
   const [saving, setSaving] = useState(false);
+  const stations = useStationIndex();
   let rideNo = -1;
   const leave = (it.leaveAt ?? it.dep) + (live?.legs[0]?.depDelta ?? 0);
   return (
@@ -529,11 +531,14 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
               <div><b>Walk {mins(leg.seconds)}</b> to {leg.to.name}</div></li>;
           }
           rideNo++;
+          const after = nextRide(it.legs, i);
+          const change = after && !isBus(leg) && !isBus(after) && stations.has(leg.to.id) ? <ChangeRow from={leg} to={after} /> : null;
           const lv = live?.legs[rideNo];
           const late = lv ? delta(lv.depDelta) : null;
           const bus = isBus(leg);
           return (
-            <li key={i} className={`ride${leg.shuttle ? ' shuttle' : ''}`} style={{ '--line': bus ? '#FFC72C' : leg.color } as CSSProperties}>
+            <Fragment key={i}>
+            <li className={`ride${leg.shuttle ? ' shuttle' : ''}`} style={{ '--line': bus ? '#FFC72C' : leg.color } as CSSProperties}>
               <span className="cm-leg-ico"><LegChip leg={leg} /></span>
               <div className="cm-leg-body">
                 <div><b>{clock(leg.dep)}</b> board at {leg.from.name}</div>
@@ -553,12 +558,45 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
                 </div>
               </div>
             </li>
+            {change}
+            </Fragment>
           );
         })}
       </ol>
       <p className="cm-source muted">The plan is MBTA's published timetable{live?.asOf ? `; live check ${clock(live.asOf)}` : ''}.</p>
       <div className="k-foot"><button className="k-back" onClick={onBack}>Go back</button></div>
     </div>
+  );
+}
+
+// The way through a station between two rides (docs/STATIONS.md): three.js and the station file load only when opened.
+const ChangeView = lazy(() => import('./station/StationView'));
+function useStationIndex() {
+  const [ids, setIds] = useState<Set<string>>(() => new Set());
+  useEffect(() => { let alive = true; void stationIndex().then(s => { if (alive) setIds(s); }); return () => { alive = false; }; }, []);
+  return ids;
+}
+/** The ride after leg i, if the trip changes there (a ride next, or a short walk then a ride). */
+function nextRide(legs: Leg[], i: number): RideLeg | null {
+  const a = legs[i + 1], b = legs[i + 2];
+  if (a?.kind === 'ride') return a;
+  if (a?.kind === 'walk' && b?.kind === 'ride' && a.seconds <= 600) return b;
+  return null;
+}
+function ChangeRow({ from, to }: { from: RideLeg; to: RideLeg }) {
+  const [open, setOpen] = useState(false);
+  const place = from.to.id === to.from.id ? from.to.name : `${from.to.name} and ${to.from.name}`;
+  return (
+    <li className="change">
+      <span className="cm-leg-ico">🚶</span>
+      <div className="cm-leg-body">
+        <div><b>Change at {place}</b> <button className="btn small" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? 'Hide the way' : 'See the way through'}</button></div>
+        {open && <Suspense fallback={<p className="muted">Loading the station…</p>}>
+          <ChangeView station={from.to.id} toStation={to.from.id} fromRoute={from.route} fromMode={from.mode} fromToward={from.headsign}
+            toRoute={to.route} toMode={to.mode} toToward={to.headsign} title={place} />
+        </Suspense>}
+      </div>
+    </li>
   );
 }
 

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, stat, writeFile, mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import express from 'express';
 import { identity, writable } from '../src/plugins/auth.js';
 import share from '../src/plugins/share.js';
+import { mountStationData } from '../src/station-data.js';
 
 test('identity and CSRF rules', () => {
   const req: any = {
@@ -33,6 +34,34 @@ test('identity and CSRF rules', () => {
     } as any),
     false,
   );
+});
+
+test('station data serves the feed station files and rejects unsafe ids', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'cm-stations-'));
+  await mkdir(path.join(root, 'stations'));
+  await writeFile(path.join(root, 'stations', 'index.json'), '["place-state"]');
+  await writeFile(path.join(root, 'stations', 'place-state.json'), '{"id":"place-state"}');
+  const handlers = new Map<string, (req: any, res: any) => any>();
+  mountStationData({ get: (route: string, handler: any) => handlers.set(route, handler) } as any, () => root);
+  const call = async (route: string, req: any) => {
+    const response = {
+      headers: {} as Record<string, string>, statusCode: 200, file: '', ended: false,
+      setHeader(k: string, v: string) { this.headers[k.toLowerCase()] = v; },
+      status(code: number) { this.statusCode = code; return this; },
+      end() { this.ended = true; return this; },
+      sendFile(file: string) { this.file = file; return this; },
+    };
+    await handlers.get(route)!(req, response);
+    return response;
+  };
+  const index = await call('/data/stations/index.json', {});
+  assert.equal(index.statusCode, 200);
+  assert.equal(index.headers['cache-control'], 'public, max-age=600');
+  assert.equal(index.file, path.join(root, 'stations', 'index.json'));
+  assert.equal((await call('/data/stations/:id.json', { params: { id: 'place-state' } })).statusCode, 200);
+  assert.equal((await call('/data/stations/:id.json', { params: { id: 'not-place' } })).statusCode, 404);
+  assert.equal((await call('/data/stations/:id.json', { params: { id: 'place-../index' } })).statusCode, 404);
+  assert.equal((await call('/data/stations/:id.json', { params: { id: 'place-missing' } })).statusCode, 404);
 });
 
 test('share expiry, recipients, and rate limit', async () => {

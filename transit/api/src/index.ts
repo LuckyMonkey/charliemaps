@@ -21,6 +21,7 @@ import share from './plugins/share.js';
 import push from './plugins/push.js';
 import lines from './plugins/lines.js';
 import { searchNode } from './search.js';
+import { mountStationData } from './station-data.js';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -102,6 +103,7 @@ app.get('/data/network.json', (_req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=600');
   res.sendFile(path.join(feedDir(), 'network.json'));
 });
+mountStationData(app, feedDir);
 app.use('/data', express.static(builtInDir(), { maxAge: '10m' }));
 app.use('/assets', express.static(path.join(webRoot, 'assets'), { immutable: true, maxAge: '365d' }));
 app.use(express.static(webRoot, { index: false, maxAge: '1h' }));

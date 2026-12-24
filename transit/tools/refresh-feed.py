@@ -99,6 +99,26 @@ def current_target() -> str:
         return ""
 
 
+def check_stations(folder: Path):
+    """Refuse a feed without the station index needed by the in-station view."""
+    check_station_dir(folder / "stations")
+
+
+def check_station_dir(stations: Path):
+    index_path = stations / "index.json"
+    if not index_path.exists():
+        raise ValueError(f"missing station index: {index_path}")
+    index = json.loads(index_path.read_text())
+    if not isinstance(index, list) or len(index) < 50:
+        raise ValueError(f"station index too small: {len(index) if isinstance(index, list) else 'invalid'} stations")
+
+
+def build_stations(zpath: Path, out: Path):
+    subprocess.run([sys.executable, "-I", str(TOOLS / "build-stations.py"), str(zpath), str(out)],
+                   check=True, stdout=subprocess.DEVNULL, timeout=1800)
+    check_station_dir(out)
+
+
 def main():
     try:
         zpath = download()
@@ -108,7 +128,20 @@ def main():
         slug = re.sub(r"[^a-z0-9]+", "-", info.get("feed_version", "feed").lower()).strip("-")[:60] + "-" + digest + "-connections2"
         folder = ROOT / slug
         if current_target() == slug and (folder / "schedule.json").exists():
-            status(result="unchanged", version=info.get("feed_version", ""), folder=slug)
+            stations_note = ""
+            if not (folder / "stations" / "index.json").exists():
+                # station maps are extra: a failure here is reported, never blocks or fails the timetable
+                tmp_stations = folder / "stations.tmp"
+                shutil.rmtree(tmp_stations, ignore_errors=True)
+                try:
+                    build_stations(zpath, tmp_stations)
+                    os.replace(tmp_stations, folder / "stations")
+                    stations_note = "added"
+                except Exception as e:  # noqa: BLE001
+                    shutil.rmtree(tmp_stations, ignore_errors=True)
+                    stations_note = f"failed: {type(e).__name__}: {e}"[:300]
+            status(result="unchanged", version=info.get("feed_version", ""), folder=slug,
+                   **({"stations": stations_note} if stations_note else {}))
             return 0
         if not (folder / "schedule.json").exists():
             tmp = ROOT / f".{slug}.tmp"
@@ -117,6 +150,10 @@ def main():
             for tool in ("build-network-data.py", "build-schedule.py"):
                 subprocess.run([sys.executable, "-I", str(TOOLS / tool), str(zpath), str(tmp)], check=True,
                                stdout=subprocess.DEVNULL, timeout=1800)
+            try:  # station maps are extra: without them the new timetable still goes live (backfilled next run)
+                build_stations(zpath, tmp / "stations")
+            except Exception:  # noqa: BLE001
+                shutil.rmtree(tmp / "stations", ignore_errors=True)
             try:
                 check(tmp, info)
             except Exception:
