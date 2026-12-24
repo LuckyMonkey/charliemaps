@@ -436,7 +436,7 @@ export class MapView {
       for (let gy = Math.floor((wy - r) / this.cell); gy <= Math.floor((wy + r) / this.cell); gy++) {
         for (const i of this.grid.get(`${gx},${gy}`) ?? []) {
           const s = this.net.stations[i];
-          if (!this.stationVisible(s)) continue;
+          if (!this.stationVisible(s) || this.culled.has(s.index)) continue;
           const d = Math.hypot(s.sx - wx, s.sy - wy) * this.view.scale - (s.rank <= 2 ? 3 : 0);
           if (d <= radius + 2) hits.push({ kind: 'station', station: s });
         }
@@ -570,6 +570,8 @@ export class MapView {
         if (this.stationVisible(st)) visible.push(st);
       }
     }
+    const shown = this.cullStations(visible);
+    visible.length = 0; visible.push(...shown);
     visible.sort((a, b) => b.rank - a.rank || Number(a.transfer) - Number(b.transfer));
     const dim = (st: Station) => (!!sel && !sel.stationSet.has(st.index)) || (!sel && this.traces.length > 0);
     // Every mark is sized from the line it sits on at this zoom (the widths staticLayer draws), the way the station
@@ -614,6 +616,37 @@ export class MapView {
     // While the camera pans at the same zoom, reuse the last label placement (no collision work).
     if (moving && this.lastLabelScale === this.view.scale && this.lastLabels.length) this.redrawLabels();
     else this.placeLabels(visible, z);
+  }
+
+  /** Stations hidden by the last cull: not drawn, labelled or clickable until zooming in spreads them out. */
+  private culled = new Set<number>();
+  /** Thin out stops that would crowd each other on screen (owner 2026-12-24: "yes, cull them"). Changes, line ends
+   *  and the selected or hovered station always stay; then the selected line's stops, subway, commuter rail, ferry,
+   *  Silver Line, bus. A stop is left out when it would sit within CULL_PX of a mark already kept. */
+  private cullStations(list: Station[]): Station[] {
+    const CULL_PX = 10;
+    const sel = this.selectedLine;
+    const always = (st: Station) => this.changes.has(st.index) || this.termini.has(st.index)
+      || st === this.selectedStation || (this.hover?.kind === 'station' && this.hover.station === st);
+    const order = (st: Station) => always(st) ? 0 : sel?.stationSet.has(st.index) ? 1 : [2, 6, 3, 4, 7][st.rank] ?? 7;
+    const ranked = list.map((st, i) => ({ st, i, o: order(st) })).sort((a, b) => a.o - b.o || a.i - b.i);
+    const cells = new Map<string, [number, number][]>();
+    const key = (x: number, y: number) => `${Math.floor(x / CULL_PX)},${Math.floor(y / CULL_PX)}`;
+    const kept: Station[] = [];
+    this.culled.clear();
+    for (const { st, o } of ranked) {
+      const [x, y] = this.toScreen(st.sx, st.sy);
+      if (o > 0) {
+        let near = false;
+        const cx = Math.floor(x / CULL_PX), cy = Math.floor(y / CULL_PX);
+        for (let gx = cx - 1; gx <= cx + 1 && !near; gx++) for (let gy = cy - 1; gy <= cy + 1 && !near; gy++)
+          for (const [px, py] of cells.get(`${gx},${gy}`) ?? []) if ((px - x) ** 2 + (py - y) ** 2 < CULL_PX * CULL_PX) { near = true; break; }
+        if (near) { this.culled.add(st.index); continue; }
+      }
+      kept.push(st);
+      const k = key(x, y); const c = cells.get(k); if (c) c.push([x, y]); else cells.set(k, [[x, y]]);
+    }
+    return kept;
   }
 
   private measure(font: string, text: string) {
