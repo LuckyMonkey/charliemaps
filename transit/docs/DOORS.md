@@ -15,3 +15,7 @@ and direction, relative to the direction of travel. For in-station pathfinding a
 - Not yet verified on the ground. Next: riders confirm from the This is screen ("doors opened left / right"), and the
   confirmed answers win over the computed ones.
 - Data: (c) OpenStreetMap contributors, ODbL; MBTA GTFS.
+- Ride screen (2026-12-24): `tools/build-doors-web.py data/doors.json MBTA_GTFS.zip web/src/plugins/doors-data.json`
+  keeps the high and medium sides only and keys them by route, previous station and station (trips know their
+  stations in order, not the GTFS direction); 261 pairs. The train screen's band shows DOORS LEFT / RIGHT / BOTH SIDES
+  at its left and the announcement says it; nothing is shown where the side isn't known well enough.

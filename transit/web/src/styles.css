@@ -592,6 +592,8 @@ body.cm .cm-go.aboard .k-foot { position: sticky; bottom: 0; z-index: 2; }
 .cm-ride-step { flex: none; width: 34px; height: 34px; color: #fff; }
 .cm-ride-band { display: flex; justify-content: flex-end; align-items: center; min-height: 38px; padding: 0 18px; background: var(--band); color: var(--band-ink); font-size: 17px; font-weight: 800; letter-spacing: .03em; }
 .cm-ride-band span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* door side, at the band's left (the stop message keeps the right): the screens' own band, a little lighter */
+.cm-ride-band .cm-ride-doors { margin-right: auto; padding-right: 1em; flex-shrink: 0; opacity: .92; font-weight: 700; }
 .cm-ride-body { min-height: 86px; padding: 10px 18px 14px; }
 .cm-ride-body > small { display: block; font-size: 13px; font-weight: 800; letter-spacing: .08em; color: #2a2f3a; }
 .cm-ride-body > small.cm-ride-none { margin-top: 8px; font-size: 17px; letter-spacing: 0; font-weight: 700; }

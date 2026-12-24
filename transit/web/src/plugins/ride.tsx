@@ -8,6 +8,7 @@ import { connections, fittingPills, vehicleWord } from './ridehelpers';
 import type { RideLeg } from './planner';
 import type { RidePhase } from './ridestate';
 import { BusRide } from './busride';
+import { doorSide, doorWords } from './doors';
 
 type Fix = { lat: number; lon: number; acc: number; at: number };
 
@@ -56,6 +57,8 @@ export function RideCard({ net, aboard, phase, demo: _demo = false, eta }: { net
   const terminus = !!leg.headsign && leg.headsign.toLowerCase().startsWith(name.toLowerCase());
   const band = yours ? (last ? 'YOUR STOP' : 'CHANGE HERE') : terminus ? 'LAST STOP' : leg.headsign ? `TO ${leg.headsign.toUpperCase()}` : '';
   const bus = leg.mode === 'bus';
+  // the side the doors open at the station on the screen (trains only; nothing when not known well enough)
+  const doors = bus ? null : doorSide(leg.route, leg.stops[idx - 1]?.id, stop.id);
   const others = pills.filter(p => p.bg !== '#FFC72C'), buses = pills.filter(p => p.bg === '#FFC72C');
   const shown = pills.slice(0, shownCount);
   const said = [
@@ -64,6 +67,7 @@ export function RideCard({ net, aboard, phase, demo: _demo = false, eta }: { net
     yours ? (last ? 'This is your stop.' : 'Change here for the next part of your trip.') : '',
     pills.length ? `Connections: ${[...others, ...buses].slice(0, 8).map(p => buses.includes(p) ? `bus ${p.label}` : p.label).join(', ')}.` : '',
     leg.headsign && !terminus ? `This ${vehicleWord(leg)} goes to ${leg.headsign}.` : '',
+    doors ? doorWords[doors].said : '',
   ].filter(Boolean).join(' ');
   return (
     <section className={`cm-ride ph-${phase.phase}`} aria-label={`${heading} ${name}`}
@@ -73,7 +77,7 @@ export function RideCard({ net, aboard, phase, demo: _demo = false, eta }: { net
         {step && <svg className="cm-ride-step" viewBox="0 0 24 24" role="img" aria-label="Step-free access"><circle cx="11" cy="3.6" r="2.1" fill="currentColor" />
           <path d="M10.2 7.2v6.1h5.3l2.4 5.6 2.2-.9M10.2 10.2h4.6M7.6 10.4a5.6 5.6 0 1 0 8.1 6.9" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" /></svg>}
       </div>
-      <div className="cm-ride-band"><span>{band}</span></div>
+      <div className="cm-ride-band">{doors && <span className="cm-ride-doors">{doorWords[doors].band}</span>}<span>{band}</span></div>
       <div className="cm-ride-body">
         {pills.length > 0 && <>
           <small>CONNECTIONS</small>
