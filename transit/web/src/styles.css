@@ -47,7 +47,7 @@ html .cm-place-list li[aria-selected="true"] button, html .cm-place-list button:
 .cm-when { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .cm-when input[type="time"] { font-size: 17px; border-radius: 10px; }
 .cm-when-picked { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.cm-day-strip { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.cm-day-strip { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: 1 1 0; width: 0; min-width: 0; }  /* width 0: the strip scrolls in the space left, never widens the sheet */
 .cm-day-strip::-webkit-scrollbar { display: none; }
 .cm-day-strip .btn { white-space: nowrap; }
 .cm-date-pick { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-size: 12px; color: var(--dim); }
@@ -434,7 +434,8 @@ body.cm .cm-when .btn.primary { background: #fff; color: var(--cm-ink); box-shad
 body.cm .cm-when input[type="time"] { flex-basis: 100%; margin: 6px 3px 3px; min-height: 44px; padding: 0 12px; border: 1px solid var(--cm-edge); border-radius: 10px; background: #fff; font-size: 18px; }
 body.cm .cm-when-picked { flex-basis: 100%; margin-top: 6px; align-items: center; }
 body.cm .cm-when-picked input[type="time"] { flex: 0 0 112px; margin: 0; }
-body.cm .cm-day-strip { flex: 1; }
+body.cm .cm-day-strip { flex: 1 1 0; }
+body.cm .cm-day-strip .btn { flex: 0 0 auto; padding: 0 12px; }
 body.cm .cm-date-pick { flex: 0 0 auto; }
 
 /* trip options */

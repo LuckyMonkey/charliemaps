@@ -409,7 +409,7 @@ function WhenPicker({ when, onChange }: { when: When; onChange: (w: When) => voi
   const dates = Array.from({ length: 7 }, (_, i) => {
     const t = atFor(today, '12:00') + i * 86400;
     return dateFor(t);
-  }).filter(d => !end || d <= end);
+  }).filter(d => !end || end < today || d <= end);   // an out-of-date feed still offers the week
   const set = (mode: When['mode']) => {
     if (mode === 'now') { onChange({ mode, time: '', date: '' }); return; }
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -432,7 +432,7 @@ function WhenPicker({ when, onChange }: { when: When; onChange: (w: When) => voi
             {dates.map((date, i) => <button key={date} type="button" className={`btn small${(when.date || today) === date ? ' primary' : ''}`} onClick={() => onChange({ ...when, date: date === today ? '' : date })}>
               {i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : (() => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', day: 'numeric' }).formatToParts(new Date(atFor(date, '12:00') * 1000)).map(x => [x.type, x.value])); return `${p.weekday} ${p.day}`; })()}
             </button>)}
-            <label className="cm-date-pick">Pick a date <input type="date" min={today} max={end || undefined} value={when.date} onChange={e => onChange({ ...when, date: e.target.value === today ? '' : e.target.value })} /></label>
+            <label className="cm-date-pick">Pick a date <input type="date" min={today} max={end && end >= today ? end : undefined} value={when.date} onChange={e => onChange({ ...when, date: e.target.value === today ? '' : e.target.value })} /></label>
           </div>
         </div>
       )}
