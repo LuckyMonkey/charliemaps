@@ -8,7 +8,7 @@ every service in the feed, including rail-replacement shuttles (they are real se
 at station level (child platforms fold into their parent station):
 
   stations   [[id, name, x, y, lat, lon], ...]   x/y in the same metre projection as network.json
-  routes     {route_id: [name, short, mode, color, text_color]}
+  routes     {route_id: [name, short, mode, color, text_color, network_id]}
   services   {service_id: [weekday bits "1111100", start, end, [added dates], [removed dates]]}
   patterns   [[station index, ...], ...]          distinct stop sequences
   trips      columns: id, route, service, pattern, headsign, start (s after midnight, may pass 24 h)
@@ -173,7 +173,8 @@ out_routes = {}
 for rid in sorted(used_routes):
     r = routes[rid]
     out_routes[rid] = [r.get("route_long_name") or rid, r.get("route_short_name", ""), mode_for(r),
-                       "#" + (r.get("route_color") or "7C878E"), "#" + (r.get("route_text_color") or "FFFFFF")]
+                       "#" + (r.get("route_color") or "7C878E"), "#" + (r.get("route_text_color") or "FFFFFF"),
+                       r.get("network_id", "")]
 
 out = {
     "version": 1,

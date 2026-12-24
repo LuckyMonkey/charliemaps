@@ -118,6 +118,10 @@ def build_stations(zpath: Path, out: Path):
                    check=True, stdout=subprocess.DEVNULL, timeout=1800)
     check_station_dir(out)
 
+def build_fares(zpath: Path, out: Path):
+    subprocess.run([sys.executable, "-I", str(TOOLS / "build-fares.py"), str(zpath), str(out)],
+                   check=True, stdout=subprocess.DEVNULL, timeout=1800)
+
 
 def main():
     try:
@@ -140,8 +144,20 @@ def main():
                 except Exception as e:  # noqa: BLE001
                     shutil.rmtree(tmp_stations, ignore_errors=True)
                     stations_note = f"failed: {type(e).__name__}: {e}"[:300]
+            fares_note = ""
+            if not (folder / "fares.json").exists():
+                tmp_fares = folder / "fares.json.tmp"
+                tmp_fares.unlink(missing_ok=True)
+                try:
+                    build_fares(zpath, tmp_fares)
+                    os.replace(tmp_fares, folder / "fares.json")
+                    fares_note = "added"
+                except Exception as e:  # noqa: BLE001 - fares are optional to the timetable
+                    tmp_fares.unlink(missing_ok=True)
+                    fares_note = f"failed: {type(e).__name__}: {e}"[:300]
             status(result="unchanged", version=info.get("feed_version", ""), folder=slug,
-                   **({"stations": stations_note} if stations_note else {}))
+                   **({"stations": stations_note} if stations_note else {}),
+                   **({"fares": fares_note} if fares_note else {}))
             return 0
         if not (folder / "schedule.json").exists():
             tmp = ROOT / f".{slug}.tmp"
@@ -154,6 +170,11 @@ def main():
                 build_stations(zpath, tmp / "stations")
             except Exception:  # noqa: BLE001
                 shutil.rmtree(tmp / "stations", ignore_errors=True)
+            try:  # fares are extra: without them the new timetable still goes live (backfilled next run)
+                build_fares(zpath, tmp / "fares.json.tmp")
+                os.replace(tmp / "fares.json.tmp", tmp / "fares.json")
+            except Exception:  # noqa: BLE001
+                (tmp / "fares.json.tmp").unlink(missing_ok=True)
             try:
                 check(tmp, info)
             except Exception:

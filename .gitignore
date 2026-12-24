@@ -11,3 +11,4 @@ data/imports/
 data/overlays/
 photos/*
 !photos/.gitkeep
+__pycache__/

@@ -63,6 +63,9 @@ html .cm-card:focus-visible { box-shadow: var(--focus); }
 .cm-leave { font-size: 19px; font-weight: 800; color: #0b5d4b; }
 .cm-dur { font-size: 17px; font-weight: 700; }
 .cm-card-times { color: var(--ink-2); font-size: 15px; }
+.cm-card-fare, .cm-trip-fare { color: var(--ink-2); font-size: 14px; }
+.cm-fare-breakdown { border-top: 1px solid var(--paper-3); padding: 8px 0; font-size: 14px; }
+.cm-fare-note { font-size: 13px; margin: 0; }
 .cm-card-legs { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .cm-card-note { font-size: 15px; color: #5c3b00; }
 .cm-chip { display: inline-flex; align-items: center; gap: 3px; padding: 3px 8px; border-radius: 7px; font-size: 15px; font-weight: 800; line-height: 20px; white-space: nowrap; }

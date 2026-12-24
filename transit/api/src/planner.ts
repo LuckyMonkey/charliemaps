@@ -4,14 +4,14 @@ import { bufferedLeaveAt } from './walk-buffer.js';
 // separate, later call (/api/plan/live), so a plan never silently mixes predictions into the
 // timetable (docs/ARCHITECTURE.md rule 3 and 8). Data: schedule.json (tools/build-schedule.py),
 // an in-memory derived index; GTFS remains the source.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { feedDir, onFeedChange } from './feed.js';
 import { stopOffsets } from './stop-times.js';
 
 type Raw = {
   stations: [string, string, number, number, number, number][];
-  routes: Record<string, [string, string, string, string, string]>;
+  routes: Record<string, [string, string, string, string, string, string]>;
   services: Record<string, [string, string, string, string[], string[]]>;
   patterns: number[][];
   headsigns: string[];
@@ -30,6 +30,25 @@ let tripTimeStart: Int32Array = new Int32Array(0); // offset into raw.times per 
 let walksFrom: [number, number][][] = [];
 let tripIndex = new Map<string, number>();
 
+type FareProduct = { name: string; currency: string; amounts: Record<string, number> };
+type FareRule = { group: string; network: string; from: string; to: string; product: string; fromTimeframe: string; toTimeframe: string; transferOnly: boolean };
+type FareTransfer = { from: string; to: string; count: number | null; duration: number | null; durationType: number | null; type: number; product: string; filterProduct: string; mediaBehavior: string; productBehavior: string };
+export type Fares = { version: string; source: string; routes: Record<string, string>; stations: Record<string, string[]>; products: Record<string, FareProduct>; legRules: FareRule[]; transferRules: FareTransfer[]; timeframes?: { group: string; start: string; end: string; dates: string[] }[] };
+let fares: Fares | null | undefined;
+let faresMissingAt = 0;
+
+// The feed job backfills fares.json into the folder already in use (the pointer does not move), so a missing
+// file is looked for again after a minute instead of being remembered as missing until the next feed.
+function loadFares(): Fares | null {
+  if (fares || (fares === null && Date.now() - faresMissingAt < 60_000)) return fares;
+  try {
+    const file = path.join(feedDir(), 'fares.json');
+    fares = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Fares : null;
+  } catch { fares = null; }
+  if (!fares) faresMissingAt = Date.now();
+  return fares;
+}
+
 function load() {
   if (raw) return raw;
   const file = path.join(feedDir(), 'schedule.json');
@@ -46,7 +65,7 @@ function load() {
 }
 
 // A new feed: drop the timetable and the day's connections, then load the new one in the background.
-onFeedChange(() => { raw = null; cached = null; setTimeout(() => { try { load(); } catch (e) { console.error('planner reload', e); } }, 0); });
+onFeedChange(() => { raw = null; fares = undefined; cached = null; setTimeout(() => { try { load(); } catch (e) { console.error('planner reload', e); } }, 0); });
 
 export function plannerReady() {
   try { load(); return true; } catch { return false; }
@@ -128,7 +147,96 @@ export type Leg =
       from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes: number[] }
   | { kind: 'walk'; from: Place; to: Place; dep: number; arr: number; seconds: number };
 export type Place = { id: string; name: string; lat: number; lon: number };
-export type Itinerary = { dep: number; arr: number; leaveAt: number; duration: number; transfers: number; walkS: number; legs: Leg[]; notes: string[] };
+export type Itinerary = { dep: number; arr: number; leaveAt: number; duration: number; transfers: number; walkS: number; legs: Leg[]; notes: string[]; fare: Fare };
+
+export type Fare = { card: number | null; cash: number | null; currency: 'USD'; parts: { legIndex: number; product: string; amount: number }[]; notes: string[] };
+
+function fareDateTime(epoch: number) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date(epoch * 1000)).map(x => [x.type, x.value]));
+  return { date: `${p.year}${p.month}${p.day}`, seconds: Number(p.hour) * 3600 + Number(p.minute) * 60 };
+}
+
+function timeframeApplies(f: Fares, group: string, epoch: number) {
+  if (!group) return true;
+  const t = fareDateTime(epoch);
+  const rows = f.timeframes;
+  if (!rows) return true;
+  const matching = rows.filter(x => x.group === group);
+  return matching.some(x => {
+    if (x.dates.length && !x.dates.includes(t.date)) return false;
+    if (!x.start && !x.end) return true;
+    const sec = t.seconds;
+    const start = x.start ? hms(x.start) : 0, end = x.end ? hms(x.end) : 86400;
+    return sec >= start && sec < end;
+  });
+}
+function hms(x: string) { const p = x.split(':').map(Number); return p[0] * 3600 + p[1] * 60 + p[2]; }
+function mediaProduct(f: Fares, id: string, medium: 'card' | 'cash') {
+  const p = f.products[id]; if (!p) return null;
+  const keys = medium === 'cash' ? ['cash'] : ['charliecard', 'contactless_credit_debit'];
+  const key = keys.find(k => p.amounts[k] !== undefined) ?? (p.amounts[''] !== undefined ? '' : undefined);
+  return key === undefined ? null : { id, name: p.name, amount: p.amounts[key] };
+}
+function areasFor(f: Fares, id: string) { return f.stations[id] ?? []; }
+
+function fareLeg(f: Fares, leg: Extract<Leg, { kind: 'ride' }>, medium: 'card' | 'cash', epoch: number) {
+  const network = f.routes[leg.route];
+  if (!network || leg.shuttle) return null;
+  const from = new Set(areasFor(f, leg.from.id)), to = new Set(areasFor(f, leg.to.id));
+  let choices = f.legRules.filter(r => r.network === network && !r.transferOnly && mediaProduct(f, r.product, medium)
+    && (!r.from || from.has(r.from)) && (!r.to || to.has(r.to))
+    && timeframeApplies(f, r.fromTimeframe, epoch) && timeframeApplies(f, r.toTimeframe, leg.arr));
+  // MBTA marks the general cash subway rule transfer_only=1 even though it is also
+  // the ordinary cash boarding fare. Use it only when no normal boarding rule matches.
+  if (!choices.length) choices = f.legRules.filter(r => r.network === network && r.transferOnly && mediaProduct(f, r.product, medium)
+    && (!r.from || from.has(r.from)) && (!r.to || to.has(r.to))
+    && timeframeApplies(f, r.fromTimeframe, epoch) && timeframeApplies(f, r.toTimeframe, leg.arr));
+  // Prefer a named-area rule over a wildcard, then a timeframe rule over regular.
+  choices.sort((a, b) => (Number(!!b.from) + Number(!!b.to) - Number(!!a.from) - Number(!!a.to)) || Number(!!b.fromTimeframe) - Number(!!a.fromTimeframe));
+  if (!choices.length) return null;
+  const r = choices[0], p = mediaProduct(f, r.product, medium)!;
+  return { group: r.group, product: p, rule: r };
+}
+
+function calculateFare(it: Itinerary, supplied?: Fares | null): Fare {
+  const f = supplied === undefined ? loadFares() : supplied;
+  const unknown = (note: string): Fare => ({ card: null, cash: null, currency: 'USD', parts: [], notes: [note] });
+  if (!f) return unknown('MBTA fare data is not available.');
+  const rides = it.legs.map((l, i) => ({ l, i })).filter((x): x is { l: Extract<Leg, { kind: 'ride' }>; i: number } => x.l.kind === 'ride');
+  if (!rides.length) return { card: 0, cash: 0, currency: 'USD', parts: [], notes: [] };
+  const all: Record<'card' | 'cash', { value: number | null; chosen: ReturnType<typeof fareLeg>[]; extras: { legIndex: number; product: string; amount: number }[]; covered: Set<number> }> = {
+    card: { value: 0, chosen: [], extras: [], covered: new Set() }, cash: { value: 0, chosen: [], extras: [], covered: new Set() },
+  };
+  for (const medium of ['card', 'cash'] as const) {
+    for (const x of rides) {
+      const r = fareLeg(f, x.l, medium, x.l.dep);
+      if (!r) { all[medium].value = null; break; }
+      all[medium].value = (all[medium].value ?? 0) + r.product.amount; all[medium].chosen.push(r);
+    }
+    if (all[medium].value === null) continue;
+    for (let n = 1; n < rides.length; n++) {
+      const prior = all[medium].chosen[n - 1]!, current = all[medium].chosen[n]!;
+      const seconds = rides[n].l.dep - rides[n - 1].l.dep;
+      const rule = f.transferRules.find(t => t.from === prior.group && t.to === current.group
+        && (!t.filterProduct || t.filterProduct === prior.product.id) && (t.duration == null || seconds <= t.duration));
+      if (rule?.product) {
+        const extra = mediaProduct(f, rule.product, medium);
+        if (!extra) { all[medium].value = null; break; }
+        all[medium].value -= current.product.amount;
+        all[medium].value += extra.amount;
+        all[medium].covered.add(rides[n].i);
+        all[medium].extras.push({ legIndex: rides[n].i, product: extra.name, amount: extra.amount });
+      } else if (rule && !rule.product) { all[medium].value -= current.product.amount; all[medium].covered.add(rides[n].i); }
+    }
+  }
+  const use = all.card.value !== null ? all.card : all.cash;
+  if (all.card.value === null && all.cash.value === null) return unknown('Fare not known for this itinerary.');
+  const parts: { legIndex: number; product: string; amount: number }[] = use.chosen.flatMap((x, n) => use.covered.has(rides[n].i) ? [] : [{ legIndex: rides[n].i, product: x!.product.name, amount: x!.product.amount }]);
+  parts.push(...use.extras);
+  return { card: all.card.value, cash: all.cash.value, currency: 'USD', parts, notes: [] };
+}
+export const fareForItinerary = calculateFare;
 
 const place = (i: number): Place => { const s = load().stations[i]; return { id: s[0], name: s[1], lat: s[4], lon: s[5] }; };
 
@@ -195,7 +303,7 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
     const pat = r.patterns[r.trips.pattern[trip]];
     for (let k = c.seq[enter]; k <= c.seq[exit] + 1; k++) stops.push(place(pat[k]));
     const route = r.trips.route[trip];
-    const ri = r.routes[route] ?? [route, '', 'other', '#7C878E', '#FFFFFF'];
+    const ri = r.routes[route] ?? [route, '', 'other', '#7C878E', '#FFFFFF', ''];
     const shuttle = ri[2] === 'shuttle' || /shuttle/i.test(`${route} ${ri[0]} ${ri[1]}`);
     // the shuttle names the line it stands in for ("Blue Line Shuttle"); otherwise the line serving most of its stations
     const named = /\b(Red|Orange|Blue|Green|Silver)\s+Line\b|\bMattapan\b/i.exec(`${ri[1]} ${ri[0]}`);
@@ -217,10 +325,12 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
   if (!rides.length && !legs.length) return null;
   const first = legs[0], last = legs[legs.length - 1];
   const walkS = legs.filter(l => l.kind === 'walk').reduce((n, l) => n + l.seconds, 0);
-  return {
+  const itinerary = {
     dep: first.dep, arr: last.arr, leaveAt: bufferedLeaveAt(legs, first.dep), duration: last.arr - first.dep, transfers: Math.max(0, rides.length - 1), walkS,
     notes: rides.filter(l => l.kind === 'ride' && l.shuttle).map(l => `Shuttle bus${l.replaces ? ` (replaces ${l.replaces})` : ''}`), legs,
   } as Itinerary;
+  itinerary.fare = calculateFare(itinerary);
+  return itinerary;
 }
 
 /** A station or stop id (parent or child) -> station indices to start/end at. */
