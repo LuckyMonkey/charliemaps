@@ -34,5 +34,7 @@ export function loadSession(now: number): TripSession | null {
     return s;
   } catch { return null; }
 }
-export function saveSession(s: TripSession): void { try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch { /* unavailable */ } }
+export function saveSession(s: TripSession): void {
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify({ ...s, when: { ...s.when, date: s.when.date ?? '' } })); } catch { /* unavailable */ }
+}
 export const initialSession = typeof location !== 'undefined' && !explicitTripLink(location.search) ? loadSession(Math.floor(Date.now() / 1000)) : null;

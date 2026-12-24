@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothClock, countdown, confirmDelay } from '../src/plugins/calm-time.ts';
 import { parseSession, explicitTripLink } from '../src/plugins/trip-session.ts';
+import { atFor, dateFor, whenFromUrl } from '../src/plugins/when.ts';
 import { bufferedLeaveAt } from '../../api/src/walk-buffer.ts';
 
 test('access buffer includes slower walking and two minutes, preserving transfers', () => {
@@ -23,6 +24,15 @@ test('a changed delay requires two matching updates', () => {
   s = confirmDelay(s, 60); assert.equal(s.value, 0);
   s = confirmDelay(s, 90); assert.equal(s.value, 0);
   s = confirmDelay(s, 90); assert.equal(s.value, 90);
+});
+test('wall-clock planning is DST-correct in New York', () => {
+  assert.equal(atFor('2026-03-08', '01:30') - atFor('2026-03-08', '03:30'), -3600);
+  assert.equal(atFor('2026-11-01', '00:30') - atFor('2026-11-01', '02:30'), -3 * 3600);
+  assert.equal(dateFor(atFor('2026-11-01', '23:45')), '2026-11-01');
+});
+test('the seven-day URL state round-trips a picked date', () => {
+  const w = whenFromUrl('?when=depart&time=08%3A45&date=2026-12-27');
+  assert.deepEqual(w, { mode: 'depart', time: '08:45', date: '2026-12-27' });
 });
 test('session is versioned, expires, validates input, and links take precedence', () => {
   const s = {version:2, updatedAt:1000, from:null, to:null, when:{mode:'now',time:''}, itinerary:null, active:null, screen:'map'};

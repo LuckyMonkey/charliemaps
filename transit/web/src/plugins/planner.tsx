@@ -20,6 +20,7 @@ import { againFrom, againTo, dayText, loadHistory, minutesOf, planTime, recordEn
 import { TripDing } from './ding';
 import { departTime, matchShared, sendLink, sharedAtLoad, shareQuery, shareUrl } from './triplink';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
+import { atFor, dateFor, dayLabel, whenFromUrl } from './when';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
 type Place = { id: string; name: string; lat: number; lon: number };
@@ -39,27 +40,19 @@ type LiveLeg = {
 type Live = { live: boolean; asOf: number | null; legs: LiveLeg[]; leaveAt?: number };
 type SearchResult = { type: 'station' | 'stop' | 'route'; id: string; name: string; detail: string; lines: { color: string; mode: string }[] };
 
-export type When = { mode: 'now' | 'depart' | 'arrive'; time: string };
+export type When = { mode: 'now' | 'depart' | 'arrive'; time: string; date: string };
 
 // ---- small helpers ------------------------------------------------------------------------------------------
-export const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const TZ = 'America/New_York';
+export const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
 export const mins = (s: number) => (s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
 const nowS = () => Math.floor(Date.now() / 1000);
 const FACILITY = new Set(['ELEVATOR_CLOSURE', 'ESCALATOR_CLOSURE', 'ACCESS_ISSUE', 'FACILITY_ISSUE', 'PARKING_ISSUE', 'PARKING_CLOSURE', 'BIKE_ISSUE', 'STATION_ISSUE']);
 const isBus = (l: RideLeg) => vehicleWord(l) === 'bus';
 
-/** "08:45" today as epoch seconds; a time more than 12 h past means tomorrow. */
-export function todayAt(hhmm: string): number {
-  const [h, m] = hhmm.split(':').map(Number);
-  const d = new Date();
-  d.setHours(h, m, 0, 0);
-  let t = Math.floor(d.getTime() / 1000);
-  if (t < nowS() - 12 * 3600) t += 86400;
-  return t;
-}
-
 /** "Leave in 6 min", "Leave now", "Leave at 8:12". */
-export function leaveText(leaveAt: number, now: number) {
+export function leaveText(leaveAt: number, now: number, today = true) {
+  if (!today) return `Leave at ${clock(leaveAt)}`;
   const m = Math.round((leaveAt - now) / 60);
   if (m <= 0) return m < -1 ? `Left ${clock(leaveAt)}` : 'Leave now';
   return m < 60 ? `Leave in ${m} min` : `Leave at ${clock(leaveAt)}`;
@@ -87,7 +80,9 @@ export function planUrl(a: PlaceRef, b: PlaceRef, when: When, count = 4) {
   const q = new URLSearchParams({ from: a.id, to: b.id, count: String(count) });
   if (when.mode !== 'now' && when.time) {
     q.set('mode', when.mode === 'arrive' ? 'arrive' : 'depart');
-    q.set('at', String(todayAt(when.time)));
+    let at = atFor(when.date, when.time);
+    if (!when.date && at < nowS() - 12 * 3600) at += 86400;
+    q.set('at', String(at));
   }
   return `api/v1/plan?${q}`;
 }
@@ -120,7 +115,7 @@ export function Planner(ctx: PluginContext) {
   // Opened from a shared trip link: plan that departure, then open the itinerary that rides the same trips.
   const [shared, setShared] = useState(sharedAtLoad);
   const [sharedNote, setSharedNote] = useState<string | null>(null);
-  const [when, setWhen] = useState<When>(initial?.when ?? (sharedAtLoad && sharedAtLoad.dep > nowS() ? { mode: 'depart', time: departTime(sharedAtLoad.dep) } : { mode: 'now', time: '' }));
+  const [when, setWhen] = useState<When>(() => initial?.when ? { ...initial.when, date: initial.when.date ?? '' } : whenFromUrl(location.search) ?? (sharedAtLoad && sharedAtLoad.dep > nowS() ? { mode: 'depart', time: departTime(sharedAtLoad.dep), date: dateFor(sharedAtLoad.dep) } : { mode: 'now', time: '', date: '' }));
   const [chosen, setChosen] = useState<Itinerary | null>(initial?.screen === 'steps' ? initial.itinerary : null);
   const [active, setActive] = useState<ActiveTrip | null>(() => initial ? initial.active : !new URLSearchParams(location.search).has('a') && !new URLSearchParams(location.search).has('b') ? loadActiveTrip(nowS()) : null);
   const [go, setGo] = useState(() => initial ? initial.screen === 'go' : !new URLSearchParams(location.search).has('a') && !new URLSearchParams(location.search).has('b') && !!loadActiveTrip(nowS()));
@@ -129,8 +124,15 @@ export function Planner(ctx: PluginContext) {
   const plan = usePlan(sel.a, sel.b, when);
   const now = useNow(15_000);
   const trips = useTrips(me?.signedIn ?? false);
-  const selection = useRef([sel.a?.id, sel.b?.id, when.mode, when.time].join('|'));
-  useEffect(() => { const key = [sel.a?.id, sel.b?.id, when.mode, when.time].join('|'); if (selection.current !== key) { selection.current = key; setChosen(null); } }, [sel.a?.id, sel.b?.id, when.mode, when.time]);
+  const selection = useRef([sel.a?.id, sel.b?.id, when.mode, when.time, when.date].join('|'));
+  useEffect(() => { const key = [sel.a?.id, sel.b?.id, when.mode, when.time, when.date].join('|'); if (selection.current !== key) { selection.current = key; setChosen(null); } }, [sel.a?.id, sel.b?.id, when.mode, when.time, when.date]);
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (when.mode === 'now') { q.delete('when'); q.delete('time'); q.delete('date'); }
+    else { q.set('when', when.mode); q.set('time', when.time); if (when.date) q.set('date', when.date); else q.delete('date'); }
+    const url = `${location.pathname}${q.toString() ? `?${q}` : ''}${location.hash}`;
+    if (url !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', url);
+  }, [when]);
   useEffect(() => { const refresh = () => { if (!loadActiveTrip(nowS())) { setActive(null); setGo(false); } }; window.addEventListener('cm-active-trip', refresh); return () => window.removeEventListener('cm-active-trip', refresh); }, []);
   const onScreen = !!active && (go || showActiveSteps);
   useEffect(() => { window.dispatchEvent(new CustomEvent('cm-go-visibility', { detail: onScreen })); return () => { window.dispatchEvent(new CustomEvent('cm-go-visibility', { detail: false })); }; }, [onScreen]);
@@ -190,9 +192,9 @@ export function Planner(ctx: PluginContext) {
       {!sel.a && !sel.b && <button className="cm-hello" onClick={() => setPicking('b')}><Ribbons /><span>Where to?</span></button>}
       {!sel.a && !sel.b && me?.signedIn && <NextCommutes trips={trips.list} now={now} onOpen={t => {
         actions.setPlaces(placeOf(t.from), placeOf(t.to));
-        if (t.arriveBy) setWhen({ mode: 'arrive', time: t.arriveBy });
+        if (t.arriveBy) setWhen({ mode: 'arrive', time: t.arriveBy, date: '' });
       }} />}
-      {!sel.a && !sel.b && <TripHistory now={now} onPlan={(from, to, minutes) => { actions.setPlaces(from, to); setWhen({ mode: 'depart', time: planTime(minutes) }); }} />}
+      {!sel.a && !sel.b && <TripHistory now={now} onPlan={(from, to, minutes) => { actions.setPlaces(from, to); setWhen({ mode: 'depart', time: planTime(minutes), date: '' }); }} />}
 
       {sel.a && sel.b && <>
         {plan.loading && !plan.its.length && <p className="muted">Planning…</p>}
@@ -200,10 +202,13 @@ export function Planner(ctx: PluginContext) {
           ? 'One of the places is not in the timetable.' : 'No trip found. Try another time.'}</p>}
         {!plan.loading && !plan.error && !plan.its.length && <p className="notice warn">No trip in the next few hours.</p>}
         {sharedNote && it === null && <p className="notice warn">{sharedNote}</p>}
-        {it === null && <ol className="cm-cards">
-          {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} onOpen={() => setChosen(o)} /></li>)}
-        </ol>}
-        {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} share onBack={() => setChosen(null)} onGo={() => { const next: ActiveTrip = { version: 1, itinerary: it, from: sel.a!, to: sel.b!, startedAt: nowS() }; recordStart(it, sel.a!, sel.b!, nowS()); try { if (!active || rideKey(active.itinerary) !== rideKey(it)) localStorage.removeItem(rideKey(it)); /* same trip you are on: keep where you are */ } catch { /* unavailable */ } saveActiveTrip(next); setActive(next); setChosen(null); setShowActiveSteps(false); setGo(true); }} onSaved={trips.reload} />}
+        {it === null && <>
+          {when.mode !== 'now' && <h3 className="cm-plan-day">{dayLabel(when.date || dateFor(plan.its[0]?.dep ?? now))}</h3>}
+          <ol className="cm-cards">
+          {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} today={when.mode === 'now' || (when.date || dateFor(o.dep)) === dateFor(now)} onOpen={() => setChosen(o)} /></li>)}
+          </ol>
+        </>}
+        {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} share liveAllowed={when.mode === 'now' || (when.date || dateFor(it.dep)) === dateFor(now)} onBack={() => setChosen(null)} onGo={() => { const next: ActiveTrip = { version: 1, itinerary: it, from: sel.a!, to: sel.b!, startedAt: nowS() }; recordStart(it, sel.a!, sel.b!, nowS()); try { if (!active || rideKey(active.itinerary) !== rideKey(it)) localStorage.removeItem(rideKey(it)); /* same trip you are on: keep where you are */ } catch { /* unavailable */ } saveActiveTrip(next); setActive(next); setChosen(null); setShowActiveSteps(false); setGo(true); }} onSaved={trips.reload} />}
       </>}
     </section>
   );
@@ -398,11 +403,20 @@ function PlaceSearch({ net, onPick, onLine }: { net: Network; onPick: (p: PlaceR
 }
 
 function WhenPicker({ when, onChange }: { when: When; onChange: (w: When) => void }) {
+  const [end, setEnd] = useState('');
+  useEffect(() => { getJson<{ end?: string }>('api/v1/feed').then(d => setEnd(d.end ? `${d.end.slice(0, 4)}-${d.end.slice(4, 6)}-${d.end.slice(6)}` : '')).catch(() => undefined); }, []);
+  const today = dateFor(nowS());
+  const dates = Array.from({ length: 7 }, (_, i) => {
+    const t = atFor(today, '12:00') + i * 86400;
+    return dateFor(t);
+  }).filter(d => !end || d <= end);
   const set = (mode: When['mode']) => {
-    if (mode === 'now') { onChange({ mode, time: '' }); return; }
-    const d = new Date(Date.now() + 15 * 60_000);
-    const time = when.time || `${String(d.getHours()).padStart(2, '0')}:${String(Math.ceil(d.getMinutes() / 5) * 5 % 60).padStart(2, '0')}`;
-    onChange({ mode, time });
+    if (mode === 'now') { onChange({ mode, time: '', date: '' }); return; }
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date((nowS() + 15 * 60) * 1000)).map(x => [x.type, x.value]));
+    const rounded = Math.ceil(+parts.minute / 5) * 5;
+    const time = when.time || `${String((+parts.hour + Math.floor(rounded / 60)) % 24).padStart(2, '0')}:${String(rounded % 60).padStart(2, '0')}`;
+    onChange({ mode, time, date: when.date });
   };
   return (
     <div className="cm-when" role="group" aria-label="When">
@@ -412,7 +426,15 @@ function WhenPicker({ when, onChange }: { when: When; onChange: (w: When) => voi
         </button>
       ))}
       {when.mode !== 'now' && (
-        <input type="time" value={when.time} onChange={e => onChange({ ...when, time: e.target.value })} aria-label="Time" />
+        <div className="cm-when-picked">
+          <input type="time" value={when.time} onChange={e => onChange({ ...when, time: e.target.value })} aria-label="Time" />
+          <div className="cm-day-strip" role="group" aria-label="Day">
+            {dates.map((date, i) => <button key={date} type="button" className={`btn small${(when.date || today) === date ? ' primary' : ''}`} onClick={() => onChange({ ...when, date: date === today ? '' : date })}>
+              {i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : (() => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', day: 'numeric' }).formatToParts(new Date(atFor(date, '12:00') * 1000)).map(x => [x.type, x.value])); return `${p.weekday} ${p.day}`; })()}
+            </button>)}
+            <label className="cm-date-pick">Pick a date <input type="date" min={today} max={end || undefined} value={when.date} onChange={e => onChange({ ...when, date: e.target.value === today ? '' : e.target.value })} /></label>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -429,13 +451,13 @@ function LegChip({ leg }: { leg: Leg }) {
   return <span className={`cm-chip${bus ? ' bus' : ''}`} style={bus ? undefined : { background: leg.color, color: leg.text }}>{bus ? '🚌 ' : ''}{name}</span>;
 }
 
-function ItineraryCard({ it, now, onOpen }: { net: Network; it: Itinerary; now: number; onOpen: () => void }) {
+function ItineraryCard({ it, now, today, onOpen }: { net: Network; it: Itinerary; now: number; today: boolean; onOpen: () => void }) {
   const leave = it.leaveAt ?? it.dep;
   const shuttle = it.legs.find((l): l is RideLeg => l.kind === 'ride' && !!l.shuttle);
   return (
     <button className="cm-card" onClick={onOpen}>
       <span className="cm-card-top">
-        <b className="cm-leave">{leaveText(leave, now)}</b>
+        <b className="cm-leave">{leaveText(leave, now, today)}</b>
         <span className="cm-dur">{mins(it.duration)}</span>
       </span>
       <span className="cm-card-times">{clock(it.dep)} – {clock(it.arr)}{it.transfers ? ` · ${it.transfers} change${it.transfers > 1 ? 's' : ''}` : ' · direct'}</span>
@@ -446,10 +468,11 @@ function ItineraryCard({ it, now, onOpen }: { net: Network; it: Itinerary; now: 
 }
 
 // ---- one trip, step by step ---------------------------------------------------------------------------------
-function useLive(it: Itinerary | null) {
+function useLive(it: Itinerary | null, enabled = true) {
   const [live, setLive] = useState<Live | null>(null);
   useEffect(() => {
     setLive(null);
+    if (!enabled) return;
     const rides = it?.legs.filter((l): l is RideLeg => l.kind === 'ride') ?? [];
     if (!rides.length) return;
     const q = rides.map(l => [l.trip, l.from.id, l.to.id, l.dep, l.arr, l.route].join('|')).join(',');
@@ -461,7 +484,7 @@ function useLive(it: Itinerary | null) {
     check();
     const t = window.setInterval(check, 30_000);
     return () => { alive = false; clearInterval(t); };
-  }, [it]);
+  }, [it, enabled]);
   return live;
 }
 
@@ -478,11 +501,11 @@ function ShareButton({ it, from, to, className }: { it: Itinerary; from: PlaceRe
   return <button className={className} onClick={send} aria-live="polite">{said || '↗ Share'}</button>;
 }
 
-function TripSteps({ net, it, me, from, to, share, onBack, onGo, onSaved }: {
+function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, onGo, onSaved }: {
   net: Network; it: Itinerary; me: PluginContext['me']; from: PlaceRef | null; to: PlaceRef | null; share?: boolean;
-  onBack: () => void; onGo: () => void; onSaved: () => void;
+  liveAllowed?: boolean; onBack: () => void; onGo: () => void; onSaved: () => void;
 }) {
-  const live = useLive(it);
+  const live = useLive(it, liveAllowed);
   const now = useNow(15_000);
   const [saving, setSaving] = useState(false);
   let rideNo = -1;
@@ -494,10 +517,10 @@ function TripSteps({ net, it, me, from, to, share, onBack, onGo, onSaved }: {
         <span className="cm-trip-actions">
           {share && <ShareButton it={it} from={from} to={to} className="btn small" />}
           {me?.signedIn && from && to && <button className="btn small" onClick={() => setSaving(s => !s)}>☆ Save</button>}
-          <button className="btn small primary" onClick={onGo}>Go</button>
+          {liveAllowed && <button className="btn small primary" onClick={onGo}>Go</button>}
         </span>
       </div>
-      <p className="cm-trip-leave"><b>{leaveText(leave, now)}</b> · Leave {clock(leave)}{it.legs.some(l => l.kind === 'ride') ? ' · 2 min to spare at the stop' : ''} · arrive {clock(it.arr)} · {mins(it.duration)}</p>
+      <p className="cm-trip-leave"><b>{leaveText(leave, now, liveAllowed)}</b> · Leave {clock(leave)}{it.legs.some(l => l.kind === 'ride') ? ' · 2 min to spare at the stop' : ''} · arrive {clock(it.arr)} · {mins(it.duration)}</p>
       {saving && from && to && <SaveTrip from={from} to={to} arrive={it.arr} onDone={() => { setSaving(false); onSaved(); }} />}
       <ol className="cm-legs">
         {it.legs.map((leg, i) => {
@@ -680,7 +703,7 @@ function NextCommutes({ trips, now, onOpen }: { trips: SavedTrip[]; now: number;
 function CommuteCard({ trip, now, onOpen }: { trip: SavedTrip; now: number; onOpen: () => void }) {
   const [it, setIt] = useState<Itinerary | null | undefined>(undefined);
   useEffect(() => {
-    const when: When = trip.arriveBy && todayAt(trip.arriveBy) > nowS() ? { mode: 'arrive', time: trip.arriveBy } : { mode: 'now', time: '' };
+    const when: When = trip.arriveBy && atFor(dateFor(nowS()), trip.arriveBy) > nowS() ? { mode: 'arrive', time: trip.arriveBy, date: '' } : { mode: 'now', time: '', date: '' };
     getJson<{ itineraries?: Itinerary[] }>(planUrl(placeOf(trip.from), placeOf(trip.to), when, 1))
       .then(d => setIt(d.itineraries?.[0] ?? null)).catch(() => setIt(null));
   }, [trip.id, Math.floor(now / 300)]); // eslint-disable-line react-hooks/exhaustive-deps

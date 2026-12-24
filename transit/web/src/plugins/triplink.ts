@@ -3,6 +3,7 @@
 // A "Your location" end is never put in a link: it becomes the stop where the trip boards (or leaves the last ride).
 import type { Itinerary, RideLeg } from './planner';
 import type { PlaceRef } from './registry';
+import { dateFor } from './when.ts';
 
 export type SharedTrip = { trips: string[]; dep: number };
 
@@ -22,6 +23,7 @@ export function shareQuery(it: Itinerary, from: PlaceRef | null, to: PlaceRef | 
   if (a && b && r.length && (a === from || r[0].from.id === a.id) && (b === to || r[r.length - 1].to.id === b.id)) {
     q.set('trip', r.map(l => l.trip).join('~'));
     q.set('dep', String(it.dep));
+    q.set('date', dateFor(it.dep));
   }
   return q;
 }
@@ -49,7 +51,7 @@ export function matchShared(its: Itinerary[], s: SharedTrip): Itinerary | null {
  * leave (the walk and the 2 minutes to spare come first), so planning from the train itself would miss it. */
 export function departTime(dep: number): string {
   const d = new Date((dep - 600) * 1000);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 }
 
 /** Share sheet where there is one (phones), else the clipboard. */

@@ -105,6 +105,7 @@ function writeUrl(sel: Sel, view: View | null, push: boolean) {
   // a chosen trip (?trip=&dep=, see plugins/share.ts) stays in the address while From and To stay the same
   const cur = new URLSearchParams(location.search);
   if (cur.get('a') === q.get('a') && cur.get('b') === q.get('b')) for (const k of ['trip', 'dep']) { const v = cur.get(k); if (v) q.set(k, v); }
+  for (const k of ['when', 'time', 'date']) { const v = cur.get(k); if (v) q.set(k, v); }
   const url = `${location.pathname}${q.toString() ? `?${q}` : ''}`;
   if (url === `${location.pathname}${location.search}`) return;
   (push ? history.pushState : history.replaceState).call(history, null, '', url);

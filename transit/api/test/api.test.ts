@@ -83,7 +83,7 @@ test('share expiry, recipients, and rate limit', async () => {
 });
 
 test('planner uses the real winter feed', async () => {
-  process.env.TRANSIT_DATA_DIR = '/home/fridge/work/.cm-gtfs/out';
+  process.env.TRANSIT_DATA_DIR ||= '/home/fridge/work/.cm-gtfs/out';
   const { planRequest } = await import('../src/planner.js');
   const { serverIndex } = await import('../src/schedule.js');
   const stopParent = serverIndex()?.stopParent ?? {};
@@ -108,4 +108,21 @@ test('planner uses the real winter feed', async () => {
     stopParent,
   });
   assert.ok(!('error' in arrive) && arrive.itineraries.length > 0 && arrive.itineraries[0].arr <= at + 3600);
+});
+
+test('planner uses the requested service day and Christmas exceptions', async () => {
+  const { planRequest } = await import('../src/planner.js');
+  const at = (date: string) => Math.floor(Date.parse(`${date}T14:00:00Z`) / 1000); // 9:00 a.m. EST
+  const firstRide = (x: any) => x.itineraries[0].legs.find((l: any) => l.kind === 'ride')?.trip;
+  const options = { from: 'place-orhte', to: 'place-pktrm', count: 1, stopParent: {} };
+  const weekday = planRequest({ ...options, at: at('2026-12-18') });
+  const saturday = planRequest({ ...options, at: at('2026-12-19') });
+  assert.ok(!('error' in weekday) && !('error' in saturday));
+  assert.notEqual(firstRide(weekday), firstRide(saturday), 'Friday and Saturday must scan different service');
+
+  // This feed contains ChristmasDay-NewYearsDay added on 2026-12-25 and weekday services removed that day.
+  const beforeChristmas = planRequest({ ...options, at: at('2026-12-24') });
+  const christmas = planRequest({ ...options, at: at('2026-12-25') });
+  assert.ok(!('error' in beforeChristmas) && !('error' in christmas));
+  assert.notEqual(firstRide(beforeChristmas), firstRide(christmas), 'Christmas calendar exceptions must change the result');
 });

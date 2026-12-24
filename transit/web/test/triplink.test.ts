@@ -9,8 +9,8 @@ const it = { dep: 1000, arr: 1700, duration: 700, transfers: 1, legs: [ride('T1'
 const st = (p: typeof A) => ({ id: p.id, name: p.name, kind: 'station' as const });
 
 test('a link carries places, the ride trip ids and the departure', () => {
-  assert.equal(shareQuery(it, st(A), st(B)).toString(), 'a=p%3Aplace-alfcl&b=p%3Aplace-astao&trip=T1%7ET2&dep=1000');
-  assert.equal(shareUrl(it, st(A), st(B), 'https://x/transit/'), 'https://x/transit/?a=p%3Aplace-alfcl&b=p%3Aplace-astao&trip=T1%7ET2&dep=1000');
+  assert.equal(shareQuery(it, st(A), st(B)).toString(), 'a=p%3Aplace-alfcl&b=p%3Aplace-astao&trip=T1%7ET2&dep=1000&date=1969-12-31');
+  assert.equal(shareUrl(it, st(A), st(B), 'https://x/transit/'), 'https://x/transit/?a=p%3Aplace-alfcl&b=p%3Aplace-astao&trip=T1%7ET2&dep=1000&date=1969-12-31');
 });
 
 test('your location never goes into a link: the boarding stop takes its place', () => {
