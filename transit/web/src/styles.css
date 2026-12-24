@@ -928,3 +928,11 @@ body:has(.cm-picker) .cm-share-fab { display: none; }
 @media (min-width: 760px) { .cm-st { grid-template-columns: minmax(0, 1fr) 260px; align-items: start; } .cm-st figcaption { grid-column: 1 / -1; } }
 .cm-st-demo { max-width: 1000px; margin: 12px auto; padding: 0 12px; }
 @media (max-width: 600px) { .cm-st-stage { aspect-ratio: 4 / 3; } .cm-st-label { font-size: 11px; } }
+/* the station you're walking to (plugins/station/scene.tsx), drawn over the street in the same 420 x 196 stage */
+.cm-bus-stage .cm-scene { position: absolute; inset: 0; width: 420px; height: 196px; z-index: 1; overflow: visible; }
+.cm-bus-stage .cm-walker { z-index: 3; }
+.cm-walk-running .cm-scene-pass > g { animation: cm-scene-pass 7s linear infinite; }
+.cm-walk-running .cm-scene-tram > g { animation: cm-scene-tram 9s ease-in-out infinite; }
+@keyframes cm-scene-pass { from { transform: translate(-200px, 30px); } to { transform: translate(560px, 30px); } }
+@keyframes cm-scene-tram { 0% { transform: translate(470px, 128px); } 35%, 70% { transform: translate(150px, 128px); } 100% { transform: translate(-200px, 128px); } }
+@media (prefers-reduced-motion: reduce) { .cm-walk-running .cm-scene-pass > g, .cm-walk-running .cm-scene-tram > g { animation: none; } }

@@ -60,3 +60,9 @@ test('signs are short and name where you are going', async () => {
   assert.equal(signText('Causeway St, TD Garden, Commuter Rail, Amtrak, Green Line - All Trains | Buses', 'Commuter Rail'), 'Commuter Rail, Amtrak');
   assert.equal(signText('Washington St, Milk St', 'Blue Line'), 'Washington St, Milk St');
 });
+test('the walking scene picks the station kind from the platform level', async () => {
+  const { sceneKind } = await import('../src/plugins/station/scene-kind.ts');
+  assert.equal(sceneKind(state, 'place-state', 'Orange', 'subway', 'Oak Grove'), 'under');
+  assert.equal(sceneKind(null, 'place-sthld', 'Green-B', 'subway', 'Boston College'), 'street');
+  assert.equal(sceneKind(state, 'place-state', 'Red', 'subway', 'Alewife'), 'street', 'no such platform: a plain stop');
+});

@@ -10,8 +10,11 @@ export function RideDemo({ mode, phase }: { mode: string; phase: string }) {
     { id: 'place-masta', name: 'Massachusetts Avenue', lat: 42.3415, lon: -71.083 },
     { id: 'place-ogmnl', name: 'Oak Grove', lat: 42.4367, lon: -71.071 },
   ];
+  // walk demo at a real station: &wst=place-chmnl&wname=Charles/MGH&wroute=Red&wcolor=%23da291c&wtoward=Alewife
+  const q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search), wst = q.get('wst');
+  if (wst) { stops[0] = { ...stops[0], id: wst, name: q.get('wname') || wst }; stops[1] = stops[0]; }
   const bus = mode === 'bus';
-  const leg: RideLeg = { kind:'ride', route:bus ? '111' : 'Orange', routeName:bus ? '111' : 'Orange Line', short:bus ? '111' : '', mode:bus ? 'bus' : 'subway', color:bus ? '#FFC72C' : '#ed8b00', text:bus ? '#000' : '#fff', trip:'demo', headsign:'Oak Grove', from:stops[0], to:stops[3], dep:now-60, arr:now+900, stops };
+  const leg: RideLeg = { kind:'ride', route:bus ? '111' : q.get('wroute') || 'Orange', routeName:bus ? '111' : `${q.get('wroute') || 'Orange'} Line`, short:bus ? '111' : '', mode:bus ? 'bus' : 'subway', color:bus ? '#FFC72C' : q.get('wcolor') || '#ed8b00', text:bus ? '#000' : '#fff', trip:'demo', headsign:q.get('wtoward') || 'Oak Grove', from:stops[0], to:stops[3], dep:now-60, arr:now+900, stops };
   const walk = {kind:'walk' as const, from:stops[0], to:stops[1], dep:now-60, arr:now+300, seconds:360};
   const it: Itinerary = { dep:now-60, arr:now+900, duration:960, transfers:0, legs:mode === 'walk' ? [walk, leg] : [leg] };
   const lines = [
