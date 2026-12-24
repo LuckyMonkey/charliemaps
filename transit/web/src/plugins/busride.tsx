@@ -3,6 +3,22 @@ import { Mark } from '../Brand';
 import type { RideLeg } from './planner';
 import type { Place, RidePhase } from './ridestate';
 
+/** The street scenes are one fixed 420 x 230 picture scaled to the card's width, so a phone and a desktop show the
+ *  same street: buildings, bus, sign and walker keep their sizes to each other (owner: "the bus stop proportions are
+ *  all fucked because of the responsive scaling"). */
+export const SCENE_W = 420;
+export function useSceneScale() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const fit = () => el.style.setProperty('--s', String(el.clientWidth / SCENE_W));
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect();
+  }, []);
+  return ref;
+}
+
 /** A few repeated, static SVG shapes; only their enclosing layers are animated. */
 export function Street() {
   return <svg viewBox="0 0 600 150" preserveAspectRatio="none" aria-hidden="true">
@@ -39,14 +55,15 @@ export function BusRide({ leg, stop, phase, frequent, eta }: { leg: RideLeg; sto
     return () => { observer.disconnect(); document.removeEventListener('visibilitychange', update); };
   }, []);
   void eta;
+  const scene = useSceneScale();
   const moving = phase.phase !== 'this-is';
   const heading = phase.phase === 'this-is' ? 'This is' : phase.phase === 'approaching' ? 'Approaching' : 'Next stop';
   return <section ref={ref} className={`cm-bus-card cm-bus-${phase.phase}${moving && visible ? ' cm-bus-running' : ''}`} aria-label={`${heading} ${stop.name}`}>
     <div className="cm-bus-title"><span>{heading}</span><strong aria-live="polite">{stop.name}</strong></div>
-    <div className="cm-bus-scene" aria-hidden="true">
+    <div className="cm-bus-scene" ref={scene} aria-hidden="true"><div className="cm-bus-stage">
       <div className="cm-bus-layer cm-bus-back"><Street/><Street/></div><div className="cm-bus-layer cm-bus-foreground" aria-hidden="true"><svg viewBox="0 0 600 150"><g fill="#6e9b78"><circle cx="120" cy="130" r="20"/><circle cx="300" cy="133" r="19"/><circle cx="510" cy="130" r="22"/></g></svg><svg viewBox="0 0 600 150"><g fill="#6e9b78"><circle cx="120" cy="130" r="20"/><circle cx="300" cy="133" r="19"/><circle cx="510" cy="130" r="22"/></g></svg></div><div className="cm-bus-ground"/>
       <StopSign leg={leg} stop={stop} frequent={frequent}/>
       <svg className="cm-bus-vehicle" viewBox="0 0 210 90"><g className="cm-bus-bob"><path d="M10 18Q10 8 22 8H175Q195 8 201 29L204 65H8z" fill="#f9b428" stroke="#262b30" strokeWidth="3"/><path d="M22 17h142v24H22zM171 17h10q10 0 13 24h-23z" fill="#b5dce2"/><path d="M10 49h192v7H10z" fill="#fff"/><circle cx="45" cy="65" r="13" fill="#2b3034"/><circle cx="168" cy="65" r="13" fill="#2b3034"/><g transform="translate(45 65)"><g className="cm-bus-wheel"><circle r="6" fill="#ddd"/><path d="M-6 0H6M0-6V6" stroke="#777"/></g></g><g transform="translate(168 65)"><g className="cm-bus-wheel"><circle r="6" fill="#ddd"/><path d="M-6 0H6M0-6V6" stroke="#777"/></g></g></g></svg>
-    </div>
+    </div></div>
   </section>;
 }

@@ -878,3 +878,32 @@ body:has(.cm-picker) .cm-share-fab { display: none; }
   body.cm .cm-go .k-foot:has(.cm-ding-note) { flex-wrap: wrap; }
   html body.cm .cm-go .k-foot button.k-back, html body.cm .cm-go .k-foot button.k-cancel { flex: 1 1 auto; min-width: 0; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: calc(14px * var(--cm-text-scale)); }
 }
+
+/* ---- fixed to the real thing (owner: "have it fixed to the size of the actual train photo, measure that tv") ----
+   The in-car screen, measured from the owner's photo (Orange Line, "THIS IS Oak Grove"): about 1240 x 685, so
+   1.81 : 1; head 27 %, line band 11 %, connections 47 %, marquee 15 % of the height. Every size inside comes from the
+   screen's own width (cqw), so a 360 px phone and a desktop show the same screen, only smaller. */
+.cm-ride { container-type: inline-size; aspect-ratio: 1240 / 685; display: grid; grid-template-rows: 27fr 11fr 47fr 15fr; border-radius: 8px; }
+.cm-ride-head { min-height: 0; padding: 0 4cqw; gap: 3cqw; }
+.cm-ride-change { min-width: 0; flex: 1; }
+.cm-ride-head small { font-size: 3.4cqw; letter-spacing: .05em; line-height: 1.1; }
+.cm-ride-head b { font-size: 7.3cqw; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; letter-spacing: -.01em; }
+.cm-ride-step { width: 5.6cqw; height: 5.6cqw; }
+.cm-ride-band { min-height: 0; padding: 0 4cqw; font-size: 3.4cqw; letter-spacing: .04em; }
+.cm-ride-body { min-height: 0; overflow: hidden; padding: 2.2cqw 4cqw 0; }
+.cm-ride-body > small { font-size: 2.9cqw; letter-spacing: .07em; }
+.cm-ride-body > small.cm-ride-none { margin-top: 1.6cqw; font-size: 3.4cqw; }
+.cm-ride-pills { gap: 1.6cqw; margin-top: 1.8cqw; flex-wrap: nowrap; }
+.cm-ride-pills span { height: 5.2cqw; padding: 0 2.4cqw; border-radius: 2.6cqw; font-size: 3.6cqw; }
+.cm-ride-marquee { height: auto; min-height: 0; display: flex; align-items: center; font-size: 5cqw; line-height: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .cm-ride-marquee { white-space: nowrap; padding: 0 4cqw; line-height: 1; }
+  .cm-ride-marquee > div { display: block; overflow: hidden; text-overflow: ellipsis; }
+}
+/* the street scenes (bus ride, walking): one 420 x 230 picture scaled to the card's width (busride.tsx useSceneScale) */
+.cm-bus-scene, .cm-go .cm-bus-scene { height: auto; aspect-ratio: 420 / 230; }
+.cm-bus-stage { position: absolute; left: 0; top: 0; width: 420px; height: 230px; transform-origin: 0 0; transform: scale(var(--s, 1)); }
+.cm-bus-vehicle { width: 190px; max-width: none; left: 12%; }
+.cm-bus-stage .cm-bus-sign { bottom: 30px; transform: scale(.4); }   /* the same sign size on every card: a real stop sign is about a third of a three-storey front */
+.cm-bus-stage .cm-walker { width: 34px; height: 72px; bottom: 30px; }   /* a person beside a house, not as tall as it */
+.cm-bus-stage .cm-walk-station { height: 84px; bottom: 33px; }

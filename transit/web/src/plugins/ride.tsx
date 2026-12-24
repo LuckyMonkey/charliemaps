@@ -46,7 +46,7 @@ export function RideCard({ net, aboard, phase, demo: _demo = false, eta }: { net
   }, [pills]);
   useEffect(() => {
     const el = nameRef.current; if (!el) return;
-    const fit = () => { const b = el.querySelector('b'); if (!b) return; b.style.fontSize = '7.4cqw'; const scale = Math.max(.6, Math.min(1, el.clientWidth / (b.scrollWidth || 1))); b.style.fontSize = `${scale * 7.4}cqw`; };
+    const fit = () => { const b = el.querySelector('b'); if (!b) return; b.style.fontSize = '7.3cqw'; const scale = Math.max(.6, Math.min(1, el.clientWidth / (b.scrollWidth || 1))); b.style.fontSize = `${scale * 7.3}cqw`; };
     fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect();
   }, [stop.name, step]);
   const name = stop.name;
