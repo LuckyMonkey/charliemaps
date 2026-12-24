@@ -578,6 +578,8 @@ function Dots({ r }: { r: Result }) {
   return <span className="cm-dots" aria-hidden="true">{colors.slice(0, 5).map(c => <span key={c} className="cm-d" style={{ background: c }} />)}</span>;
 }
 
+/** Charlie Maps' own search: it looks down into stations, stops and lines only, never up into the rest of fridge.run
+ *  (owner 2026-12-23; wiki dev:search). */
 function BarSearch({ onChoose, next }: { onChoose: (r: Result) => void; next: 'A' | 'B' }) {
   const host = document.getElementById('cm-bar-search');
   const [q, setQ] = useState('');
@@ -627,9 +629,6 @@ function BarSearch({ onChoose, next }: { onChoose: (r: Result) => void; next: 'A
               : <span className="fsearch-detail">{r.detail}{r.lines.length && r.type !== 'route' ? ` · ${r.lines.slice(0, 8).map(miniLabel).join(', ')}` : ''}</span>}
           </a>
         </li>)}</ul>
-      </li>
-      <li className="fsearch-group"><div className="fsearch-app"><b>fridge.run</b></div>
-        <ul><li><a href={`https://go.fridge.run/search?s=${encodeURIComponent(q.trim())}`}><span className="fsearch-title">Search everything for “{q.trim()}”</span><span className="fsearch-type">→</span></a></li></ul>
       </li>
     </ul>}
   </form>, host);
