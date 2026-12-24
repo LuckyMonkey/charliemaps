@@ -41,6 +41,7 @@ test('station data serves the feed station files and rejects unsafe ids', async 
   await mkdir(path.join(root, 'stations'));
   await writeFile(path.join(root, 'stations', 'index.json'), '["place-state"]');
   await writeFile(path.join(root, 'stations', 'place-state.json'), '{"id":"place-state"}');
+  await writeFile(path.join(root, 'stations', 'place-NBM-0374.json'), '{"id":"place-NBM-0374"}');
   const handlers = new Map<string, (req: any, res: any) => any>();
   mountStationData({ get: (route: string, handler: any) => handlers.set(route, handler) } as any, () => root);
   const call = async (route: string, req: any) => {
@@ -59,6 +60,7 @@ test('station data serves the feed station files and rejects unsafe ids', async 
   assert.equal(index.headers['cache-control'], 'public, max-age=600');
   assert.equal(index.file, path.join(root, 'stations', 'index.json'));
   assert.equal((await call('/data/stations/:id.json', { params: { id: 'place-state' } })).statusCode, 200);
+  assert.equal((await call('/data/stations/:id.json', { params: { id: 'place-NBM-0374' } })).statusCode, 200);
   assert.equal((await call('/data/stations/:id.json', { params: { id: 'not-place' } })).statusCode, 404);
   assert.equal((await call('/data/stations/:id.json', { params: { id: 'place-../index' } })).statusCode, 404);
   assert.equal((await call('/data/stations/:id.json', { params: { id: 'place-missing' } })).statusCode, 404);

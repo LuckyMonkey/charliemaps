@@ -3,7 +3,7 @@
 import type { StationData } from './route';
 
 const BASE = import.meta.env?.BASE_URL ?? '/transit/';
-const STATION_ID = /^place-[a-z0-9-]+$/;
+const STATION_ID = /^place-[A-Za-z0-9-]+$/;   // commuter rail ids have capitals (place-NBM-0374)
 const stations = new Map<string, Promise<StationData | null>>();
 let index: Promise<Set<string>> | undefined;
 

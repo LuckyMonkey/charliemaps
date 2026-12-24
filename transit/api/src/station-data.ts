@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Application, Response } from 'express';
 
-const STATION_ID = /^place-[a-z0-9-]+$/;
+const STATION_ID = /^place-[A-Za-z0-9-]+$/;   // commuter rail ids have capitals (place-NBM-0374)
 
 export function mountStationData(app: Application, feedDir: () => string) {
   const send = (file: string, res: Response) => {
