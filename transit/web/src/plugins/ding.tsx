@@ -28,9 +28,9 @@ export function TripDing({ it, leave, tripKey }: { it: Itinerary; leave: number;
     window.addEventListener('cm-active-trip', ended);
     return () => window.removeEventListener('cm-active-trip', ended);
   }, [tripKey]);
-  const label = state === 'off' ? '🔔 Ding me' : state === 'push' ? '🔔 Dings on' : '🔔 Dings on (app open)';
+  const label = state === 'off' ? '🔔 Ding me' : '🔔 Dings on';   // 'app open' is said by the note and the title, so the button stays one line
   return <>
-    <button className="k-back cm-ding" aria-pressed={on} onClick={async () => { if (on) { disableDing(); setState('off'); } else setState(await enableDing()); }}>{label}</button>
+    <button className="k-back cm-ding" aria-pressed={on} title={state === 'push' || state === 'off' ? undefined : 'Dings ring while Charlie Maps is open'} onClick={async () => { if (on) { disableDing(); setState('off'); } else setState(await enableDing()); }}>{label}</button>
     {state === 'install' && <p className="cm-ding-note">To ring your iPhone when Charlie Maps is closed: Share → Add to Home Screen, open it from there, then tap Ding me.</p>}
     {state === 'denied' && <p className="cm-ding-note">Notifications are blocked for this site in your phone's settings. Charlie Maps still dings while it is open.</p>}
   </>;

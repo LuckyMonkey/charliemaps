@@ -857,3 +857,12 @@ body:has(.cm-picker) .cm-share-fab { display: none; }
 .k-foot:has(.cm-ding-note) { flex-wrap: wrap; }
 .cm-ding[aria-pressed="true"] { background: #fff4d0; }
 .cm-ding-note { flex-basis: 100%; margin: 6px 2px 0; font-size: 13px; line-height: 1.35; color: #555; }
+
+/* Go's bottom bar on phones (owner 2026-12-23: "Ding me" wrapped, the bar was bunched): every label on one line, each
+   button as wide as its words with the spare room shared out, the house button's corner kept clear; the Ding note takes
+   its own row underneath. */
+@media (max-width: 560px) {
+  body.cm .cm-go .k-foot { flex-wrap: nowrap; gap: 6px; padding-right: 56px; }
+  body.cm .cm-go .k-foot:has(.cm-ding-note) { flex-wrap: wrap; }
+  html body.cm .cm-go .k-foot button.k-back, html body.cm .cm-go .k-foot button.k-cancel { flex: 1 1 auto; min-width: 0; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: calc(14px * var(--cm-text-scale)); }
+}
