@@ -53,6 +53,15 @@ def number(value, default=0.0):
         return default
 
 
+def haversine(lat1, lon1, lat2, lon2):
+    """Approximate ground distance in metres; enough to mark a derived complex street walk."""
+    r = 6371000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(min(1.0, math.sqrt(a)))
+
+
 def line_of(stop):
     """'State - Orange Line - Forest Hills' -> ('Orange Line', 'Forest Hills'); platforms only."""
     parts = [p.strip() for p in (stop.get('stop_desc') or '').split(' - ')]
@@ -269,7 +278,12 @@ def main():
             return ''
         return stop['parent_station'] or (stop_id if stop.get('location_type') == '1' else '')
 
-    # Stations joined by a pathway share one graph (union-find over the stations each pathway touches).
+    try:
+        complexes = json.load(open(os.path.join(here, 'station-complexes.json')))
+    except FileNotFoundError:
+        complexes = []
+
+    # Stations joined by a pathway or an explicit named complex share one graph (union-find over station ids).
     parent = {}
     def find(x):
         parent.setdefault(x, x)
@@ -282,6 +296,10 @@ def main():
         a, b = station(p['from_stop_id']), station(p['to_stop_id'])
         if a and b:
             parent[find(a)] = find(b)
+    for c in complexes:
+        members = [m for m in c.get('members', []) if m in stops]
+        for m in members[1:]:
+            parent[find(members[0])] = find(m)
     for p in pathways:
         a = station(p['from_stop_id'])
         if a:
@@ -289,8 +307,19 @@ def main():
 
     index = {}
     catalog = []
+    for c in complexes:
+        members = [m for m in c.get('members', []) if m in stops]
+        if members:
+            by_group.setdefault(find(members[0]), [])
+    for sid in stops:
+        if stops[sid].get('location_type') == '1' and find(sid) in parent:
+            by_group.setdefault(find(sid), [])
+
     for group, paths in sorted(by_group.items()):
-        members = sorted({station(p['from_stop_id']) for p in paths} | {station(p['to_stop_id']) for p in paths} - {''})
+        members = sorted(({station(p['from_stop_id']) for p in paths} | {station(p['to_stop_id']) for p in paths} |
+                         {m for c in complexes if c.get('members') and find(c['members'][0]) == group for m in c.get('members', [])}) - {''})
+        if not members:
+            continue
         node_ids, nodes, level_ids, level_rows, edges, used_specials = {}, [], {}, [], [], []
 
         def level_no(level_id):
@@ -338,6 +367,28 @@ def main():
             if p.get('is_bidirectional') == '1':
                 edges.append([b, a, mode, row[3], row[4], '', row[6]])
 
+        # A complex also contains the members' stops when they have no pathway rows (the usual surface-stop case).
+        member_stops = [sid for sid, stop in stops.items() if station(sid) in members]
+        for sid in member_stops:
+            node_no(sid)
+
+        # Connect complex members by a clearly derived street walk. OSM is retained on the document for the renderer;
+        # the graph edge remains a straight estimate when no connected OSM street route is available.
+        complex_def = next((c for c in complexes if set(c.get('members', [])) <= set(members)), None)
+        if complex_def and len(members) > 1:
+            representatives = {}
+            for member in members:
+                candidates = [i for i, n in enumerate(nodes) if n[8] == member and n[3] in ('platform', 'entrance')]
+                if candidates:
+                    representatives[member] = min(candidates, key=lambda i: (0 if nodes[i][3] == 'platform' else 1, i))
+            for a_member, b_member in zip(members, members[1:]):
+                if a_member not in representatives or b_member not in representatives:
+                    continue
+                a, b = representatives[a_member], representatives[b_member]
+                metres = haversine(nodes[a][6], nodes[a][7], nodes[b][6], nodes[b][7])
+                edges.append([a, b, 'street', round(metres, 1), round(metres / 1.25, 1), 'Street walk', -1])
+                edges.append([b, a, 'street', round(metres, 1), round(metres / 1.25, 1), 'Street walk', -1])
+
         snapped = {}
         for i, n in enumerate(nodes):
             if n[3] == 'platform' and n[4] and n[6]:
@@ -345,8 +396,9 @@ def main():
                 if t:
                     snapped[str(i)] = t
         names = [stops[m]['stop_name'] for m in members if m in stops]
-        doc = {'id': group, 'stations': members, 'names': names, 'kind': station_kind(nodes, level_rows), 'levels': level_rows, 'nodes': nodes, 'edges': edges,
-               'specials': [{k: specials[i][k] for k in ('label', 'style') if k in specials[i]} for i in used_specials],
+        forced_kind = complex_def.get('kind') if complex_def else None
+        doc = {'id': group, 'stations': members, 'names': names, 'kind': forced_kind or station_kind(nodes, level_rows), 'levels': level_rows, 'nodes': nodes, 'edges': edges,
+               'specials': [{k: specials[i][k] for k in ('label', 'style', 'min_metres') if k in specials[i]} for i in used_specials],
                'tracks': snapped, 'source': 'MBTA GTFS levels.txt + pathways.txt; tracks derived from shapes.txt'}
         lat0, lon0 = middle(nodes, (number(stops[members[0]].get('stop_lat')), number(stops[members[0]].get('stop_lon'))))
         shapes = osm_for(osm, members, lat0, lon0)

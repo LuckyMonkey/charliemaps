@@ -99,7 +99,7 @@ export function trainFaces(a: XZ, b: XZ, base: number, color: string): OsmFace[]
     const ox = qx * sgn, oz = qz * sgn, n: V3 = [-uz * sgn, 0, ux * sgn];
     const band = (y0: number, y1: number, fill: string, kind: string): OsmFace => ({ pts: [[a2[0] + ox, y0, a2[1] + oz], [b2[0] + ox, y0, b2[1] + oz],
       [b2[0] + ox, y1, b2[1] + oz], [a2[0] + ox, y1, a2[1] + oz]], fill, kind, n, stroke: 'none' });
-    out.push(band(base + 0.9, base + 1.5, color, 'train'), band(base + 1.8, base + 2.6, '#34393f', 'train'));
+    out.push(band(base + 0.9, base + 1.5, color, 'train'));
   }
   return out;
 }
@@ -222,14 +222,17 @@ export function osmScene(osm: NonNullable<StationData['osm']>, geo: Geo, kind: '
 
   // the streets around it, flat on the ground (a sidewalk with a kerb, the road inside), one name each where it passes closest
   const streetSegs: [XZ, XZ][] = [];
+  let streetFaceSegments = 0;
   const best = new Map<string, { d: number; at: XZ; dir: XZ }>();
   for (const [name, pts] of osm.streets) {
     for (const run of clip(pts.map(M), STREET_KEEP_M)) {
       for (let k = 0; k + 1 < run.length; k++) {
         const a = run[k], b = run[k + 1], l = dist(a, b);
         if (l < 0.5) continue;
-        faces.push({ pts: strip(a, b, 12, -0.08), fill: SIDEWALK, kind: 'street', stroke: KERB, n: [0, 1, 0] });
-        faces.push({ pts: strip(a, b, 7.5, -0.06), fill: ASPHALT, kind: 'street', stroke: 'none', n: [0, 1, 0] });
+        if (streetFaceSegments++ < 8) {
+          faces.push({ pts: strip(a, b, 12, -0.08), fill: SIDEWALK, kind: 'street', stroke: KERB, n: [0, 1, 0] });
+          faces.push({ pts: strip(a, b, 7.5, -0.06), fill: ASPHALT, kind: 'street', stroke: 'none', n: [0, 1, 0] });
+        }
         streetSegs.push([a, b]);
         const m: XZ = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d = Math.hypot(m[0], m[1]);
         if (l > 18 && d > 15 && (!best.has(name) || d < best.get(name)!.d)) best.set(name, { d, at: m, dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] });
@@ -242,6 +245,7 @@ export function osmScene(osm: NonNullable<StationData['osm']>, geo: Geo, kind: '
   const trees: V3[] = [];
   const outlines = [...osm.platforms, ...osm.buildings.map(b => [0, 0, '', b[2]] as const)].map(p => ring((p[3] as [number, number][]).map(M)));
   for (const [a, b] of streetSegs) {
+    if (trees.length >= 15) break;
     const l = dist(a, b);
     if (l < TREE_EVERY_M) continue;
     const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
@@ -253,8 +257,8 @@ export function osmScene(osm: NonNullable<StationData['osm']>, geo: Geo, kind: '
       if (streetSegs.some(([c, d]) => (c !== a || d !== b) && segDist(q, c, d) < 5.5)) continue;
       if (trees.some(o => Math.hypot(o[0] - q[0], o[2] - q[1]) < 9)) continue;
       trees.push([q[0], 0, q[1]]);
-      if (trees.length >= 90) break;
+      if (trees.length >= 15) break;
     }
   }
-  return { faces, segs, names, outlined, tracked, berths, streets: osm.streets.length > 0, trees };
+  return { faces, segs, names, outlined, tracked, berths, streets: osm.streets.length > 0, trees: trees.slice(0, 15) };
 }

@@ -122,7 +122,45 @@ No overlapping labels; no hairline clutter; the walk visible at every angle.
 Later: live elevator outages in the step-free walk (MBTA V3 `live_facilities`, alerts); OSM indoor polygons and the
 city's 3D model for surface context; provenance per face once more sources join (see STATIONS.md).
 
-## 11. Owner 25 Dec: fixed scenes, real data, nothing on stilts
+## 12. R1 station complexes, features, and decluttering
+
+- `tools/station-complexes.json` names groups drawn as one place. The first group is `Cleveland Circle · Reservoir ·
+  Chestnut Hill Ave`, members `place-clmnl`, `place-rsmnl`, and `place-chill`, kind `surface`.
+- A complex is one merged graph and is written to every member file. Members are connected by `street` walks when OSM
+  streets connect them within roughly 400 m; otherwise the builder adds a straight dashed derived/estimated edge.
+  These edges are never presented as surveyed pathways.
+- Existing pathway-joined graphs remain joined and must read as one complex: South Station's Red, Silver Line busway and
+  Commuter Rail levels; North Station's stacked Orange/Green and street-level Commuter Rail shed; and Park Street ·
+  Downtown Crossing with the Winter Street concourse.
+- Specials are drawn from the MBTA feed or OSM only: State's rainbow hallway is a real-length corridor (at least
+  `min_metres`, even when its feed endpoints coincide), Winter Street concourse is a wide named corridor, North's
+  Commuter Rail walk is a named long corridor to the street-level shed, and Haymarket's bus level is a named level.
+  Missing features are listed in the R1 report instead of invented.
+- South Station has one headhouse envelope around the Red, Silver Line busway, and Commuter Rail shed, with every level
+  named. North's levels are stacked and named. Park/Downtown Crossing share one framed scene. The Cleveland Circle
+  complex is entirely street-level: tracks, platforms, walks, and streets share street height; no underground slab,
+  floating platform, or below-street track is drawn.
+
+## 13. R1 visual rules
+
+- Fixed camera: pan and zoom only; never rotate. Each station has a good fixed starting pose.
+- The dollhouse fills the square stage. Underground earth is a light, trimmed margin around the content, not a dominant
+  brown block. Floors have visible slab thickness; platforms and track beds are thick enough to read; pins are at least
+  24 px in the scene; outlines are 2 px; the walk is 7 px over a 12 px white casing; labels are at least 13 px and
+  platform plates are 15 px.
+- Default From/To is a real rapid-transit pair, never `Commuter Rail Shuttle` or another shuttle pseudo-line. Shuttle
+  pseudo-lines are absent from pickers unless the feed marks them running today.
+- Entrances within about 25 m are clustered into one counted pin. Bus pins are hidden by default and return with All
+  walkways or a Buses toggle. Step dots at one spot fan out. Trees never overlap labels or pins. Default labels are
+  capped at about eight per scene; remaining labels appear on hover/tap.
+- Every label is clamped inside the stage or dropped. A label never overlaps a pin or another label; it may flip to the
+  other side of its pin. No clipped text is allowed.
+- Streets, kerbs, lane marks, and track stretches fade transparent across their last roughly 25% at each end. One shared
+  SVG linear-gradient/mask definition per scene is used for this effect.
+- Green Line and the Blue Line beyond Airport retain catenary. The walk remains a green marching-ants line with arrows.
+  Never draw the MBTA T roundel or wordmark.
+
+## 14. Owner 25 Dec: fixed scenes, real data, nothing on stilts
 
 - **One fixed square scene** (560 x 560 viewBox) on every screen, scaled as a whole: pins, signs and bus stops keep
   their proportions on a phone and a desk. Every station starts from the same isometric view, framed on its pins and

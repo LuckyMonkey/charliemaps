@@ -21,7 +21,8 @@ export type Provenance = 'official' | 'derived' | 'estimated';
 export type Mark = { at: V3; glyph: Glyph; label: string; kind: 'platform' | 'entrance' | 'elevator' | 'gate' | 'berth'; color: string; node: number };
 export type Glyph = 'elevator' | 'escalator' | 'stairs' | 'faregate' | 'entrance' | 'train' | 'exit';
 export type LevelInfo = { value: number; y: number; name: string; street: boolean; anchor: V3 };
-export type Model = { pos: V3[]; prov: Provenance[]; faces: Face[]; segs: Seg[]; marks: Mark[]; levels: LevelInfo[]; center: V3; radius: number; spacing: number;
+export type FeatureLabel = { at: V3; label: string };
+export type Model = { pos: V3[]; prov: Provenance[]; faces: Face[]; segs: Seg[]; marks: Mark[]; features: FeatureLabel[]; levels: LevelInfo[]; center: V3; radius: number; spacing: number;
   /** street names on the ground (OpenStreetMap) and the credit to show when any of it is drawn */
   names: GroundName[]; credit: string;
   /** street trees at their foot (illustrative) */
@@ -48,7 +49,7 @@ function tint(hex: string, t: number): string {
   const n = parseInt(hex.slice(1), 16), mix = (c: number) => Math.round(c + (255 - c) * t);
   return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(c => mix(c).toString(16).padStart(2, '0')).join('');
 }
-const EARTH = '#dcc6a2', TOPSOIL = '#b5956c', EARTH_FLOOR = '#cfb68f';
+const EARTH = '#e7e3dc', TOPSOIL = '#d8d4cb', EARTH_FLOOR = '#ddd9d0';
 
 const levelValue = (data: StationData, i: number) => data.levels[data.nodes[i][2]]?.[1] ?? 0;
 /** Height of a level: below the street spread by the station's width (to read the floors), above it ~14 m a level
@@ -59,6 +60,21 @@ const key = (a: number, b: number) => a < b ? `${a}-${b}` : `${b}-${a}`;
 
 export type Geo = { lat0: number; lon0: number; kx: number; kz: number };
 export const toMetres = (g: Geo, lat: number, lon: number): [number, number] => [(lon - g.lon0) * g.kx, (g.lat0 - lat) * g.kz];
+
+/** Shared label guard used by the SVG placer and unit-tested independently of the DOM. */
+export function labelFits(box: [number, number, number, number], width = 560, height = 560,
+  occupied: [number, number, number, number][] = []): boolean {
+  return box[0] >= 2 && box[1] >= 2 && box[2] <= width - 2 && box[3] <= height - 2
+    && !occupied.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1]);
+}
+
+/** Default-view budget: the same visible primitives the explorer emits before text plates. */
+export function estimateSvgElements(model: Model): number {
+  const faces = model.faces.filter(f => faceShown(f, model.pose)).length;
+  const segs = model.segs.filter(s => s.kind !== 'hall').length;
+  const marks = model.marks.filter(m => m.kind === 'platform' || m.kind === 'entrance').length * 2;
+  return faces + segs + marks + model.trees.length * 2 + model.levels.length + Math.min(8, model.features.length);
+}
 
 /** Lay every node out in metres (x east, z south), y from its level. Platforms snapped onto their track use that spot. */
 export function placeNodes(data: StationData, spacing: number): { pos: V3[]; anchored: boolean[]; prov: Provenance[]; geo: Geo } {
@@ -165,10 +181,10 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   // floors a readable distance apart, not towers: long shafts and stairs read as stilts (owner 25 Dec); ☰ spreads them
   const spacing = Math.min(36, Math.max(10, span * 0.15)) * spread;
   const { pos, prov, geo } = placeNodes(data, spacing);
-  const faces: Face[] = [], segs: Seg[] = [], marks: Mark[] = [];
+  const faces: Face[] = [], segs: Seg[] = [], marks: Mark[] = [], features: FeatureLabel[] = [];
   // OpenStreetMap, where the builder had it: real tracks, platform outlines, busways, buildings, streets (osm.ts).
   // Whatever it covers, the guesses below leave out.
-  const plat = (n: StationNode) => n[3] === 'platform';
+  const plat = (n: StationNode) => n[3] === 'platform' && !/shuttle/i.test(`${n[4]} ${n[5]}`);
   const placed: Placed[] = data.nodes.flatMap((n, i) => plat(n) && n[4] && n[4] !== 'Bus'
     ? [{ node: i, x: pos[i][0], z: pos[i][2], y: levelY(levelValue(data, i), spacing), h: kind === 'surface' ? 0.3 : 1.1, line: n[4], color: LINE_COLOR[n[4]] ?? '#555' }] : []);
   const buses = data.nodes.flatMap((n, i) => plat(n) && (!n[4] || n[4] === 'Bus') ? [{ node: i, x: pos[i][0], z: pos[i][2] }] : []);
@@ -287,7 +303,7 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   // underground: the dollhouse box. The station sits in a block of earth cut open toward you: topsoil over clay on the
   // far sides and the floor of the dig, behind everything
   if (kind === 'under' && all.length) {
-    const xs = all.map(q => q[0]), zs = all.map(q => q[1]), m = 8;
+    const xs = all.map(q => q[0]), zs = all.map(q => q[1]), m = 4;
     const x0 = Math.min(...xs) - m, x1 = Math.max(...xs) + m, z0 = Math.min(...zs) - m, z1 = Math.max(...zs) + m;
     const deep = Math.min(...levels.map(l => l.y), ...pos.map(q => q[1])) - 5, soil = Math.max(deep, -2.5);
     const sides: [[number, number], [number, number], [number, number]][] = [
@@ -302,12 +318,18 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     const west = ground.reduce((a, b) => (b[0] < a[0] ? b : a));
     levels.unshift({ value: 0, y: 0, name: 'Street', street: true, anchor: [west[0], 0, west[1]] });
   }
+  const entranceGroups: { node: number; count: number; x: number; z: number; y: number; names: string[] }[] = [];
   data.nodes.forEach((n, i) => {
     if (n[3] !== 'entrance') return;
-    const y = levelY(levelValue(data, i), spacing);
-    faces.push(...box(pos[i], [1, 0], 3, 3, y, y + 2.6, HOUSE, WALL, 'house'));
-    marks.push({ at: [pos[i][0], y + 4, pos[i][2]], glyph: 'entrance', label: n[1], kind: 'entrance', color: '#1d1d1b', node: i });
+    const y = levelY(levelValue(data, i), spacing), p = pos[i];
+    let g = entranceGroups.find(q => Math.hypot(q.x - p[0], q.z - p[2]) <= 25 && Math.abs(q.y - y) < 3);
+    if (!g) { g = { node: i, count: 0, x: p[0], z: p[2], y, names: [] }; entranceGroups.push(g); }
+    g.count++; g.names.push(n[1]); g.x = (g.x * (g.count - 1) + p[0]) / g.count; g.z = (g.z * (g.count - 1) + p[2]) / g.count;
   });
+  for (const g of entranceGroups) {
+    faces.push(...box([g.x, g.y, g.z], [1, 0], 3, 3, g.y, g.y + 2.6, HOUSE, WALL, 'house'));
+    marks.push({ at: [g.x, g.y + 4, g.z], glyph: 'entrance', label: g.count > 1 ? `${g.names[0]} +${g.count - 1}` : g.names[0], kind: 'entrance', color: '#1d1d1b', node: g.node });
+  }
 
   // between floors: stairs and escalators as sloped ramps, elevators as glass shafts; on a floor, the hallways
   const seen = new Set<string>(), shafts: { x: number; z: number; y0: number; y1: number; node: number }[] = [];
@@ -322,11 +344,16 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
       if (!gates.some(g => Math.hypot(g[0] - m[0], g[2] - m[2]) < 10 && Math.abs(g[1] - m[1]) < 1)) gates.push(m);
     }
     if (a[1] === b[1]) {
-      // a named passage keeps its look: State's rainbow hallway is five coloured stripes
-      if (e[6] >= 0 && data.specials[e[6]]?.style === 'rainbow') {
-        let hx = b[0] - a[0], hz = b[2] - a[2];
-        const hl = Math.hypot(hx, hz) || 1; hx /= hl; hz /= hl;
-        RAINBOW.forEach((c, k) => { const o = (k - 2) * 0.5; segs.push({ a: [a[0] - hz * o, a[1] + 0.06, a[2] + hx * o], b: [b[0] - hz * o, b[1] + 0.06, b[2] + hx * o], stroke: c, width: 2.2, kind: 'special' }); });
+      // A named passage keeps its look. If the feed collapsed its endpoints, preserve the real minimum length.
+      const special = e[6] >= 0 ? data.specials[e[6]] : undefined;
+      if (special) {
+        let dx = b[0] - a[0], dz = b[2] - a[2], length = Math.hypot(dx, dz);
+        if (length < (special.min_metres ?? 0)) { const h = hints[data.nodes[e[0]][4]] ?? [1, 0]; dx = h[0]; dz = h[1]; length = Math.hypot(dx, dz) || 1; dx = dx / length * (special.min_metres ?? 0); dz = dz / length * (special.min_metres ?? 0); }
+        const end: V3 = [a[0] + dx, a[1] + 0.05, a[2] + dz];
+        features.push({ at: [(a[0] + end[0]) / 2, a[1] + 0.08, (a[2] + end[2]) / 2], label: special.label });
+        const lengthNow = Math.hypot(dx, dz) || 1, hx = dx / lengthNow, hz = dz / lengthNow;
+        if (special.style === 'rainbow') RAINBOW.forEach((c, k) => { const o = (k - 2) * 0.5; segs.push({ a: [a[0] - hz * o, a[1] + 0.06, a[2] + hx * o], b: [end[0] - hz * o, end[1] + 0.01, end[2] + hx * o], stroke: c, width: 2.2, kind: 'special' }); });
+        else segs.push({ a: [a[0], a[1] + 0.05, a[2]], b: end, stroke: '#8a8172', width: special.style === 'concourse' ? 7 : 5, kind: 'special', dash: special.style === 'long' });
         return;
       }
       const guess = prov[e[0]] === 'estimated' || prov[e[1]] === 'estimated';
@@ -362,7 +389,7 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   for (const p of pts) { center[0] += p[0]; center[1] += p[1]; center[2] += p[2]; }
   if (pts.length) { center[0] /= pts.length; center[1] /= pts.length; center[2] /= pts.length; }
   const radius = Math.max(20, ...pts.map(p => Math.hypot(p[0] - center[0], p[1] - center[1], p[2] - center[2])));
-  return { pos, prov, faces, segs, marks, levels, center, radius, spacing, names: osm?.names ?? [], credit: data.osm?.credit ?? '',
+  return { pos, prov, faces, segs, marks, features, levels, center, radius, spacing, names: osm?.names ?? [], credit: data.osm?.credit ?? '',
     trees: osm?.trees ?? [], pose: stationPose(data, kind) };
 }
 

@@ -2,14 +2,14 @@
 // the MBTA's levels and pathways), the steps to read beside it, and a presentation layout: the route laid out left to
 // right, levels stacked by height. Pure functions; the walk card and the explorer (model.ts, explorer.tsx) draw from these.
 
-export type Mode = 'walk' | 'stairs' | 'moving' | 'escalator' | 'elevator' | 'faregate' | 'exitgate';
+export type Mode = 'walk' | 'street' | 'stairs' | 'moving' | 'escalator' | 'elevator' | 'faregate' | 'exitgate';
 export type StationNode = [id: string, name: string, level: number, kind: 'platform' | 'entrance' | 'node' | 'area', line: string, toward: string, lat: number, lon: number, station: string];
 export type StationEdge = [from: number, to: number, mode: Mode, metres: number, seconds: number, signs: string, special: number];
 export type StationData = {
   id: string; stations: string[]; names: string[];
   levels: [id: string, index: number, name: string][];
   nodes: StationNode[]; edges: StationEdge[];
-  specials: { label: string; style: string }[];
+  specials: { label: string; style: string; min_metres?: number }[];
   /** Platforms snapped onto their line's track (tools/build-stations.py): node# -> [lat, lon, east, south, rail]. */
   tracks?: Record<string, [number, number, number, number, [number, number][]]>;
   /** Below, above or at the street (tools/build-stations.py, from the platforms' level index). */

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildModel, faceShown, hull, ISO, placeNodes, pointAlong, project, walkFractions } from '../src/plugins/station/model.ts';
+import { buildModel, estimateSvgElements, faceShown, hull, ISO, labelFits, placeNodes, pointAlong, project, walkFractions } from '../src/plugins/station/model.ts';
 import { findPlatform, shortestWalk, type StationData } from '../src/plugins/station/route.ts';
 // State (the MBTA's own levels and pathways): Orange Line platforms on two floors, the Blue Line, seven entrances.
 const state: StationData = JSON.parse(readFileSync(new URL('./fixtures/place-state.json', import.meta.url), 'utf8'));
@@ -25,9 +25,21 @@ test('the dollhouse has floors, far walls, platforms with tracks, and a street o
   for (const k of ['floor', 'wall', 'platform', 'track', 'ground', 'house', 'stairs']) assert.ok(kinds.has(k), k);
   assert.ok(m.levels.some(l => l.street) && m.levels.length >= 3);
   assert.ok(m.marks.filter(x => x.kind === 'platform').length === 4);
-  assert.ok(m.marks.filter(x => x.kind === 'entrance').length === 7);
+  assert.ok(m.marks.filter(x => x.kind === 'entrance').length <= 7);
   assert.ok(m.radius > 20 && m.radius < 1000);
   assert.ok(m.segs.some(x => x.kind === 'special'), "State's rainbow hallway is drawn");
+});
+
+test('labels are kept inside the stage or dropped, and entrances cluster', () => {
+  assert.equal(labelFits([2, 2, 100, 24]), true);
+  assert.equal(labelFits([540, 2, 570, 24]), false);
+  assert.equal(labelFits([10, 10, 100, 30], 560, 560, [[50, 0, 120, 40]]), false);
+  const m = buildModel(state);
+  assert.ok(m.marks.filter(x => x.kind === 'entrance').length < state.nodes.filter(n => n[3] === 'entrance').length);
+});
+
+test('the default State model stays within the SVG budget', () => {
+  assert.ok(estimateSvgElements(buildModel(state)) <= 700);
 });
 
 test('dollhouse walls: turning the view half way round swaps which walls stand', () => {

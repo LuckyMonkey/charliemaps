@@ -24,9 +24,10 @@
 .cm-ex-tools button.on { background: #1d1d1b !important; color: #fff; }
 
 .cm-ex-svg polygon, .cm-ex-svg line { stroke-linejoin: round; shape-rendering: geometricPrecision; vector-effect: non-scaling-stroke; }
+.cm-ex-svg polygon { stroke-width: 2px; }
 /* the walk: a metro-map line, 5 px over a 9 px white casing (docs/RUNBOOK-STATION-UI.md section 5) */
-.cm-ex-halo { fill: none; stroke: #fff; stroke-width: 14; stroke-linejoin: round; stroke-linecap: round; }
-.cm-ex-walk { fill: none; stroke: #0f9d58; stroke-width: 8.5; stroke-linejoin: round; stroke-linecap: round; }
+.cm-ex-halo { fill: none; stroke: #fff; stroke-width: 12; stroke-linejoin: round; stroke-linecap: round; }
+.cm-ex-walk { fill: none; stroke: #0f9d58; stroke-width: 7; stroke-linejoin: round; stroke-linecap: round; }
 .cm-ex-start { fill: #fff; stroke: #0f9d58; stroke-width: 3; }
 .cm-ex-end { fill: #0f9d58; stroke: #fff; stroke-width: 2; }
 .cm-ex-glyph { font-family: 'cm-station'; text-anchor: middle; }

@@ -52,7 +52,8 @@ function firstWalk(data: StationData, p: Props): [number, number] {
   }
   const here = data.nodes.map((n, i) => [n, i] as const).filter(([n]) => n[8] === p.station);
   // trains first: a bus berth is never the default start
-  const platforms = here.filter(([n]) => n[3] === 'platform' && n[4] && n[4] !== 'Bus'), lines = [...new Set(platforms.map(([n]) => n[4]))];
+  const isShuttle = (n: StationData['nodes'][number]) => /shuttle/i.test(`${n[4]} ${n[5]}`);
+  const platforms = here.filter(([n]) => n[3] === 'platform' && n[4] && n[4] !== 'Bus' && !isShuttle(n)), lines = [...new Set(platforms.map(([n]) => n[4]))];
   if (lines.length >= 2) return [platforms.find(([n]) => n[4] === lines[0])![1], platforms.find(([n]) => n[4] === lines[1])![1]];
   const entrance = here.find(([n]) => n[3] === 'entrance') ?? data.nodes.map((n, i) => [n, i] as const).find(([n]) => n[3] === 'entrance');
   const platform = platforms[0] ?? data.nodes.map((n, i) => [n, i] as const).find(([n]) => n[3] === 'platform');
@@ -117,7 +118,8 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     for (const s of model.segs) {
       if (s.kind === 'hall' && !walkways) continue;
       const a = P(s.a), b = P(s.b);
-      items.push([(a[2] + b[2]) / 2 + 0.01, fade(`<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${s.stroke}" stroke-width="${s.kind === 'rail' ? 1.8 : s.width}"${s.dash ? ' stroke-dasharray="3 3"' : ''}/>`, (s.a[1] + s.b[1]) / 2)]);
+      const fading = ['rail', 'street', 'lane', 'edge'].includes(s.kind) ? ' mask="url(#cm-ex-edge-fade)"' : '';
+      items.push([(a[2] + b[2]) / 2 + 0.01, fade(`<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${s.stroke}" stroke-width="${s.kind === 'rail' ? 2.2 : s.width}"${s.dash ? ' stroke-dasharray="3 3"' : ''}${fading}/>`, (s.a[1] + s.b[1]) / 2)]);
     }
     // street trees: a trunk and a round crown with a darker ring (a double stroke), drawn facing you whatever the view
     for (const t of model.trees) {
@@ -155,6 +157,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     const r = Math.max(7, Math.min(12, 9 * Math.sqrt(v.zoom)));
     for (const m of model.marks) {
       const berth = m.kind === 'berth', big = m.kind === 'platform' || m.kind === 'entrance', onWalk = m.node === from || m.node === to;
+      if (berth && !walkways && !onWalk) continue;
       const rr = big ? r : berth ? r * 0.75 : r * 0.6;
       let [x] = P(m.at);
       const y = P(m.at)[1];
@@ -181,14 +184,23 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     if (path) {
       const a = P(model.pos[from]), b = P(model.pos[to]);
       out.push(`<circle cx="${a[0].toFixed(1)}" cy="${a[1].toFixed(1)}" r="5" class="cm-ex-start"/><circle cx="${b[0].toFixed(1)}" cy="${b[1].toFixed(1)}" r="5" class="cm-ex-end"/>`);
+      const stepSpots: [number, number][] = [];
       stepAt.forEach((p, k) => {
         if (k === 0 || k === stepAt.length - 1) return;
-        const [x, y] = P(p);
+        let [x, y] = P(p);
+        const same = stepSpots.filter(q => Math.hypot(q[0] - x, q[1] - y) < 18).length;
+        if (same) { const a = same * Math.PI * 0.75; x += Math.cos(a) * 14; y += Math.sin(a) * 14; }
+        stepSpots.push([x, y]);
         out.push(`<g class="cm-ex-step${k === lit ? ' on' : ''}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${k === lit ? 11 : 8.5}"/><text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}">${k + 1}</text></g>`);
       });
     }
     // placing words: never over a pin, another word, the tools or the edge
     const placed: [number, number, number, number][] = [...pinBoxes];
+    // reserve the tree crowns so labels never sit on foliage
+    for (const t of model.trees) {
+      const q = P(t), r = 13;
+      if (q[0] >= -r && q[0] <= W + r && q[1] >= -r && q[1] <= H + r) placed.push([q[0] - r, q[1] - r, q[0] + r, q[1] + r]);
+    }
     const free = (q: [number, number, number, number]) => q[0] >= 2 && q[1] >= 2 && q[2] <= W - 2 && q[3] <= H - 2
       && !(q[2] > W - TOOLS_W && q[1] < 200) && !placed.some(o => q[0] < o[2] && q[2] > o[0] && q[1] < o[3] && q[3] > o[1]);
     // floor names first, at each floor's west corner
@@ -212,9 +224,9 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     }
     // then the signs by rank: right of the pin, else left of it, else left out (the pin still shows)
     signs.sort((p1, p2) => p1.rank - p2.rank);
-    for (const l of signs) {
+    for (const l of signs.slice(0, 8)) {
       const small = l.cls.includes('small'), hgt = small ? 19 : 22, top = l.y - hgt / 2;
-      let x0 = l.x, q: [number, number, number, number] = [x0, top, x0 + l.w, top + hgt];
+      let x0 = Math.max(2, Math.min(W - l.w - 2, l.x)), q: [number, number, number, number] = [x0, top, x0 + l.w, top + hgt];
       if (!free(q)) { x0 = l.x - 2 * l.pin - l.w; q = [x0, top, x0 + l.w, top + hgt]; if (!free(q)) continue; }
       placed.push(q);
       out.push(`<g class="${l.cls}"><rect x="${x0.toFixed(1)}" y="${top.toFixed(1)}" width="${l.w.toFixed(1)}" height="${hgt}" rx="2.5" class="plate"/>`
@@ -232,7 +244,11 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
         + `<path d="M${(cx - dx * len).toFixed(1)},${(cy - dy * len).toFixed(1)} L${(cx + px).toFixed(1)},${(cy + py).toFixed(1)} L${(cx - px).toFixed(1)},${(cy - py).toFixed(1)} Z" class="s"/>`
         + `<text x="${(cx + dx * (len + 11)).toFixed(1)}" y="${(cy + dy * (len + 11) + 4).toFixed(1)}">N</text></g>`);
     }
-    svg.innerHTML = `<defs><marker id="cm-ex-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#fff"/></marker></defs>${out.join('')}`;
+    for (const f of model.features) {
+      const [x, y] = P(f.at), w = f.label.length * 7.5 + 12, h = 21, q: [number, number, number, number] = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
+      if (free(q)) out.push(`<g class="cm-ex-sign on"><rect x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="2.5" class="plate"/><text x="${(x - w / 2 + 5).toFixed(1)}" y="${(y + 5).toFixed(1)}">${esc(f.label)}</text></g>`);
+    }
+    svg.innerHTML = `<defs><marker id="cm-ex-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#fff"/></marker><linearGradient id="cm-ex-edge-gradient" x1="0" x2="1"><stop offset="0" stop-color="white"/><stop offset=".75" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient><mask id="cm-ex-edge-fade" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="url(#cm-ex-edge-gradient)"/></mask></defs>${out.join('')}`;
   }, [model, path, from, to, data, stepAt, lit, walkways, layer, stepFree]);
 
   const redraw = useCallback(() => { if (!queued.current) queued.current = requestAnimationFrame(draw); }, [draw]);
@@ -317,7 +333,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
   const choices = useMemo(() => {
     const many = data.stations.length > 1;
     const where = (i: number) => many ? ` · ${data.names[data.stations.indexOf(data.nodes[i][8])] ?? ''}` : '';
-    return data.nodes.map((n, i) => [n, i] as const).filter(([n]) => n[3] === 'platform' || n[3] === 'entrance')
+    return data.nodes.map((n, i) => [n, i] as const).filter(([n]) => (n[3] === 'platform' || n[3] === 'entrance') && !/shuttle/i.test(`${n[4]} ${n[5]}`))
       .map(([n, i]) => ({ i, text: n[3] === 'platform' ? `🚆 ${platformLabel(n)}${where(i)}` : `🚪 ${n[1]}${where(i)}` }))
       .sort((a, b) => a.text.localeCompare(b.text));
   }, [data]);
