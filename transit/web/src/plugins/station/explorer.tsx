@@ -8,14 +8,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './explorer.css';
 import { loadStation } from './data';
-import { buildModel, faceShown, ISO, platformLabel, pointAlong, project, walkFractions, type Glyph, type Model, type TrackHints, type V3, type View } from './model';
+import { buildModel, faceShown, platformLabel, pointAlong, project, walkFractions, type Glyph, type Model, type TrackHints, type V3, type View } from './model';
 import { findPlatform, lineWord, shortestWalk, walkSteps, type StationData } from './route';
 
 /** Code points in the station glyph font (tools/make-station-glyphs.py). */
 const GLYPH: Record<Glyph, string> = {
   elevator: '\ue000', escalator: '\ue001', stairs: '\ue002', faregate: '\ue003', entrance: '\ue004', train: '\ue005', exit: '\ue006',
 };
-const EL_MIN = 0.12, EL_MAX = 1.5, ZOOM_MIN = 0.4, ZOOM_MAX = 8;
+const ZOOM_MIN = 0.5, ZOOM_MAX = 8;
 const TOOLS_W = 46;   // the round tool buttons down the right edge, in scene units: signs keep clear of them
 
 /** The fixed scene (owner 25 Dec: "fixed aspect ratios and fixed scenes"): every station is drawn into the same square,
@@ -25,12 +25,12 @@ const SCENE = 560;
 function frame(model: Model) {
   // framed on where people go (the pins and the floors); long platform ends may run off the sides, a pan away
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  const add = (p: V3) => { const q = project(p, ISO, model.center); x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); };
+  const add = (p: V3) => { const q = project(p, model.pose, model.center); x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); };
   for (const m of model.marks) add(m.at);
   for (const f of model.faces) if (f.kind === 'floor' || f.kind === 'house') for (const p of f.pts) add(p);
   if (!Number.isFinite(x0)) for (const f of model.faces) for (const p of f.pts) add(p);
   // never tighter than a 60 m square around the middle, so a two-pin stop doesn't fill the screen with one pin
-  const mid = project(model.center, ISO, model.center), half = 30;
+  const mid = project(model.center, model.pose, model.center), half = 30;
   x0 = Math.min(x0, mid[0] - half); x1 = Math.max(x1, mid[0] + half); y0 = Math.min(y0, mid[1] - half * 0.5); y1 = Math.max(y1, mid[1] + half * 0.5);
   const scale = Math.min((SCENE - 60 - TOOLS_W) / Math.max(1, x1 - x0), (SCENE - 80) / Math.max(1, y1 - y0));
   return { scale, ox: -(x0 + x1) / 2 * scale - TOOLS_W / 2, oy: -(y0 + y1) / 2 * scale + 6 };
@@ -80,7 +80,10 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
   const stepAt = useMemo(() => steps.map(s => pointAlong(data, model.pos, path ?? [], from, s.at)), [steps, data, model, path, from]);
 
   const svgRef = useRef<SVGSVGElement>(null);
-  const view = useRef<View & { zoom: number; px: number; py: number }>({ ...ISO, zoom: 1, px: 0, py: 0 });
+  // the camera: the station's own pose (model.pose), moved only by panning and zooming (owner 25 Dec: no turning)
+  const view = useRef<View & { zoom: number; px: number; py: number }>({ ...model.pose, zoom: 1, px: 0, py: 0 });
+  if (view.current.az !== model.pose.az || view.current.el !== model.pose.el) view.current = { ...model.pose, zoom: view.current.zoom, px: view.current.px, py: view.current.py };
+  const [layer, setLayer] = useState<number | null>(null);   // one floor brought forward, the rest faded
   const queued = useRef(0);
   // the starting fit: the drawing's box at the isometric view, worked out once per model (so turning doesn't jump)
   const fit = useRef<{ model: Model; scale: number; ox: number; oy: number } | null>(null);
@@ -97,29 +100,53 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     hits.current = [];
     const scale = fit.current.scale * v.zoom, ox = fit.current.ox * v.zoom, oy = fit.current.oy * v.zoom;
     const P = (p: V3) => { const q = project(p, v, model.center); return [W / 2 + v.px + ox + q[0] * scale, H / 2 + v.py + oy + q[1] * scale, q[2]] as const; };
-    const xy = (p: V3) => { const q = P(p); return `${q[0].toFixed(1)},${q[1].toFixed(1)}`; };
     const items: [number, string][] = [];
+    const ly = layer === null ? null : model.levels.find(l => l.value === layer)?.y ?? null, band = Math.max(4, model.spacing * 0.45);
+    const away = (y: number) => ly !== null && Math.abs(y - ly) > band;
+    const fade = (svgText: string, y: number) => away(y) ? `<g opacity="0.14">${svgText}</g>` : svgText;
     for (const f of model.faces) {
       if (!faceShown(f, v)) continue;
       let depth = 0;
       const pts = f.pts.map(p => { const q = P(p); depth += q[2]; return `${q[0].toFixed(1)},${q[1].toFixed(1)}`; });
       const stroke = f.stroke ?? (f.kind === 'ground' ? '#7d8c74' : '#2a2925');
-      // the streets lie under everything (they are the ground the station stands on)
-      const under = f.kind === 'street' ? -1e9 : 0;
-      items.push([under + depth / f.pts.length, `<polygon points="${pts.join(' ')}" fill="${f.fill}"${f.opacity ? ` fill-opacity="${f.opacity}"` : ''} stroke="${stroke}"${stroke === 'none' ? '' : ` stroke-width="${f.kind === 'ground' ? 1.2 : 1}"`}${f.dash ? ' stroke-dasharray="6 4"' : ''}/>`]);
+      // the earth box and the streets lie under everything (the ground the station stands in and on)
+      const under = f.kind === 'earth' ? -2e9 : f.kind === 'street' ? -1e9 : 0;
+      const my = f.pts.reduce((t, q) => t + q[1], 0) / f.pts.length;
+      items.push([under + depth / f.pts.length, fade(`<polygon points="${pts.join(' ')}" fill="${f.fill}"${f.opacity ? ` fill-opacity="${f.opacity}"` : ''} stroke="${stroke}"${stroke === 'none' ? '' : ` stroke-width="${f.kind === 'ground' ? 1.2 : 1.5}"`}${f.dash ? ' stroke-dasharray="6 4"' : ''}/>`, f.kind === 'earth' ? (ly ?? 0) : my)]);
     }
     for (const s of model.segs) {
       if (s.kind === 'hall' && !walkways) continue;
       const a = P(s.a), b = P(s.b);
-      items.push([(a[2] + b[2]) / 2 + 0.01, `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${s.stroke}" stroke-width="${s.width}"${s.dash ? ' stroke-dasharray="3 3"' : ''}/>`]);
+      items.push([(a[2] + b[2]) / 2 + 0.01, fade(`<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${s.stroke}" stroke-width="${s.kind === 'rail' ? 1.8 : s.width}"${s.dash ? ' stroke-dasharray="3 3"' : ''}/>`, (s.a[1] + s.b[1]) / 2)]);
+    }
+    // street trees: a trunk and a round crown with a darker ring (a double stroke), drawn facing you whatever the view
+    for (const t of model.trees) {
+      const foot = P(t), top = P([t[0], t[1] + 4.6, t[2]]), side = P([t[0] + 1.9, t[1] + 4.6, t[2]]);
+      if (top[0] < -20 || top[0] > W + 20 || top[1] < -20 || foot[1] > H + 20) continue;
+      const rr = Math.max(2.5, Math.min(26, Math.hypot(side[0] - top[0], side[1] - top[1]) * 1.2));
+      items.push([foot[2], fade(`<g class="cm-ex-tree"><line x1="${foot[0].toFixed(1)}" y1="${foot[1].toFixed(1)}" x2="${top[0].toFixed(1)}" y2="${top[1].toFixed(1)}"/>`
+        + `<circle cx="${top[0].toFixed(1)}" cy="${(top[1] - rr * 0.35).toFixed(1)}" r="${rr.toFixed(1)}"/></g>`, 0)]);
     }
     items.sort((a, b) => a[0] - b[0]);
     const out = items.map(i => i[1]);
 
     // the walk, on top of everything (an x-ray line), with arrows along it
     if (path && path.length) {
-      const pts = [xy(model.pos[from]), ...path.map(ei => xy(model.pos[data.edges[ei][1]]))].join(' ');
-      out.push(`<polyline points="${pts}" class="cm-ex-halo"/><polyline points="${pts}" class="cm-ex-walk" marker-mid="url(#cm-ex-arrow)"/>`);
+      const corners = [P(model.pos[from]), ...path.map(ei => P(model.pos[data.edges[ei][1]]))];
+      const pts = corners.map(q => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join(' ');
+      // owner 25 Dec: marching ants and arrows. A white casing, the green line, white ants walking along it
+      out.push(`<polyline points="${pts}" class="cm-ex-halo"/><polyline points="${pts}" class="cm-ex-walk"/><polyline points="${pts}" class="cm-ex-ants"/>`);
+      // a chevron every ~48 scene units, pointing the way
+      let carry = 24;
+      for (let k2 = 0; k2 + 1 < corners.length; k2++) {
+        const [ax, ay] = corners[k2], [bx, by] = corners[k2 + 1], l = Math.hypot(bx - ax, by - ay);
+        const deg = Math.atan2(by - ay, bx - ax) * 180 / Math.PI;
+        for (let t = carry; t < l; t += 48) {
+          const x = ax + (bx - ax) * t / l, y = ay + (by - ay) * t / l;
+          out.push(`<path d="M-4,-4.5 L2.5,0 L-4,4.5" class="cm-ex-chev" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(0)})"/>`);
+        }
+        carry = (carry - l) % 48; if (carry < 0) carry += 48;
+      }
     }
     // pins (owner 25 Dec: small circles, nothing on stilts): a white disc with a dark ring (the T's proportions) and the
     // glyph inside, sitting on its spot; pins that share a spot step sideways. Off screen: no pin, no sign.
@@ -132,6 +159,8 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       let [x] = P(m.at);
       const y = P(m.at)[1];
       if (x < -rr || x > W + rr || y < -rr || y > H + rr) continue;
+      if ((m.kind === 'elevator' && !(stepFree || v.zoom >= 1.4)) || (m.kind === 'gate' && v.zoom < 1.4)) continue;   // less busy
+      if (away(m.at[1]) && !onWalk) continue;
       if (big || berth) {
         for (let k = 1; k < 12 && pinBoxes.some(q => Math.abs((q[0] + q[2]) / 2 - x) < rr * 2 && Math.abs((q[1] + q[3]) / 2 - y) < rr * 2); k++) x += (k % 2 ? k : -k) * rr * 2.1;
         hits.current.push({ node: m.node, x, y, label: m.label });
@@ -204,7 +233,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
         + `<text x="${(cx + dx * (len + 11)).toFixed(1)}" y="${(cy + dy * (len + 11) + 4).toFixed(1)}">N</text></g>`);
     }
     svg.innerHTML = `<defs><marker id="cm-ex-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#fff"/></marker></defs>${out.join('')}`;
-  }, [model, path, from, to, data, stepAt, lit, walkways]);
+  }, [model, path, from, to, data, stepAt, lit, walkways, layer, stepFree]);
 
   const redraw = useCallback(() => { if (!queued.current) queued.current = requestAnimationFrame(draw); }, [draw]);
   useEffect(() => { draw(); }, [draw]);
@@ -214,7 +243,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     const svg = svgRef.current;
     if (!svg) return;
     const down = new Map<number, { x: number; y: number }>();
-    let pan = false, tapFrom: { id: number; x: number; y: number } | null = null, moved = 0;
+    let tapFrom: { id: number; x: number; y: number } | null = null, moved = 0;
     const k = () => SCENE / (svg.clientWidth || SCENE);   // screen pixels to scene units
     const unpick = () => { if (picking.current) { picking.current = false; setPick(null); } };
     const tap = (e: PointerEvent) => {
@@ -227,7 +256,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     };
     const spot = () => [...down.values()];
     const onDown = (e: PointerEvent) => {
-      try { svg.setPointerCapture(e.pointerId); } catch { /* a synthetic pointer */ } down.set(e.pointerId, { x: e.clientX, y: e.clientY }); pan = e.button === 2 || e.shiftKey;
+      try { svg.setPointerCapture(e.pointerId); } catch { /* a synthetic pointer */ } down.set(e.pointerId, { x: e.clientX, y: e.clientY }); 
       if (down.size === 1 && e.button === 0) { tapFrom = { id: e.pointerId, x: e.clientX, y: e.clientY }; moved = 0; } else tapFrom = null;
     };
     const onMove = (e: PointerEvent) => {
@@ -238,7 +267,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       const v = view.current;
       if (down.size === 1) {
         const dx = e.clientX - was.x, dy = e.clientY - was.y;
-        if (pan) { v.px += dx * k(); v.py += dy * k(); } else { v.az -= dx * 0.008; v.el = Math.min(EL_MAX, Math.max(EL_MIN, v.el + dy * 0.006)); }
+        v.px += dx * k(); v.py += dy * k();   // one finger (or any drag) moves the view
       } else if (down.size === 2) {
         const [a, b] = spot(), before = Math.hypot(a.x - b.x, a.y - b.y);
         const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
@@ -260,8 +289,8 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     const onWheel = (e: WheelEvent) => { e.preventDefault(); const v = view.current; v.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * Math.exp(-e.deltaY * 0.0015))); redraw(); };
     const onKey = (e: KeyboardEvent) => {
       const v = view.current;
-      if (e.key === 'ArrowLeft') v.az += 0.12; else if (e.key === 'ArrowRight') v.az -= 0.12;
-      else if (e.key === 'ArrowUp') v.el = Math.min(EL_MAX, v.el + 0.08); else if (e.key === 'ArrowDown') v.el = Math.max(EL_MIN, v.el - 0.08);
+      if (e.key === 'ArrowLeft') v.px += 30; else if (e.key === 'ArrowRight') v.px -= 30;
+      else if (e.key === 'ArrowUp') v.py += 30; else if (e.key === 'ArrowDown') v.py -= 30;
       else if (e.key === '+' || e.key === '=') v.zoom = Math.min(ZOOM_MAX, v.zoom * 1.2); else if (e.key === '-') v.zoom = Math.max(ZOOM_MIN, v.zoom / 1.2);
       else return;
       e.preventDefault(); redraw();
@@ -279,7 +308,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     };
   }, [redraw, indoors]);
 
-  const reset = (top = false) => { setPick(null); picking.current = false; view.current = { ...ISO, el: top ? EL_MAX : ISO.el, zoom: 1, px: 0, py: 0 }; redraw(); };
+  const reset = () => { setPick(null); picking.current = false; view.current = { ...model.pose, zoom: 1, px: 0, py: 0 }; redraw(); };
   const choose = (end: 'from' | 'to') => {
     if (!pick) return;
     setLit(-1); setWalk(end === 'from' ? [pick.node, to] : [from, pick.node]);
@@ -301,7 +330,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       </div>}
       <div className="cm-ex-stage">
         <svg ref={svgRef} className="cm-ex-svg" viewBox={`0 0 ${SCENE} ${SCENE}`} preserveAspectRatio="xMidYMid meet" tabIndex={0} role="img"
-          aria-label={`3D map of ${props.title}: drag to turn, scroll or pinch to zoom${indoors ? ', tap a place to start or end the walk there' : ''}`} />
+          aria-label={`3D map of ${props.title}: drag to move, scroll or pinch to zoom${indoors ? ', tap a place to start or end the walk there' : ''}`} />
         {pick && <div className={`cm-ex-choose${pick.y < SCENE * 0.3 ? ' below' : ''}`} role="dialog" aria-label={pick.label}
           style={{ left: `${Math.min(76, Math.max(24, pick.x / SCENE * 100))}%`, top: `${pick.y / SCENE * 100}%` }}>
           <b>{pick.label}</b>
@@ -311,11 +340,15 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
         {model.credit && <a className="cm-ex-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>}
         <div className="cm-ex-tools">
           <button type="button" onClick={() => reset()} title="Back to the starting view">↺</button>
-          <button type="button" onClick={() => reset(true)} title="Look straight down">⬇</button>
           <button type="button" className={spread ? 'on' : ''} onClick={() => setSpread(s => !s)} title="Spread the floors apart">☰</button>
           {indoors && <button type="button" className={walkways ? 'on' : ''} onClick={() => setWalkways(w => !w)} title="Show every walkway (positions estimated)">⋯</button>}
         </div>
       </div>
+      {model.levels.length > 1 && <div className="cm-ex-layers" role="group" aria-label="Floors">
+        <button type="button" className={layer === null ? 'on' : ''} aria-pressed={layer === null} onClick={() => setLayer(null)}>All floors</button>
+        {model.levels.map(l => <button key={l.value} type="button" className={layer === l.value ? 'on' : ''} aria-pressed={layer === l.value}
+          onClick={() => setLayer(layer === l.value ? null : l.value)}>{l.name}</button>)}
+      </div>}
       {!indoors ? <p className="muted cm-st-none">A street-level stop: you board from the platform in the street. The MBTA maps nothing indoors here, so there is no walk to draw.</p> : <>
       <label className="cm-st-free"><input type="checkbox" checked={stepFree} onChange={e => setStepFree(e.target.checked)} /> Step-free (no stairs or escalators)</label>
       {!path ? <p className="muted cm-st-none">No walk between these in the MBTA's station map{stepFree ? ' without stairs or escalators' : ''}.</p>

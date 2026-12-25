@@ -13,7 +13,7 @@
 /* a SketchUp-like sky: pale blue fading to the ground's warm grey */
 /* one fixed square scene on every screen (owner 25 Dec), scaled as a whole: the drawing is a 560 x 560 viewBox */
 .cm-ex-stage { position: relative; width: 100%; max-width: 600px; margin: 0 auto; aspect-ratio: 1 / 1; border-radius: 12px; overflow: hidden;
-  background: linear-gradient(#dbe9f5 0%, #f4f6f8 55%, #efece5 100%); border: 1px solid #d6dbe1; }
+  background: linear-gradient(#b9d3ea 0%, #e2ecf4 45%, #e6e0d0 100%); border: 1px solid #d6dbe1; }
 .cm-ex-svg { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; }
 .cm-ex-svg:active { cursor: grabbing; }
 .cm-ex-svg:focus-visible { outline: 3px solid #2f6fdf; outline-offset: -3px; }
@@ -25,8 +25,8 @@
 
 .cm-ex-svg polygon, .cm-ex-svg line { stroke-linejoin: round; shape-rendering: geometricPrecision; vector-effect: non-scaling-stroke; }
 /* the walk: a metro-map line, 5 px over a 9 px white casing (docs/RUNBOOK-STATION-UI.md section 5) */
-.cm-ex-halo { fill: none; stroke: #fff; stroke-width: 11; stroke-linejoin: round; stroke-linecap: round; }
-.cm-ex-walk { fill: none; stroke: #0f9d58; stroke-width: 6.5; stroke-linejoin: round; stroke-linecap: round; }
+.cm-ex-halo { fill: none; stroke: #fff; stroke-width: 14; stroke-linejoin: round; stroke-linecap: round; }
+.cm-ex-walk { fill: none; stroke: #0f9d58; stroke-width: 8.5; stroke-linejoin: round; stroke-linecap: round; }
 .cm-ex-start { fill: #fff; stroke: #0f9d58; stroke-width: 3; }
 .cm-ex-end { fill: #0f9d58; stroke: #fff; stroke-width: 2; }
 .cm-ex-glyph { font-family: 'cm-station'; text-anchor: middle; }
@@ -62,7 +62,8 @@
   .cm-inside-sheet { border-radius: 0; width: 100%; height: 100%; box-sizing: border-box;
     padding: max(10px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom)); overscroll-behavior: contain; }
   .cm-inside-head { position: sticky; top: calc(-1 * max(10px, env(safe-area-inset-top))); z-index: 2; background: #fff; padding: 4px 0 6px; }
-  .cm-ex-stage { order: -1; border-radius: 10px; }   /* the dollhouse first, the walk picker under it */
+  .cm-ex-stage, .cm-ex-layers { order: -1; }   /* the dollhouse and its floors first, the walk picker under them */
+  .cm-ex-stage { border-radius: 10px; }
 }
 /* fingers: bigger buttons where the pointer is coarse */
 @media (pointer: coarse) {
@@ -91,3 +92,17 @@
 .cm-ex-compass text { font: 800 11px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #1d1d1b; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
 .cm-ex-credit { position: absolute; right: 6px; bottom: 4px; font: 500 10px/1.2 system-ui, sans-serif; color: #5b6068; background: #ffffffc0; padding: 1px 5px;
   border-radius: 4px; text-decoration: none; }
+
+/* the walk: marching ants and chevrons (owner 25 Dec) */
+.cm-ex-ants { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 2 10; animation: cm-ex-ants 0.9s linear infinite; }
+@keyframes cm-ex-ants { to { stroke-dashoffset: -12; } }
+@media (prefers-reduced-motion: reduce) { .cm-ex-ants { animation: none; } }
+.cm-ex-chev { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.cm-ex-tree line { stroke: #7a5a3c; stroke-width: 2.2; }
+.cm-ex-tree circle { fill: #7fae5c; stroke: #3f6b2c; stroke-width: 1.6; }
+/* floors: bring one forward */
+.cm-ex-layers { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; max-width: 600px; margin: 0 auto; width: 100%; }
+.cm-ex-layers button { flex: none; min-height: 28px; padding: 0 11px; border-radius: 99px; border: 1.5px solid #1d1d1b; background: #fff !important;
+  background-image: none !important; color: #1d1d1b; font: 600 12.5px/1 system-ui, sans-serif; cursor: pointer; }
+.cm-ex-layers button::after { content: none !important; }
+.cm-ex-layers button.on { background: #1d1d1b !important; color: #fff; }

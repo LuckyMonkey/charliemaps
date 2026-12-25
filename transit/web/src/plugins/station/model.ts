@@ -6,7 +6,7 @@
 // them do not, so they are laid out between their neighbours (each one at the average of the places it connects,
 // repeated until it settles). Levels stack by the MBTA's level index, spread apart so each floor can be read.
 import type { StationData, StationNode } from './route';
-import { osmScene, type GroundName, type Placed } from './osm.ts';
+import { osmScene, trainFaces, type GroundName, type Placed } from './osm.ts';
 
 /** x east, y up, z south; metres from the station's middle. */
 export type V3 = [number, number, number];
@@ -23,7 +23,11 @@ export type Glyph = 'elevator' | 'escalator' | 'stairs' | 'faregate' | 'entrance
 export type LevelInfo = { value: number; y: number; name: string; street: boolean; anchor: V3 };
 export type Model = { pos: V3[]; prov: Provenance[]; faces: Face[]; segs: Seg[]; marks: Mark[]; levels: LevelInfo[]; center: V3; radius: number; spacing: number;
   /** street names on the ground (OpenStreetMap) and the credit to show when any of it is drawn */
-  names: GroundName[]; credit: string };
+  names: GroundName[]; credit: string;
+  /** street trees at their foot (illustrative) */
+  trees: V3[];
+  /** the station's own camera (owner 25 Dec: a good angle for each station, no turning; pan and zoom only) */
+  pose: View };
 /** Line word ('Orange Line') -> the way its track runs here, a unit vector [east, south] (from the map's stop order). */
 export type TrackHints = Record<string, [number, number]>;
 
@@ -38,6 +42,13 @@ const FLOOR = '#ecebe7', FLOOR_LOW = '#e2e0da', WALL = '#d5d2ca', PLATFORM = '#f
 const RAINBOW = ['#e4312b', '#f39a1f', '#f6d32d', '#2fa84f', '#3b6fd8'];
 const BED = '#55524d', RAIL = '#2b2a28', STAIR = '#d6d3cb', ESCALATOR = '#c3c8d0', SHAFT = '#cfe0ee', HOUSE = '#e6e3dc';
 const EDGE = '#ffc72c', CONCRETE = '#bfc3c7', CANOPY = '#3d4246', ASPHALT = '#c9cccf', BANK = '#d3cfc4', BANK_SIDE = '#bdb8ab';
+
+/** A colour mixed toward white: t = 0 the colour, 1 white (pale line-colour tiles). */
+function tint(hex: string, t: number): string {
+  const n = parseInt(hex.slice(1), 16), mix = (c: number) => Math.round(c + (255 - c) * t);
+  return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(c => mix(c).toString(16).padStart(2, '0')).join('');
+}
+const EARTH = '#dcc6a2', TOPSOIL = '#b5956c', EARTH_FLOOR = '#cfb68f';
 
 const levelValue = (data: StationData, i: number) => data.levels[data.nodes[i][2]]?.[1] ?? 0;
 /** Height of a level: below the street spread by the station's width (to read the floors), above it ~14 m a level
@@ -159,7 +170,7 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   // Whatever it covers, the guesses below leave out.
   const plat = (n: StationNode) => n[3] === 'platform';
   const placed: Placed[] = data.nodes.flatMap((n, i) => plat(n) && n[4] && n[4] !== 'Bus'
-    ? [{ node: i, x: pos[i][0], z: pos[i][2], y: levelY(levelValue(data, i), spacing), h: kind === 'surface' ? 0.3 : 1.1, line: n[4] }] : []);
+    ? [{ node: i, x: pos[i][0], z: pos[i][2], y: levelY(levelValue(data, i), spacing), h: kind === 'surface' ? 0.3 : 1.1, line: n[4], color: LINE_COLOR[n[4]] ?? '#555' }] : []);
   const buses = data.nodes.flatMap((n, i) => plat(n) && (!n[4] || n[4] === 'Bus') ? [{ node: i, x: pos[i][0], z: pos[i][2] }] : []);
   const osm = data.osm ? osmScene(data.osm, geo, kind, placed, buses) : null;
 
@@ -187,6 +198,10 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     const at = (base: V3, s: number, t: number, yy: number): V3 => [base[0] + dir[0] * len / 2 * s + perp[0] * t, yy, base[2] + dir[1] * len / 2 * s + perp[1] * t];
     if (!tracked) faces.push({ pts: [at(bed, -1, -1.6, y - h), at(bed, 1, -1.6, y - h), at(bed, 1, 1.6, y - h), at(bed, -1, 1.6, y - h)], fill: BED, kind: 'track', n: [0, 1, 0] });
     const rail = data.tracks?.[i]?.[4];
+    if (!tracked && !outlined) {
+      const ta = at(bed, -0.9, 0, 0), tb = at(bed, 0.9, 0, 0);
+      faces.push(...trainFaces([ta[0], ta[2]], [tb[0], tb[2]], y - h + 0.25, color));
+    }
     if (tracked) { /* OSM's own tracks are drawn */ } else if (rail && rail.length > 1) {
       // the real track (derived from the MBTA's track line), shifted to this platform's side, a little beyond the platform
       // keep the rail to the platform and a little beyond (the builder keeps more)
@@ -249,7 +264,8 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     // an elevated platform level is the viaduct deck (drawn with the platform), not a floor
     if (value > 0 && kind === 'elevated' && data.nodes.every((n, i) => levelValue(data, i) !== value || n[3] === 'platform' || n[3] === 'node')) continue;
     const base = data.nodes.some((n, i) => n[3] === 'platform' && levelValue(data, i) === value) ? y - 1.1 : y;
-    faces.push({ pts: h.map(([x, z]) => [x, base, z] as V3), fill: value < 0 ? FLOOR : FLOOR_LOW, kind: 'floor', opacity: 0.6, n: [0, 1, 0] });
+    const lineHere = placed.find(q => levelValue(data, q.node) === value)?.color;
+    faces.push({ pts: h.map(([x, z]) => [x, base, z] as V3), fill: lineHere ? tint(lineHere, 0.84) : value < 0 ? FLOOR : FLOOR_LOW, kind: 'floor', opacity: 0.88, n: [0, 1, 0] });
     // dollhouse walls on every edge; the painter shows only the ones on the far side
     const wallTop = base + Math.min(14, spacing * 0.3);
     for (let k = 0; k < h.length; k++) {
@@ -258,12 +274,30 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
       const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
       // point the normal outward, away from the floor's middle
       if (nx * ((a[0] + b[0]) / 2 - cx) + nz * ((a[1] + b[1]) / 2 - cz) < 0) { nx = -nx; nz = -nz; }
-      faces.push({ pts: [[a[0], base, a[1]], [b[0], base, b[1]], [b[0], wallTop, b[1]], [a[0], wallTop, a[1]]], fill: WALL, kind: 'wall', opacity: 0.5, wall: [nx, nz] });
+      faces.push({ pts: [[a[0], base, a[1]], [b[0], base, b[1]], [b[0], wallTop, b[1]], [a[0], wallTop, a[1]]], fill: lineHere ? tint(lineHere, 0.72) : WALL, kind: 'wall', opacity: 0.8, wall: [nx, nz] });
+      if (lineHere) {
+        const t0 = wallTop - Math.min(2.2, (wallTop - base) * 0.3), t1 = t0 + Math.min(0.9, (wallTop - base) * 0.12);
+        faces.push({ pts: [[a[0], t0, a[1]], [b[0], t0, b[1]], [b[0], t1, b[1]], [a[0], t1, a[1]]], fill: lineHere, kind: 'trim', wall: [nx, nz], stroke: 'none' });
+      }
     }
   }
   // the street: the whole station's outline on the ground, dashed, and a little headhouse at each entrance
   const ground = hull(all);
-  if (ground.length >= 3) faces.push({ pts: ground.map(([x, z]) => [x, 0, z] as V3), fill: '#e4ecdf', kind: 'ground', opacity: 0.35, dash: true, n: [0, 1, 0] });
+  if (ground.length >= 3) faces.push({ pts: ground.map(([x, z]) => [x, 0, z] as V3), fill: '#d7e2c8', kind: 'ground', opacity: 0.55, dash: true, n: [0, 1, 0] });
+  // underground: the dollhouse box. The station sits in a block of earth cut open toward you: topsoil over clay on the
+  // far sides and the floor of the dig, behind everything
+  if (kind === 'under' && all.length) {
+    const xs = all.map(q => q[0]), zs = all.map(q => q[1]), m = 8;
+    const x0 = Math.min(...xs) - m, x1 = Math.max(...xs) + m, z0 = Math.min(...zs) - m, z1 = Math.max(...zs) + m;
+    const deep = Math.min(...levels.map(l => l.y), ...pos.map(q => q[1])) - 5, soil = Math.max(deep, -2.5);
+    const sides: [[number, number], [number, number], [number, number]][] = [
+      [[x0, z0], [x1, z0], [0, -1]], [[x1, z0], [x1, z1], [1, 0]], [[x1, z1], [x0, z1], [0, 1]], [[x0, z1], [x0, z0], [-1, 0]]];
+    for (const [a, b, w] of sides) {
+      faces.push({ pts: [[a[0], soil, a[1]], [b[0], soil, b[1]], [b[0], 0, b[1]], [a[0], 0, a[1]]], fill: TOPSOIL, kind: 'earth', wall: w });
+      faces.push({ pts: [[a[0], deep, a[1]], [b[0], deep, b[1]], [b[0], soil, b[1]], [a[0], soil, a[1]]], fill: EARTH, kind: 'earth', wall: w });
+    }
+    faces.push({ pts: [[x0, deep, z0], [x1, deep, z0], [x1, deep, z1], [x0, deep, z1]], fill: EARTH_FLOOR, kind: 'earth', n: [0, 1, 0] });
+  }
   if (!levels.some(l => l.street) && ground.length) {
     const west = ground.reduce((a, b) => (b[0] < a[0] ? b : a));
     levels.unshift({ value: 0, y: 0, name: 'Street', street: true, anchor: [west[0], 0, west[1]] });
@@ -328,7 +362,25 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   for (const p of pts) { center[0] += p[0]; center[1] += p[1]; center[2] += p[2]; }
   if (pts.length) { center[0] /= pts.length; center[1] /= pts.length; center[2] /= pts.length; }
   const radius = Math.max(20, ...pts.map(p => Math.hypot(p[0] - center[0], p[1] - center[1], p[2] - center[2])));
-  return { pos, prov, faces, segs, marks, levels, center, radius, spacing, names: osm?.names ?? [], credit: data.osm?.credit ?? '' };
+  return { pos, prov, faces, segs, marks, levels, center, radius, spacing, names: osm?.names ?? [], credit: data.osm?.credit ?? '',
+    trees: osm?.trees ?? [], pose: stationPose(data, kind) };
+}
+
+/** The station's camera: looking across its main track (so the platforms run left to right like a dollhouse shelf),
+ *  from the south side, turned a little for depth; a steeper look down the more floors there are below the street. */
+export function stationPose(data: StationData, kind: string): View {
+  let c2 = 0, s2 = 0;
+  for (const t of Object.values(data.tracks ?? {})) {
+    const th = Math.atan2(t[3], t[2]);           // east, south
+    c2 += Math.cos(2 * th); s2 += Math.sin(2 * th);
+  }
+  if (!c2 && !s2) return ISO;
+  const th = Math.atan2(s2, c2) / 2, ex = Math.cos(th), sz = Math.sin(th);
+  // screen x runs along (cos az, -sin az): line it up with the track, then pick the side that looks north
+  let az = Math.atan2(-sz, ex);
+  if (Math.cos(az) < 0) az += Math.PI;
+  const floors = new Set(data.levels.map(l => l[1]).filter(v => v < 0)).size;
+  return { az: az + 0.35, el: kind === 'under' ? Math.min(0.78, 0.55 + floors * 0.06) : 0.55 };
 }
 
 // ---- the projection ------------------------------------------------------------------------------------
