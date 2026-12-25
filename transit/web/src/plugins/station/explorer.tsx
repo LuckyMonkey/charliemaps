@@ -5,10 +5,10 @@
 //
 // Cheap on purpose: no WebGL and no animation loop. The model is built once (model.ts); a redraw is one projection and
 // one sort of a few hundred flat shapes, and happens only when the view or the walk changes.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './explorer.css';
 import { loadStation } from './data';
-import { buildModel, faceShown, platformLabel, pointAlong, project, walkFractions, type Glyph, type Model, type TrackHints, type V3, type View } from './model';
+import { buildModel, faceShown, isPseudoPlatform, measuredPlateWidth, plateTextWidth, platformLabel, pointAlong, project, walkFractions, type Glyph, type Model, type TrackHints, type V3, type View } from './model';
 import { findPlatform, lineWord, shortestWalk, walkSteps, type StationData } from './route';
 
 /** Code points in the station glyph font (tools/make-station-glyphs.py). */
@@ -56,14 +56,13 @@ function firstWalk(data: StationData, p: Props): [number, number] {
   }
   const here = data.nodes.map((n, i) => [n, i] as const).filter(([n]) => n[8] === p.station);
   // trains first: a bus berth is never the default start
-  const isShuttle = (n: StationData['nodes'][number]) => /shuttle/i.test(`${n[4]} ${n[5]}`);
-  const platforms = here.filter(([n]) => n[3] === 'platform' && n[4] && n[4] !== 'Bus' && !isShuttle(n)), lines = [...new Set(platforms.map(([n]) => n[4]))];
+  const platforms = here.filter(([n]) => n[3] === 'platform' && n[4] && n[4] !== 'Bus' && !isPseudoPlatform(n)), lines = [...new Set(platforms.map(([n]) => n[4]))];
   if (lines.length >= 2) return [platforms.find(([n]) => n[4] === lines[0])![1], platforms.find(([n]) => n[4] === lines[1])![1]];
   const entrance = here.find(([n]) => n[3] === 'entrance') ?? data.nodes.map((n, i) => [n, i] as const).find(([n]) => n[3] === 'entrance');
   // A surface complex can have one line but several real platforms. Start on two main platforms, never on a bus
   // berth or an exit-only pseudo-stop.
   if (platforms.length >= 2) return [platforms[0][1], platforms[platforms.length - 1][1]];
-  const platform = platforms[0] ?? data.nodes.map((n, i) => [n, i] as const).find(([n]) => n[3] === 'platform');
+  const platform = platforms[0] ?? data.nodes.map((n, i) => [n, i] as const).find(([n]) => n[3] === 'platform' && !isPseudoPlatform(n));
   return [entrance?.[1] ?? platform?.[1] ?? 0, platform?.[1] ?? 0];
 }
 
@@ -98,6 +97,11 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
   const hits = useRef<Hit[]>([]);                    // the pins as last drawn, for a tap to choose one
   const [pick, setPick] = useState<Hit | null>(null);
   const picking = useRef(false);
+  const [metricVersion, setMetricVersion] = useState(0);
+  const measuredText = useRef<Record<string, number>>({});
+  const textWidth = (text: string, size: number) => measuredText.current[`${size}:${text}`] ?? plateTextWidth(text, size);
+  const plate = (text: string, small = false, lineBlock = false) => measuredPlateWidth(text, small, lineBlock,
+    (value, size) => textWidth(value, size));
 
   const draw = useCallback(() => {
     queued.current = 0;
@@ -120,13 +124,17 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       // the earth box and the streets lie under everything (the ground the station stands in and on)
       const under = f.kind === 'earth' ? -2e9 : f.kind === 'street' ? -1e9 : 0;
       const my = f.pts.reduce((t, q) => t + q[1], 0) / f.pts.length;
-      items.push([under + depth / f.pts.length, fade(`<polygon points="${pts.join(' ')}" fill="${f.fill}"${f.opacity ? ` fill-opacity="${f.opacity}"` : ''} stroke="${stroke}"${stroke === 'none' ? '' : ` stroke-width="${f.kind === 'headhouse' ? 2.5 : f.kind === 'ground' ? 2 : 2}"`}${f.dash ? ' stroke-dasharray="6 4"' : ''}/>`, f.kind === 'earth' ? (ly ?? 0) : my)]);
+      const faceWidth = ['headhouse', 'commuter-shed', 'ground', 'platform'].includes(f.kind) ? 2.5 : 2;
+      items.push([under + depth / f.pts.length, fade(`<polygon points="${pts.join(' ')}" fill="${f.fill}"${f.opacity ? ` fill-opacity="${f.opacity}"` : ''} stroke="${stroke}"${stroke === 'none' ? '' : ` stroke-width="${faceWidth}"`}${f.dash ? ' stroke-dasharray="6 4"' : ''}/>`, f.kind === 'earth' ? (ly ?? 0) : my)]);
     }
     for (const s of model.segs) {
       if (s.kind === 'hall' && !walkways) continue;
       const a = P(s.a), b = P(s.b);
-      const fading = ['rail', 'street', 'lane', 'edge'].includes(s.kind) ? ' mask="url(#cm-ex-edge-fade)"' : '';
-      items.push([(a[2] + b[2]) / 2 + 0.01, fade(`<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${s.stroke}" stroke-width="${s.kind === 'rail' ? 2.2 : s.width}"${s.dash ? ' stroke-dasharray="3 3"' : ''}${fading}/>`, (s.a[1] + s.b[1]) / 2)]);
+      const fading = ['rail', 'street', 'lane', 'edge'].includes(s.kind);
+      const lineWidth = s.kind === 'rail' ? 2.2 : s.kind === 'edge' ? Math.max(3, s.width) : s.width;
+      const line = (u: number, v2: number, opacity: number) => `<line x1="${(a[0] + (b[0] - a[0]) * u).toFixed(1)}" y1="${(a[1] + (b[1] - a[1]) * u).toFixed(1)}" x2="${(a[0] + (b[0] - a[0]) * v2).toFixed(1)}" y2="${(a[1] + (b[1] - a[1]) * v2).toFixed(1)}" stroke="${s.stroke}" stroke-width="${lineWidth}" opacity="${(opacity * (s.opacity ?? 1)).toFixed(2)}"${s.dash ? ' stroke-dasharray="3 3"' : ''}/>`;
+      const lineSvg = fading ? line(0, .12, .18) + line(.12, .25, .48) + line(.25, .75, 1) + line(.75, .88, .48) + line(.88, 1, .18) : line(0, 1, 1);
+      items.push([(a[2] + b[2]) / 2 + 0.01, fade(lineSvg, (s.a[1] + s.b[1]) / 2)]);
     }
     // street trees: a trunk and a round crown with a darker ring (a double stroke), drawn facing you whatever the view
     for (const t of model.trees) {
@@ -191,9 +199,9 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       // signs only for what matters: the walk's two ends, then train platforms (they say which way), then entrances;
       // bus berths once zoomed in; elevators and gates never (their pin says it)
       if (!m.label || !(big || berth) || (berth && !onWalk && v.zoom < 1.6)) continue;
-      const plat = m.kind === 'platform' || berth, fs = plat ? 15 : 13;
+      const plat = m.kind === 'platform' || berth;
       signs.push({ x: x + rr + 4, y, text: m.label, cls: plat ? (onWalk ? 'cm-ex-sign on' : 'cm-ex-sign') : (onWalk ? 'cm-ex-sign small on' : 'cm-ex-sign small'),
-        w: m.label.length * fs * 0.58 + 10 + (plat ? 16 : 0), color: plat ? m.color : undefined, pin: rr + 4,
+        w: plate(m.label, !plat, !!plat), color: plat ? m.color : undefined, pin: rr + 4,
         rank: onWalk ? 0 : m.kind === 'platform' ? 1 : m.kind === 'entrance' ? 2 : 3 });
     }
     // start and end of the walk, then the numbered steps
@@ -221,10 +229,10 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       && !(q[2] > W - TOOLS_W && q[1] < 200) && !placed.some(o => q[0] < o[2] && q[2] > o[0] && q[1] < o[3] && q[3] > o[1]);
     // floor names first, at each floor's west corner
     for (const l of model.levels) {
-      const [x, y] = P(l.anchor), w = l.name.length * 8.4, q: [number, number, number, number] = [x - 6 - w, y - 13, x - 6, y + 4];
+      const [x, y] = P(l.anchor), w = textWidth(l.name, 13.5) + 8, q: [number, number, number, number] = [x - 6 - w, y - 13, x - 6, y + 4];
       if (!free(q)) continue;
       placed.push(q);
-      out.push(`<text x="${(x - 6).toFixed(1)}" y="${y.toFixed(1)}" class="${l.street ? 'cm-ex-l level street' : 'cm-ex-l level'}" text-anchor="end">${esc(l.name)}</text>`);
+      out.push(`<text data-cm-measure="13.5" x="${(x - 6).toFixed(1)}" y="${y.toFixed(1)}" class="${l.street ? 'cm-ex-l level street' : 'cm-ex-l level'}" text-anchor="end">${esc(l.name)}</text>`);
     }
     // street names (OpenStreetMap) along their street, kept upright, only where they fit: they say what you're looking at
     for (const nm of model.names) {
@@ -232,22 +240,27 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       if (a[0] < 0 || a[0] > W || a[1] < 0 || a[1] > H) continue;
       let deg = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
       if (deg > 90) deg -= 180; else if (deg < -90) deg += 180;
-      const w = nm.text.length * 7.2, rad = deg * Math.PI / 180, hw = Math.abs(Math.cos(rad)) * w / 2 + 6, hh = Math.abs(Math.sin(rad)) * w / 2 + 7;
+      const w = textWidth(nm.text, 11.5), rad = deg * Math.PI / 180, hw = Math.abs(Math.cos(rad)) * w / 2 + 6, hh = Math.abs(Math.sin(rad)) * w / 2 + 7;
       const q: [number, number, number, number] = [a[0] - hw, a[1] - hh, a[0] + hw, a[1] + hh];
       if (!free(q)) continue;
       placed.push(q);
-      out.push(`<text x="${a[0].toFixed(1)}" y="${a[1].toFixed(1)}" class="cm-ex-street" transform="rotate(${deg.toFixed(1)} ${a[0].toFixed(1)} ${a[1].toFixed(1)})">${esc(nm.text)}</text>`);
+      out.push(`<text data-cm-measure="11.5" x="${a[0].toFixed(1)}" y="${a[1].toFixed(1)}" class="cm-ex-street" transform="rotate(${deg.toFixed(1)} ${a[0].toFixed(1)} ${a[1].toFixed(1)})">${esc(nm.text)}</text>`);
     }
     // Named owner features get first refusal after floor/street labels. Try small offsets so their default-view plate
     // remains visible without ever covering a pin or another plate.
     for (const f of model.features) {
-      const [x, y] = P(f.at), w = f.label.length * 7.5 + 12, h = 21;
-      const candidates: [number, number][] = [[x, y], [x, y - 30], [x, y + 30], [x - w / 2 - 12, y], [x + w / 2 + 12, y]];
+      const [x, y] = P(f.at), w = plate(f.label, !!f.small), h = f.small ? 18 : 21;
+      const candidates: [number, number][] = [
+        [x, y], [x, y - 30], [x, y + 30], [x, y - 60], [x, y + 60],
+        [x - w / 2 - 12, y], [x + w / 2 + 12, y],
+        [x - w / 2 - 12, y - 30], [x - w / 2 - 12, y + 30],
+        [x + w / 2 + 12, y - 30], [x + w / 2 + 12, y + 30],
+      ];
       for (const [cx, cy] of candidates) {
         const q: [number, number, number, number] = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
         if (!free(q)) continue;
         placed.push(q);
-        out.push(`<g class="cm-ex-sign on"><rect x="${q[0].toFixed(1)}" y="${q[1].toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="2.5" class="plate"/><text x="${(q[0] + 5).toFixed(1)}" y="${(q[1] + 15).toFixed(1)}">${esc(f.label)}</text></g>`);
+        out.push(`<g class="cm-ex-sign on${f.small ? ' small' : ''}"><rect x="${q[0].toFixed(1)}" y="${q[1].toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="2.5" class="plate"/><text data-cm-measure="${f.small ? 13 : 15}" x="${(q[0] + 5).toFixed(1)}" y="${(q[1] + h - (f.small ? 5 : 6)).toFixed(1)}">${esc(f.label)}</text></g>`);
         break;
       }
     }
@@ -260,7 +273,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       placed.push(q);
       out.push(`<g class="${l.cls}"><rect x="${x0.toFixed(1)}" y="${top.toFixed(1)}" width="${l.w.toFixed(1)}" height="${hgt}" rx="2.5" class="plate"/>`
         + (l.color ? `<rect x="${(x0 + 4).toFixed(1)}" y="${(top + 4).toFixed(1)}" width="12" height="${hgt - 8}" fill="${l.color}" class="block"/>` : '')
-        + `<text x="${(x0 + (l.color ? 21 : 5)).toFixed(1)}" y="${(top + hgt / 2 + (small ? 4.5 : 5.2)).toFixed(1)}">${esc(l.text)}</text></g>`);
+        + `<text data-cm-measure="${small ? 13 : 15}" x="${(x0 + (l.color ? 21 : 5)).toFixed(1)}" y="${(top + hgt / 2 + (small ? 4.5 : 5.2)).toFixed(1)}">${esc(l.text)}</text></g>`);
     }
     // a compass in the corner, turning with the view: which way is north
     {
@@ -274,10 +287,19 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
         + `<text x="${(cx + dx * (len + 11)).toFixed(1)}" y="${(cy + dy * (len + 11) + 4).toFixed(1)}">N</text></g>`);
     }
     svg.innerHTML = `<defs><marker id="cm-ex-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#fff"/></marker><radialGradient id="cm-ex-edge-gradient" cx="50%" cy="50%" r="70%"><stop offset="0" stop-color="white"/><stop offset=".72" stop-color="white"/><stop offset="1" stop-color="black"/></radialGradient><mask id="cm-ex-edge-fade" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="url(#cm-ex-edge-gradient)"/></mask></defs>${out.join('')}`;
-  }, [model, path, from, to, data, stepAt, lit, walkways, layer, stepFree]);
+    let changed = false;
+    svg.querySelectorAll<SVGTextElement>('[data-cm-measure]').forEach(node => {
+      const size = Number(node.dataset.cmMeasure), value = node.getComputedTextLength();
+      const key = `${size}:${node.textContent ?? ''}`;
+      if (Number.isFinite(value) && value > 0 && Math.abs((measuredText.current[key] ?? 0) - value) > 0.5) {
+        measuredText.current[key] = value; changed = true;
+      }
+    });
+    if (changed) setMetricVersion(v => v + 1);
+  }, [model, path, from, to, data, stepAt, lit, walkways, layer, stepFree, metricVersion]);
 
   const redraw = useCallback(() => { if (!queued.current) queued.current = requestAnimationFrame(draw); }, [draw]);
-  useEffect(() => { draw(); }, [draw]);
+  useLayoutEffect(() => { draw(); }, [draw]);
 
   // turning, zooming and moving: pointer events, wheel, keys; a redraw at most once a frame
   useEffect(() => {
@@ -358,7 +380,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
   const choices = useMemo(() => {
     const many = data.stations.length > 1;
     const where = (i: number) => many ? ` · ${data.names[data.stations.indexOf(data.nodes[i][8])] ?? ''}` : '';
-    return data.nodes.map((n, i) => [n, i] as const).filter(([n]) => (n[3] === 'platform' || n[3] === 'entrance') && !/shuttle/i.test(`${n[4]} ${n[5]}`))
+    return data.nodes.map((n, i) => [n, i] as const).filter(([n]) => (n[3] === 'platform' || n[3] === 'entrance') && !isPseudoPlatform(n))
       .map(([n, i]) => ({ i, text: n[3] === 'platform' ? `🚆 ${platformLabel(n)}${where(i)}` : `🚪 ${n[1]}${where(i)}` }))
       .sort((a, b) => a.text.localeCompare(b.text));
   }, [data]);

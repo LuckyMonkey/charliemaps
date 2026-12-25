@@ -13,7 +13,7 @@ export type V3 = [number, number, number];
 /** A flat polygon. `n` (outward normal) lets the painter skip faces turned away; `wall` marks a dollhouse wall, drawn
  *  only when it is on the far side of its floor. */
 export type Face = { pts: V3[]; fill: string; kind: string; opacity?: number; dash?: boolean; n?: V3; wall?: [number, number]; stroke?: string };
-export type Seg = { a: V3; b: V3; stroke: string; width: number; kind: string; dash?: boolean };
+export type Seg = { a: V3; b: V3; stroke: string; width: number; kind: string; dash?: boolean; opacity?: number };
 /** How sure a position is (owner 24 Dec: never pass an estimate off as fact). Official = the MBTA's coordinates;
  *  derived = worked out from official data (a platform snapped onto its line's track); estimated = laid out between
  *  neighbours because the feed gives no position. */
@@ -21,8 +21,8 @@ export type Provenance = 'official' | 'derived' | 'estimated';
 export type Mark = { at: V3; glyph: Glyph; label: string; kind: 'platform' | 'entrance' | 'elevator' | 'gate' | 'berth'; color: string; node: number };
 export type Glyph = 'elevator' | 'escalator' | 'stairs' | 'faregate' | 'entrance' | 'train' | 'exit';
 export type LevelInfo = { value: number; y: number; name: string; street: boolean; anchor: V3 };
-export type FeatureLabel = { at: V3; label: string };
-export type Model = { pos: V3[]; prov: Provenance[]; faces: Face[]; segs: Seg[]; marks: Mark[]; features: FeatureLabel[]; levels: LevelInfo[]; center: V3; radius: number; spacing: number;
+export type FeatureLabel = { at: V3; label: string; small?: boolean };
+export type Model = { stationId: string; pos: V3[]; prov: Provenance[]; faces: Face[]; segs: Seg[]; marks: Mark[]; features: FeatureLabel[]; levels: LevelInfo[]; center: V3; radius: number; spacing: number;
   /** street names on the ground (OpenStreetMap) and the credit to show when any of it is drawn */
   names: GroundName[]; credit: string;
   /** street trees at their foot (illustrative) */
@@ -50,6 +50,34 @@ function tint(hex: string, t: number): string {
   return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(c => mix(c).toString(16).padStart(2, '0')).join('');
 }
 const EARTH = '#e7e3dc', TOPSOIL = '#d8d4cb', EARTH_FLOOR = '#ddd9d0';
+
+// Widths measured from the installed DejaVu Sans Bold fallback at 15 px, the same bold sans stack used by the CSS.
+// Keeping this table in the pure model lets the SVG placer, inspection renderer and tests agree without a DOM canvas.
+const BOLD_SANS_15: Record<string, number> = {
+  ' ': 4.8, '!': 6.1, '"': 7.3, '#': 13.0, '$': 10.1, '%': 13.3, '&': 11.5, "'": 4.7, '(': 7.0, ')': 7.0, '*': 8.4,
+  '+': 13.0, ',': 5.2, '-': 7.0, '.': 5.2, '/': 7.0, ':': 6.1, ';': 6.1, '<': 13.0, '=': 13.0, '>': 13.0, '?': 8.9,
+  '@': 15.7, '[': 7.0, '\\': 7.0, ']': 7.0, '^': 9.0, '_': 9.0, '`': 8.0, '{': 8.0, '|': 6.1, '}': 8.0, '~': 13.0,
+  A: 10.3, B: 10.3, C: 10.5, D: 11.5, E: 9.5, F: 8.7, G: 11.7, H: 11.3, I: 4.8, J: 6.8, K: 10.4, L: 8.7, M: 13.2,
+  N: 11.3, O: 11.8, P: 9.8, Q: 11.8, R: 10.6, S: 10.0, T: 9.2, U: 11.1, V: 10.3, W: 14.8, X: 10.3, Y: 9.2, Z: 9.5,
+  a: 9.2, b: 10.0, c: 8.5, d: 10.0, e: 9.2, f: 6.1, g: 10.0, h: 10.0, i: 4.4, j: 4.4, k: 9.2, l: 4.4, m: 15.5, n: 10.0,
+  o: 9.3, p: 10.0, q: 10.0, r: 6.8, s: 8.5, t: 6.1, u: 10.0, v: 9.2, w: 13.0, x: 9.2, y: 9.2, z: 8.5,
+};
+export function plateTextWidth(text: string, fontSize = 15): number {
+  return [...text].reduce((sum, ch) => sum + (BOLD_SANS_15[ch] ?? 9.2), 0) * fontSize / 15;
+}
+export function plateWidth(text: string, small = false, lineBlock = false): number {
+  const size = small ? 13 : 15;
+  return plateTextWidth(text, size) + (lineBlock ? 27 : 10);
+}
+/** Convert a measured SVG text width into the plate width used by the placer. */
+export function plateWidthFromText(textWidth: number, lineBlock = false): number {
+  return textWidth + (lineBlock ? 27 : 10);
+}
+/** Injectable version used by the browser pass and by collision-layout tests. */
+export function measuredPlateWidth(text: string, small = false, lineBlock = false,
+  measure: (text: string, fontSize: number) => number = plateTextWidth): number {
+  return plateWidthFromText(measure(text, small ? 13 : 15), lineBlock);
+}
 
 const levelValue = (data: StationData, i: number) => data.levels[data.nodes[i][2]]?.[1] ?? 0;
 /** Height of a level: below the street spread by the station's width (to read the floors), above it ~14 m a level
@@ -169,6 +197,9 @@ export function platformLabel(n: StationNode): string {
   const toward = n[5] && !n[5].toLowerCase().startsWith((n[4] || '~').toLowerCase()) ? n[5] : '';
   return `${n[4] || 'Bus'}${toward ? ` → ${toward}` : ''}`;
 }
+export function isPseudoPlatform(n: StationNode): boolean {
+  return /shuttle|exit\s*only|drop[- ]off\s*only|arrival\s*only/i.test(`${n[4]} ${n[5]}`);
+}
 
 /** Build the dollhouse. `spread` stretches the gaps between floors (1 = default). */
 export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1): Model {
@@ -180,13 +211,15 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   const span = Math.max(30, ...flat);
   // floors a readable distance apart, not towers: long shafts and stairs read as stilts (owner 25 Dec); ☰ spreads them
   const spacing = Math.min(36, Math.max(10, span * 0.15)) * spread;
-  const { pos, prov, geo } = placeNodes(data, spacing);
+  const placedNodes = placeNodes(data, spacing);
+  const { prov, geo } = placedNodes;
+  const pos = kind === 'surface' ? placedNodes.pos.map(p => [p[0], 0, p[2]] as V3) : placedNodes.pos;
   const faces: Face[] = [], segs: Seg[] = [], marks: Mark[] = [], features: FeatureLabel[] = [];
   // OpenStreetMap, where the builder had it: real tracks, platform outlines, busways, buildings, streets (osm.ts).
   // Whatever it covers, the guesses below leave out.
-  const plat = (n: StationNode) => n[3] === 'platform' && !/shuttle/i.test(`${n[4]} ${n[5]}`);
+  const plat = (n: StationNode) => n[3] === 'platform' && !isPseudoPlatform(n);
   const placed: Placed[] = data.nodes.flatMap((n, i) => plat(n) && n[4] && n[4] !== 'Bus'
-    ? [{ node: i, x: pos[i][0], z: pos[i][2], y: levelY(levelValue(data, i), spacing), h: kind === 'surface' ? 0.3 : 1.1, line: n[4], color: LINE_COLOR[n[4]] ?? '#555' }] : []);
+    ? [{ node: i, x: pos[i][0], z: pos[i][2], y: pos[i][1], h: kind === 'surface' ? 0.3 : 1.1, line: n[4], color: LINE_COLOR[n[4]] ?? '#555' }] : []);
   const buses = data.nodes.flatMap((n, i) => plat(n) && (!n[4] || n[4] === 'Bus') ? [{ node: i, x: pos[i][0], z: pos[i][2] }] : []);
   const osm = data.osm ? osmScene(data.osm, geo, kind, placed, buses) : null;
 
@@ -194,8 +227,8 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   const footprint: Map<number, [number, number][]> = new Map();
   const addFoot = (value: number, pts: [number, number][]) => { const list = footprint.get(value) ?? []; list.push(...pts); footprint.set(value, list); };
   data.nodes.forEach((n, i) => {
-    if (n[3] !== 'platform') return;
-    const value = levelValue(data, i), y = levelY(value, spacing);
+    if (n[3] !== 'platform' || !plat(n)) return;
+    const value = levelValue(data, i), y = kind === 'surface' ? 0 : levelY(value, spacing);
     if (!n[4] || n[4] === 'Bus') {
       // a bus berth: a kerb pad (or OSM's real busway platform) and its pin, no track, no canopy (clean lines)
       if (!osm?.berths.has(i)) faces.push(...box(pos[i], [1, 0], 12, 3, y, y + 0.2, PLATFORM, PLATFORM_SIDE, 'berth'));
@@ -271,6 +304,7 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   const levels: LevelInfo[] = [];
   const all = [...footprint.values()].flat();
   for (const value of values) {
+    if (kind === 'surface') continue;
     const y = levelY(value, spacing), h = hull(footprint.get(value)!), street = value === 0;
     if (h.length < 3) continue;
     const cx = h.reduce((s, p) => s + p[0], 0) / h.length, cz = h.reduce((s, p) => s + p[1], 0) / h.length;
@@ -349,14 +383,21 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     // Named features are drawn before the same-level check so a level transition cannot hide them.
     const special = e[6] >= 0 ? data.specials[e[6]] : undefined;
     if (special) {
+        // State has several duplicate walk edges carrying the same annotation. The real rainbow passage is the
+        // Orange/Blue change edge, not the first entrance-to-faregate edge in feed order.
+        if (data.id === 'place-state' && !/OL\s*-\s*Oak Grove,\s*BL\s*-\s*Bowdoin/i.test(e[5] ?? '')) return;
         if (drawnSpecials.has(e[6])) return;
         drawnSpecials.add(e[6]);
         let dx = b[0] - a[0], dz = b[2] - a[2], length = Math.hypot(dx, dz);
-        if (length < (special.min_metres ?? 0)) { const h = hints[data.nodes[e[0]][4]] ?? [1, 0]; dx = h[0]; dz = h[1]; length = Math.hypot(dx, dz) || 1; dx = dx / length * (special.min_metres ?? 0); dz = dz / length * (special.min_metres ?? 0); }
-        const end: V3 = [a[0] + dx, a[1] + 0.05, a[2] + dz];
+        const minimum = data.id === 'place-state' ? Math.max(120, special.min_metres ?? 0) : (special.min_metres ?? 0);
+        if (length < minimum) { const h = hints[data.nodes[e[0]][4]] ?? [1, 0]; dx = h[0]; dz = h[1]; length = Math.hypot(dx, dz) || 1; dx = dx / length * minimum; dz = dz / length * minimum; }
+        const end: V3 = [a[0] + dx, a[1] + 0.55, a[2] + dz];
         features.push({ at: [(a[0] + end[0]) / 2, a[1] + 0.08, (a[2] + end[2]) / 2], label: special.label });
         const lengthNow = Math.hypot(dx, dz) || 1, hx = dx / lengthNow, hz = dz / lengthNow;
-        if (special.style === 'rainbow') RAINBOW.forEach((c, k) => { const o = (k - 2) * 0.5; segs.push({ a: [a[0] - hz * o, a[1] + 0.06, a[2] + hx * o], b: [end[0] - hz * o, end[1] + 0.01, end[2] + hx * o], stroke: c, width: 2.2, kind: 'special' }); });
+        if (special.style === 'rainbow') {
+          segs.push({ a: [a[0], a[1] + 0.045, a[2]], b: [end[0], end[1] + 0.045, end[2]], stroke: '#fff', width: 15, kind: 'special' });
+          RAINBOW.forEach((c, k) => { const o = (k - 2.5) * 1.0; segs.push({ a: [a[0] - hz * o, a[1] + 0.08, a[2] + hx * o], b: [end[0] - hz * o, end[1] + 0.08, end[2] + hx * o], stroke: c, width: 3.2, kind: 'special' }); });
+        }
         else segs.push({ a: [a[0], a[1] + 0.05, a[2]], b: end, stroke: '#8a8172', width: special.style === 'concourse' ? 14 : 7, kind: 'special', dash: special.style === 'long' });
         return;
     }
@@ -392,6 +433,23 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   }
   for (const g of gates) marks.push({ at: [g[0], g[1] + 2.5, g[2]], glyph: 'faregate', label: '', kind: 'gate', color: '#1d1d1b', node: -1 });
 
+  if (data.id === 'place-north') {
+    const commuter = pos.map((p, i) => data.nodes[i][3] === 'platform' && data.nodes[i][4] === 'Commuter Rail' ? p : null).filter((p): p is V3 => !!p);
+    if (commuter.length) {
+      const c: V3 = [commuter.reduce((s, p) => s + p[0], 0) / commuter.length, 0, commuter.reduce((s, p) => s + p[2], 0) / commuter.length];
+      const dir: [number, number] = [1, 0];
+      faces.push(...box(c, dir, 150, 24, 0, 2.2, '#f2efe8', '#d5d2ca', 'commuter-shed'));
+      features.push({ at: [c[0], 2.5, c[2]], label: 'Commuter Rail shed', small: true });
+    }
+  }
+  if (data.id === 'place-sstat' && ground.length >= 3) {
+    const xs = ground.map(p => p[0]), zs = ground.map(p => p[1]);
+    const x = Math.min(...xs) + 10, z = Math.min(...zs) + 10;
+    for (const [k, label, offset] of [['bus', 'BUS TERMINAL', 0], ['mezz', 'MEZZANINE', 55], ['cr', 'COMMUTER RAIL SHED', 110], ['lobby', 'RED / SILVER LOBBY', 165]] as const) {
+      const yy = k === 'bus' ? 7 : k === 'mezz' ? 4.5 : k === 'cr' ? 2.5 : 0.5;
+      features.push({ at: [x + offset, yy, z], label, small: true });
+    }
+  }
   if (osm) {
     // Passenger trains and minor OSM geometry are detail, not the station story. Keep a small sample at the two
     // busiest complexes so the default SVG remains inspectable and under the owner's element budget.
@@ -412,7 +470,7 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   for (const p of pts) { center[0] += p[0]; center[1] += p[1]; center[2] += p[2]; }
   if (pts.length) { center[0] /= pts.length; center[1] /= pts.length; center[2] /= pts.length; }
   const radius = Math.max(20, ...pts.map(p => Math.hypot(p[0] - center[0], p[1] - center[1], p[2] - center[2])));
-  return { pos, prov, faces, segs, marks, features, levels, center, radius, spacing, names: osm?.names ?? [], credit: data.osm?.credit ?? '',
+  return { stationId: data.id, pos, prov, faces, segs, marks, features, levels, center, radius, spacing, names: osm?.names ?? [], credit: data.osm?.credit ?? '',
     trees: osm?.trees ?? [], pose: stationPose(data, kind) };
 }
 

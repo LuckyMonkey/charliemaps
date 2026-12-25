@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { buildModel, estimateSvgElements, faceShown, hull, ISO, labelFits, placeNodes, pointAlong, project, walkFractions } from '../src/plugins/station/model.ts';
+import { existsSync, readFileSync } from 'node:fs';
+import { buildModel, estimateSvgElements, faceShown, hull, isPseudoPlatform, ISO, labelFits, measuredPlateWidth, plateTextWidth, plateWidth, placeNodes, pointAlong, project, walkFractions } from '../src/plugins/station/model.ts';
 import { findPlatform, shortestWalk, type StationData } from '../src/plugins/station/route.ts';
 // State (the MBTA's own levels and pathways): Orange Line platforms on two floors, the Blue Line, seven entrances.
 const state: StationData = JSON.parse(readFileSync(new URL('./fixtures/place-state.json', import.meta.url), 'utf8'));
@@ -36,6 +36,41 @@ test('labels are kept inside the stage or dropped, and entrances cluster', () =>
   assert.equal(labelFits([10, 10, 100, 30], 560, 560, [[50, 0, 120, 40]]), false);
   const m = buildModel(state);
   assert.ok(m.marks.filter(x => x.kind === 'entrance').length < state.nodes.filter(n => n[3] === 'entrance').length);
+});
+
+test('plate widths cover the measured CSS text, including the long round-3 labels', () => {
+  for (const text of ['~5 min walk', 'Winter Street concourse to Park Street', 'Commuter Rail Shuttle', 'The long walk to the Commuter Rail']) {
+    assert.ok(plateWidth(text) >= plateTextWidth(text) + 10, text);
+  }
+  assert.ok(plateWidth('Red Line → Ashmont/Braintree', false, true) >= plateTextWidth('Red Line → Ashmont/Braintree') + 27);
+});
+
+test('browser-width injection expands plates and keeps the collision placer contract', () => {
+  const wide = (text: string, size: number) => plateTextWidth(text, size) * 1.35;
+  const labels = ['Red Line → Alewife', 'Green Line → Drop-off Only'];
+  const boxes = labels.map((text, i) => {
+    const w = measuredPlateWidth(text, false, true, wide);
+    return [i * 250 + 2, 2, i * 250 + 2 + w, 24] as [number, number, number, number];
+  });
+  assert.ok(boxes.every((box, i) => box[2] - box[0] >= wide(labels[i], 15) + 27));
+  assert.ok(boxes[0][2] <= boxes[1][0] || boxes[1][2] <= boxes[0][0]);
+});
+
+test('pseudo-platform detection includes drop-off and arrival-only rows', () => {
+  const row = (line: string, toward: string) => ['', '', 0, 'platform', line, toward, 0, 0, 'place-test'] as StationData['nodes'][number];
+  assert.equal(isPseudoPlatform(row('Green Line', 'Drop-off Only')), true);
+  assert.equal(isPseudoPlatform(row('Silver Line', 'Arrival only')), true);
+  assert.equal(isPseudoPlatform(row('Green Line', 'Park Street')), false);
+});
+
+test('the real South and North station data never renders shuttle pseudo-lines', () => {
+  for (const id of ['place-sstat', 'place-north']) {
+    const path = `/tmp/cm-st/${id}.json`;
+    if (!existsSync(path)) continue;
+    const data: StationData = JSON.parse(readFileSync(path, 'utf8'));
+    assert.ok(data.nodes.some(n => isPseudoPlatform(n)), `${id} includes the real pseudo-line rows`);
+    assert.equal(buildModel(data).marks.some(m => /shuttle/i.test(m.label)), false, `${id} shuttle mark filtered`);
+  }
 });
 
 test('the default State model stays within the SVG budget', () => {
@@ -95,6 +130,9 @@ test('three primitives: Malden Center is a raised deck on a solid body with cano
   for (const k of ['deck', 'bank', 'canopy', 'road']) assert.ok(!ks.has(k), `State has no ${k}`);
   // the deck stays a deck: under 20 m drawn, whatever the station's width
   assert.ok(Math.max(...buildModel(malden).faces.filter(f => f.kind === 'deck').flatMap(f => f.pts.map(p => p[1]))) < 20);
+  const surface = buildModel(longwood);
+  assert.ok(!surface.faces.some(f => f.kind === 'floor'), 'surface stop has no below-street slab');
+  assert.ok(surface.levels.every(l => l.street), 'surface stop has no floating platform floor label');
 });
 
 test('OpenStreetMap: real tracks, outlines, busways, streets and the credit (owner 25 Dec: get the data right)', () => {

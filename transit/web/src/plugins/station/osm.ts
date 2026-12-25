@@ -15,7 +15,7 @@ import type { StationData } from './route';
 type V3 = [number, number, number];
 type XZ = [number, number];
 export type OsmFace = { pts: V3[]; fill: string; kind: string; opacity?: number; n?: V3; wall?: [number, number]; stroke?: string };
-export type OsmSeg = { a: V3; b: V3; stroke: string; width: number; kind: string };
+export type OsmSeg = { a: V3; b: V3; stroke: string; width: number; kind: string; opacity?: number };
 /** A street name laid on the ground: where, which way the street runs (x east, z south), the words. */
 export type GroundName = { at: V3; dir: XZ; text: string };
 /** A train platform from the MBTA's feed, already placed by model.ts (metres, y = its floor's height). */
@@ -234,6 +234,9 @@ export function osmScene(osm: NonNullable<StationData['osm']>, geo: Geo, kind: '
           faces.push({ pts: strip(a, b, 7.5, -0.06), fill: ASPHALT, kind: 'street', stroke: 'none', n: [0, 1, 0] });
         }
         streetSegs.push([a, b]);
+        // Keep the street's centerline as a light, explicitly fading stretch. The face is the road surface;
+        // this line makes the last quarter readable when the street leaves the dollhouse.
+        segs.push({ a: [a[0], -0.01, a[1]], b: [b[0], -0.01, b[1]], stroke: '#7d8588', width: 1.4, kind: 'street', opacity: 0.38 });
         const m: XZ = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d = Math.hypot(m[0], m[1]);
         if (l > 18 && d > 15 && (!best.has(name) || d < best.get(name)!.d)) best.set(name, { d, at: m, dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] });
       }
