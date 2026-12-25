@@ -4,7 +4,8 @@ elevator and fare gate between them, from the MBTA GTFS (levels.txt, pathways.tx
 
 Usage: build-stations.py MBTA_GTFS.zip|gtfs_dir [out_dir]   (default out_dir: ../web/public/data/stations)
 
-Writes one small JSON file per station (<parent_station>.json, fetched only when a station view opens) and index.json
+Writes one small JSON file per station (<parent_station>.json, fetched only when a station view opens), catalog.json
+(the station browser: one row per graph, name, kind, lines) and index.json
 (the station ids that have one). Stations joined by a pathway (Park Street and Downtown Crossing, by the Winter St
 concourse) share one graph: each of their files holds both. Specials (docs/STATIONS.md: State's rainbow hallway, ...)
 come from tools/station-specials.json and are attached to the pathways they name.
@@ -155,6 +156,17 @@ def station_kind(nodes, level_rows):
     return 'elevated' if max(values) > 0 else 'surface'
 
 
+def catalog_row(doc):
+    """One line of catalog.json (the station browser): [file id, name, kind, line words, has indoor walks, floors,
+    member stations]. A super station (North Station's graph) is one row however many stops it joins."""
+    names = []
+    for n in doc['names']:
+        if n not in names:
+            names.append(n)
+    lines = sorted({n[4] for n in doc['nodes'] if n[3] == 'platform' and n[4]})
+    return [doc['stations'][0], ' · '.join(names), doc['kind'], lines, bool(doc['edges']), len(doc['levels']), doc['stations']]
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -200,6 +212,7 @@ def main():
             by_group[find(a)].append(p)
 
     index = {}
+    catalog = []
     for group, paths in sorted(by_group.items()):
         members = sorted({station(p['from_stop_id']) for p in paths} | {station(p['to_stop_id']) for p in paths} - {''})
         node_ids, nodes, level_ids, level_rows, edges, used_specials = {}, [], {}, [], [], []
@@ -260,6 +273,7 @@ def main():
                'specials': [{k: specials[i][k] for k in ('label', 'style') if k in specials[i]} for i in used_specials],
                'tracks': snapped, 'source': 'MBTA GTFS levels.txt + pathways.txt; tracks derived from shapes.txt'}
         text = json.dumps(doc, separators=(',', ':'), ensure_ascii=False)
+        catalog.append(catalog_row(doc))
         for m in members:
             with open(os.path.join(out, f'{m}.json'), 'w', encoding='utf-8') as f:
                 f.write(text)
@@ -294,6 +308,7 @@ def main():
                'levels': level_rows, 'nodes': nodes, 'edges': [], 'specials': [], 'tracks': snapped,
                'source': 'MBTA GTFS stops.txt (no pathways); tracks derived from shapes.txt'}
         text = json.dumps(doc, separators=(',', ':'), ensure_ascii=False)
+        catalog.append(catalog_row(doc))
         with open(os.path.join(out, f'{parent_id}.json'), 'w', encoding='utf-8') as f:
             f.write(text)
         index[parent_id] = len(text)
@@ -301,6 +316,8 @@ def main():
     print(f'{surface} street-level stations with platforms only')
     with open(os.path.join(out, 'index.json'), 'w') as f:
         json.dump(sorted(index), f, separators=(',', ':'))
+    with open(os.path.join(out, 'catalog.json'), 'w', encoding='utf-8') as f:
+        json.dump(sorted(catalog, key=lambda r: r[1].lower()), f, separators=(',', ':'), ensure_ascii=False)
     total = sum(index.values())
     print(f'{len(index)} stations, {len(by_group)} graphs, {total // 1024} KiB in all, largest {max(index.values()) // 1024} KiB -> {out}')
 

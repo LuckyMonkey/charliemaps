@@ -66,6 +66,11 @@ walking around it; inside, show the path through the station by level. Reusable 
 - Later sources (owner's research, 24 Dec): MBTA V3 live_facilities + alerts for step-free walks around outages;
   OpenStreetMap Simple Indoor Tagging polygons; MassGIS building footprints and the city's 3D model for the street
   around a station; passenger floor plans if the MBTA can share them (the owner decides on contacting them).
+- **Stations in 3D** (`?stations`, owner 25 Dec: a preview to try every station on a phone as a full feature): every
+  mapped station from `catalog.json` (one row per graph: name, kind, lines, indoor walks, floors), the six primitives
+  and the super stations first, search and kind filters; `?stations=<id>` opens one, Back closes it. On a phone the
+  dollhouse takes most of the screen above the walk picker, opens turned to the angle that draws it biggest, signs
+  flip left at the edge, and bus berth names wait until you zoom in.
 - **Ways in**: every mapped station's card ("Inside the station, in 3D"), the trip card's "See the way through" (opens
   on that change), and a link: `?inside=place-state`, or `?stationdemo=place-state&fr=Orange&ft=Forest Hills&tr=Blue&tt=Bowdoin`.
 - Still to draw from the owner's fire-annunciator photos (24 Dec; private refs, never in a repo): headhouse shapes,

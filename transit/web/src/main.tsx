@@ -23,6 +23,11 @@ if (stationDemo) {
   createRoot(root).render(<React.Suspense fallback={null}><div className="cm-st-demo"><Explorer station={stationDemo} toStation={params.get('to') || stationDemo}
     fromLine={fr ? lineWord(fr) : undefined} fromToward={params.get('ft') || ''} toLine={tr ? lineWord(tr) : undefined} toToward={params.get('tt') || ''}
     title={params.get('title') || stationDemo} /></div></React.Suspense>);
+} else if (params.has('stations')) {
+  // ?stations: every mapped station in 3D (the station browser); ?stations=place-state opens that one
+  const Gallery = React.lazy(() => import('./plugins/station/gallery'));
+  createRoot(bar).render(<React.StrictMode><AppBar /></React.StrictMode>);
+  createRoot(root).render(<React.StrictMode><React.Suspense fallback={null}><Gallery first={params.get('stations') || undefined} /></React.Suspense></React.StrictMode>);
 } else if (demo === 'go' || demo === 'train' || demo === 'bus' || demo === 'walk') createRoot(root).render(<RideDemo mode={demo === 'go' ? params.get('mode') || 'train' : demo} phase={requestedPhase || phase} />);
 else {
   createRoot(bar).render(<React.StrictMode><AppBar /></React.StrictMode>);

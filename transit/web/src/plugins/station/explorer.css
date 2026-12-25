@@ -57,4 +57,19 @@
 .cm-inside-sheet { background: #fff; border-radius: 16px; width: min(980px, 100%); max-height: 100%; overflow: auto; padding: 12px 14px 16px; box-shadow: 0 12px 40px #0004; }
 .cm-inside-head { display: flex; align-items: center; gap: 10px; }
 .cm-inside-head h2 { margin: 0; font-size: 18px; flex: 1; }
-@media (max-width: 520px) { .cm-inside { padding: 0; } .cm-inside-sheet { border-radius: 0; height: 100%; } }
+@media (max-width: 520px) {
+  .cm-inside { padding: 0; }
+  .cm-inside-sheet { border-radius: 0; width: 100%; height: 100%; box-sizing: border-box;
+    padding: max(10px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+  .cm-inside-head { position: sticky; top: calc(-1 * max(10px, env(safe-area-inset-top))); z-index: 2; background: #fff; padding: 4px 0 6px; }
+  /* on a phone the dollhouse takes most of the screen: the walk picker and the steps scroll below it */
+  .cm-ex-stage { aspect-ratio: auto; height: 62dvh; max-height: none; border-radius: 10px; }
+  .cm-ex-stage { order: -1; }   /* the dollhouse first, the walk picker under it */
+}
+/* fingers: bigger buttons where the pointer is coarse */
+@media (pointer: coarse) {
+  .cm-ex-tools button { width: 42px; height: 42px; font-size: 18px; }
+  .cm-ex-tools { gap: 8px; }
+  .cm-ex-steps button { padding: 10px 8px; }
+  .cm-ex-pick select { padding: 10px; font-size: 16px; }   /* 16 px: iOS doesn't zoom the page on focus */
+}

@@ -16,6 +16,22 @@ const GLYPH: Record<Glyph, string> = {
   elevator: '\ue000', escalator: '\ue001', stairs: '\ue002', faregate: '\ue003', entrance: '\ue004', train: '\ue005', exit: '\ue006',
 };
 const EL_MIN = 0.12, EL_MAX = 1.5, ZOOM_MIN = 0.4, ZOOM_MAX = 8;
+const TOOLS_W = 54;   // the round tool buttons down the right edge: labels keep clear of them
+
+/** The starting view for this screen: of a few turns around the isometric one, the one that draws the station
+ * biggest (a tall phone wants the long side running up the screen, a wide desk across it). */
+function frame(model: Model, W: number, H: number) {
+  let best = { az: ISO.az, scale: 0, ox: 0, oy: 0 };
+  for (let k = 0; k < 8; k++) {
+    const view = { ...ISO, az: ISO.az + k * Math.PI / 8 };
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const f of model.faces) for (const p of f.pts) { const q = project(p, view, model.center); x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+    const scale = Math.min((W - 40 - TOOLS_W) / Math.max(1, x1 - x0), (H - 70) / Math.max(1, y1 - y0));
+    // the isometric view wins ties (within 8%): it is the one people expect
+    if (scale > best.scale * (k ? 1.08 : 1)) best = { az: view.az, scale, ox: -(x0 + x1) / 2 * scale - TOOLS_W / 2, oy: -(y0 + y1) / 2 * scale + 14 };
+  }
+  return best;
+}
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 type Props = {
@@ -63,7 +79,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
   const view = useRef<View & { zoom: number; px: number; py: number }>({ ...ISO, zoom: 1, px: 0, py: 0 });
   const queued = useRef(0);
   // the starting fit: the drawing's box at the isometric view, worked out once per model (so turning doesn't jump)
-  const fit = useRef<{ model: Model; W: number; H: number; scale: number; ox: number; oy: number } | null>(null);
+  const fit = useRef<{ model: Model; W: number; H: number; az: number; scale: number; ox: number; oy: number } | null>(null);
 
   const draw = useCallback(() => {
     queued.current = 0;
@@ -71,10 +87,10 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     if (!svg) return;
     const W = svg.clientWidth || 600, H = svg.clientHeight || 400, v = view.current;
     if (!fit.current || fit.current.model !== model || fit.current.W !== W || fit.current.H !== H) {
-      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      for (const f of model.faces) for (const p of f.pts) { const q = project(p, ISO, model.center); x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
-      const s0 = Math.min((W - 60) / Math.max(1, x1 - x0), (H - 70) / Math.max(1, y1 - y0));
-      fit.current = { model, W, H, scale: s0, ox: -(x0 + x1) / 2 * s0, oy: -(y0 + y1) / 2 * s0 + 14 };   // a little room above for pins
+      // a new station (or the floors spread) turns to the best view; a resize keeps the turn the person chose
+      const turnTo = !fit.current || fit.current.model !== model;
+      fit.current = { model, W, H, ...frame(model, W, H) };
+      if (turnTo) v.az = fit.current.az;
     }
     const scale = fit.current.scale * v.zoom, ox = fit.current.ox * v.zoom, oy = fit.current.oy * v.zoom;
     const P = (p: V3) => { const q = project(p, v, model.center); return [W / 2 + v.px + ox + q[0] * scale, H / 2 + v.py + oy + q[1] * scale, q[2]] as const; };
@@ -102,10 +118,12 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     }
     // pins: a white disc with a dark ring (the T's proportions) on a short stem, the glyph inside
     // labels: sign plates (white bold Helvetica on a dark plate; platforms lead with a block of the line colour)
-    const labels: { x: number; y: number; text: string; cls: string; w: number; color?: string }[] = [];
+    const labels: { x: number; y: number; text: string; cls: string; w: number; color?: string; pin?: number }[] = [];
     const r = Math.max(8, Math.min(13, 10 * Math.sqrt(v.zoom)));
     const pinsAt: [number, number][] = [];
     for (const m of model.marks) {
+      // bus berths crowd the trains out: their names show once zoomed in, or when the walk uses them
+      const line = data.nodes[m.node]?.[4], berth = m.kind === 'platform' && (line === 'Bus' || !line) && m.node !== from && m.node !== to && v.zoom < 1.6;
       // platforms and entrances get a full pin on a stem; gates and elevators a small one sitting on the spot
       const big = m.kind === 'platform' || m.kind === 'entrance', rr = big ? r : r * 0.62;
       const [x, y] = P(m.at);
@@ -117,10 +135,10 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       out.push((big ? `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(y - lift).toFixed(1)}" class="cm-ex-stem"/>` : '')
         + `<circle cx="${x.toFixed(1)}" cy="${(y - lift).toFixed(1)}" r="${rr.toFixed(1)}" fill="#fff" stroke="${ring}" stroke-width="${(rr * 0.28).toFixed(1)}"/>`
         + `<text x="${x.toFixed(1)}" y="${(y - lift + rr * 0.42).toFixed(1)}" class="cm-ex-glyph" font-size="${(rr * 1.15).toFixed(1)}" fill="${ring}">${GLYPH[m.glyph]}</text>`);
-      if (m.label) {
+      if (m.label && !berth) {
         const plat = m.kind === 'platform', fs = plat ? 12 : 10.5;
         labels.push({ x: x + r + 5, y: y - lift + 4, text: m.label, cls: plat ? (onWalk ? 'cm-ex-sign on' : 'cm-ex-sign') : 'cm-ex-sign small',
-          w: m.label.length * fs * 0.58 + 8 + (plat ? 12 : 0), color: plat ? m.color : undefined });
+          w: m.label.length * fs * 0.58 + 8 + (plat ? 12 : 0), color: plat ? m.color : undefined, pin: r + 5 });
       }
     }
     // start and end of the walk, then the numbered steps
@@ -137,8 +155,11 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     for (const l of model.levels) { const [x, y] = P(l.anchor); labels.unshift({ x: x - 6, y, text: l.name, cls: l.street ? 'cm-ex-l level street' : 'cm-ex-l level', w: l.name.length * 6.4 }); }
     // labels that would overlap one already placed are left out (the pin still shows)
     const placed: [number, number, number, number][] = [];
+    const level_ = (l: { cls: string }) => l.cls.includes('level');
     for (const l of labels) {
-      const level = l.cls.includes('level'), x0 = level ? l.x - l.w : l.x, box: [number, number, number, number] = [x0, l.y - 12, x0 + l.w, l.y + 4];
+      // a sign that would run off the right (or under the tools) goes on the pin's left instead
+      const flip = !level_(l) && l.pin !== undefined && l.x + l.w > W - TOOLS_W && l.x - 2 * l.pin - l.w > 4;
+      const level = level_(l), x0 = level ? l.x - l.w : flip ? l.x - 2 * l.pin! - l.w : l.x, box: [number, number, number, number] = [x0, l.y - 12, x0 + l.w, l.y + 4];
       if (placed.some(q => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) continue;
       placed.push(box);
       if (level) { out.push(`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" class="${l.cls}" text-anchor="end">${esc(l.text)}</text>`); continue; }
@@ -207,7 +228,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     };
   }, [redraw]);
 
-  const reset = (top = false) => { view.current = { ...ISO, el: top ? EL_MAX : ISO.el, zoom: 1, px: 0, py: 0 }; redraw(); };
+  const reset = (top = false) => { view.current = { ...ISO, az: fit.current?.az ?? ISO.az, el: top ? EL_MAX : ISO.el, zoom: 1, px: 0, py: 0 }; redraw(); };
   const choices = useMemo(() => {
     const many = data.stations.length > 1;
     const where = (i: number) => many ? ` · ${data.names[data.stations.indexOf(data.nodes[i][8])] ?? ''}` : '';

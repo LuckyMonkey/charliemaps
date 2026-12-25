@@ -31,3 +31,18 @@ export function stationIndex(): Promise<Set<string>> {
   }
   return index;
 }
+
+/** One row of catalog.json (tools/build-stations.py): the station browser's list, one row per station graph. */
+export type CatalogRow = [id: string, name: string, kind: 'under' | 'elevated' | 'surface', lines: string[], indoors: boolean, floors: number, members: string[]];
+let catalog: Promise<CatalogRow[]> | undefined;
+
+/** Every mapped station with its name, kind and lines (empty when it can't be fetched; tried again next time). */
+export function stationCatalog(): Promise<CatalogRow[]> {
+  if (!catalog) {
+    catalog = fetch(`${BASE}data/stations/catalog.json`).then(async response => {
+      if (!response.ok) throw new Error(`Station catalog is unavailable (${response.status}).`);
+      return await response.json() as CatalogRow[];
+    }).catch(() => { catalog = undefined; return []; });
+  }
+  return catalog;
+}
