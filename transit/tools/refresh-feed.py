@@ -115,11 +115,13 @@ def check_station_dir(stations: Path):
 
 def stations_stamp() -> str:
     """The station builder's own fingerprint: when the builder (or its specials) changes, the station files of an
-    unchanged feed are rebuilt on the next run, so builder releases reach production without a new feed."""
+    unchanged feed are rebuilt on the next run, so builder releases (and a fresh tools/fetch-osm.py run) reach production
+    without a new feed."""
     h = hashlib.sha256((TOOLS / "build-stations.py").read_bytes())
-    specials = TOOLS / "station-specials.json"
-    if specials.exists():
-        h.update(specials.read_bytes())
+    for extra in ("station-specials.json", "osm-stations.json"):   # the specials, and the OpenStreetMap shapes
+        path = TOOLS / extra
+        if path.exists():
+            h.update(path.read_bytes())
     return h.hexdigest()[:12]
 
 

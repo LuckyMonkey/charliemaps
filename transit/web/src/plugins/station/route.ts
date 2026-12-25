@@ -14,6 +14,14 @@ export type StationData = {
   tracks?: Record<string, [number, number, number, number, [number, number][]]>;
   /** Below, above or at the street (tools/build-stations.py, from the platforms' level index). */
   kind?: 'under' | 'elevated' | 'surface';
+  /** OpenStreetMap around the station (tools/fetch-osm.py): track structure, platform outlines, station buildings, streets. */
+  osm?: {
+    tracks: [form: 'bridge' | 'embankment' | 'tunnel' | 'cutting' | 'ground', name: string, pts: [number, number][]][];
+    platforms: [covered: number, bus: number, name: string, pts: [number, number][]][];
+    buildings: [name: string, levels: number, pts: [number, number][]][];
+    streets: [name: string, pts: [number, number][]][];
+    credit: string;
+  };
 };
 
 /** The platform word a ride leg uses: 'Orange' -> 'Orange Line', 'Green-B' -> 'Green Line', 'CR-Haverhill' -> 'Commuter Rail'. */

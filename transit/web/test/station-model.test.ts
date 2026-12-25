@@ -72,14 +72,35 @@ test('platforms snapped onto their track: State has Orange running north-south a
   assert.ok(m.segs.some(s => s.kind === 'hall' && s.dash), 'estimated hallways are dashed');
 });
 
-test('three primitives: Malden Center is a viaduct with piers and canopies; Longwood is a street-level stop', () => {
+test('three primitives: Malden Center is a raised deck on a solid body with canopies (no stilts); Longwood is a street-level stop', () => {
   const malden: StationData = JSON.parse(readFileSync(new URL('./fixtures/place-mlmnl.json', import.meta.url), 'utf8'));
   const longwood: StationData = JSON.parse(readFileSync(new URL('./fixtures/place-lngmd.json', import.meta.url), 'utf8'));
   assert.equal(malden.kind, 'elevated'); assert.equal(longwood.kind, 'surface'); assert.equal(state.kind, 'under');
   const km = new Set(buildModel(malden).faces.map(f => f.kind)), kl = new Set(buildModel(longwood).faces.map(f => f.kind)), ks = new Set(buildModel(state).faces.map(f => f.kind));
-  for (const k of ['deck', 'pier', 'canopy']) assert.ok(km.has(k), `Malden has ${k}`);
-  for (const k of ['road', 'canopy', 'platform']) assert.ok(kl.has(k), `Longwood has ${k}`);
-  for (const k of ['deck', 'pier', 'canopy', 'road']) assert.ok(!ks.has(k), `State has no ${k}`);
+  for (const k of ['deck', 'bank', 'canopy']) assert.ok(km.has(k), `Malden has ${k}`);
+  assert.ok(!km.has('pier'), 'no piers: nothing on stilts');
+  assert.ok(kl.has('platform') && (kl.has('street') || kl.has('road')), 'Longwood: low platforms in the street');
+  for (const k of ['deck', 'bank', 'canopy', 'road']) assert.ok(!ks.has(k), `State has no ${k}`);
   // the deck stays a deck: under 20 m drawn, whatever the station's width
   assert.ok(Math.max(...buildModel(malden).faces.filter(f => f.kind === 'deck').flatMap(f => f.pts.map(p => p[1]))) < 20);
+});
+
+test('OpenStreetMap: real tracks, outlines, busways, streets and the credit (owner 25 Dec: get the data right)', () => {
+  const malden: StationData = JSON.parse(readFileSync(new URL('./fixtures/place-mlmnl.json', import.meta.url), 'utf8'));
+  assert.ok(malden.osm && state.osm, 'fixtures carry OSM shapes');
+  const mm = buildModel(malden), ms = buildModel(state);
+  // Malden: the embankment is a solid bank, the bridges decks; never a pier
+  assert.ok(mm.faces.some(f => f.kind === 'bank') && mm.faces.some(f => f.kind === 'deck'));
+  assert.ok(!mm.faces.some(f => f.kind === 'pier'));
+  // the busway platforms are OSM outlines: fewer made-up 12 x 3 m pads than bus berths
+  const berthNodes = malden.nodes.filter(n => n[3] === 'platform' && (!n[4] || n[4] === 'Bus')).length;
+  const pads = mm.faces.filter(f => f.kind === 'berth' && f.n?.[1] === 1).length;
+  assert.ok(berthNodes > 0 && pads > 0);
+  // State: the tunnels are drawn open at platform level (below the street), with the street names above
+  assert.ok(ms.faces.some(f => f.kind === 'track' && f.pts.every(p => p[1] < 0)), 'tunnel track below the street');
+  assert.ok(ms.names.length > 0 && ms.names.every(n => n.text), 'street names');
+  assert.ok(ms.faces.some(f => f.kind === 'street' && f.stroke === 'none'));
+  assert.match(ms.credit, /OpenStreetMap/);
+  // no canopy in a tunnel
+  assert.ok(!ms.faces.some(f => f.kind === 'canopy'));
 });

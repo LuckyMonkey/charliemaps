@@ -121,3 +121,19 @@ No overlapping labels; no hairline clutter; the walk visible at every angle.
 4. Sign plates, strokes, palette in explorer.tsx/css. 5. Acceptance shots for the six stations. 6. Release.
 Later: live elevator outages in the step-free walk (MBTA V3 `live_facilities`, alerts); OSM indoor polygons and the
 city's 3D model for surface context; provenance per face once more sources join (see STATIONS.md).
+
+## 11. Owner 25 Dec: fixed scenes, real data, nothing on stilts
+
+- **One fixed square scene** (560 x 560 viewBox) on every screen, scaled as a whole: pins, signs and bus stops keep
+  their proportions on a phone and a desk. Every station starts from the same isometric view, framed on its pins and
+  floors (long platform ends may run off the sides, a pan away). The stage is square, at most 600 px.
+- **Nothing on stilts**: pins sit on their spot (no stems; pins sharing a spot step sideways); no piers; floors 10-36 m
+  apart (not towers), the shafts between them wide and light; the spread button still pulls floors apart.
+- **Small circles**: pins r 7-12 scene units, tool buttons 28 px (32 px for fingers), the chooser's buttons 26 px.
+- **Signs only for what matters and fits**: floor names, then the walk's two ends, train platforms (with their
+  direction), entrances, bus berths once zoomed in; never over a pin, a word, the tools or the edge; off screen, none.
+- **Tap a place** to start or end the walk there (Start here / Go here).
+- **Real data (OpenStreetMap, tools/fetch-osm.py -> tools/osm-stations.json, credited on the stage)**: tracks at their
+  real height (embankment = a solid bank, bridge = a deck, tunnel = open at platform level), platform outlines with the
+  yellow edge where a track runs beside, canopies only where covered (never underground), busway platforms at true size,
+  station buildings as open shells, named streets on the ground with their names, a compass that turns with the view.

@@ -6,21 +6,24 @@
 // them do not, so they are laid out between their neighbours (each one at the average of the places it connects,
 // repeated until it settles). Levels stack by the MBTA's level index, spread apart so each floor can be read.
 import type { StationData, StationNode } from './route';
+import { osmScene, type GroundName, type Placed } from './osm.ts';
 
 /** x east, y up, z south; metres from the station's middle. */
 export type V3 = [number, number, number];
 /** A flat polygon. `n` (outward normal) lets the painter skip faces turned away; `wall` marks a dollhouse wall, drawn
  *  only when it is on the far side of its floor. */
-export type Face = { pts: V3[]; fill: string; kind: string; opacity?: number; dash?: boolean; n?: V3; wall?: [number, number] };
+export type Face = { pts: V3[]; fill: string; kind: string; opacity?: number; dash?: boolean; n?: V3; wall?: [number, number]; stroke?: string };
 export type Seg = { a: V3; b: V3; stroke: string; width: number; kind: string; dash?: boolean };
 /** How sure a position is (owner 24 Dec: never pass an estimate off as fact). Official = the MBTA's coordinates;
  *  derived = worked out from official data (a platform snapped onto its line's track); estimated = laid out between
  *  neighbours because the feed gives no position. */
 export type Provenance = 'official' | 'derived' | 'estimated';
-export type Mark = { at: V3; glyph: Glyph; label: string; kind: 'platform' | 'entrance' | 'elevator' | 'gate'; color: string; node: number };
+export type Mark = { at: V3; glyph: Glyph; label: string; kind: 'platform' | 'entrance' | 'elevator' | 'gate' | 'berth'; color: string; node: number };
 export type Glyph = 'elevator' | 'escalator' | 'stairs' | 'faregate' | 'entrance' | 'train' | 'exit';
 export type LevelInfo = { value: number; y: number; name: string; street: boolean; anchor: V3 };
-export type Model = { pos: V3[]; prov: Provenance[]; faces: Face[]; segs: Seg[]; marks: Mark[]; levels: LevelInfo[]; center: V3; radius: number; spacing: number };
+export type Model = { pos: V3[]; prov: Provenance[]; faces: Face[]; segs: Seg[]; marks: Mark[]; levels: LevelInfo[]; center: V3; radius: number; spacing: number;
+  /** street names on the ground (OpenStreetMap) and the credit to show when any of it is drawn */
+  names: GroundName[]; credit: string };
 /** Line word ('Orange Line') -> the way its track runs here, a unit vector [east, south] (from the map's stop order). */
 export type TrackHints = Record<string, [number, number]>;
 
@@ -34,7 +37,7 @@ const PLATFORM_LENGTH: Record<string, number> = { 'Commuter Rail': 200, 'Green L
 const FLOOR = '#ecebe7', FLOOR_LOW = '#e2e0da', WALL = '#d5d2ca', PLATFORM = '#f7f6f2', PLATFORM_SIDE = '#c9c6bd';
 const RAINBOW = ['#e4312b', '#f39a1f', '#f6d32d', '#2fa84f', '#3b6fd8'];
 const BED = '#55524d', RAIL = '#2b2a28', STAIR = '#d6d3cb', ESCALATOR = '#c3c8d0', SHAFT = '#cfe0ee', HOUSE = '#e6e3dc';
-const EDGE = '#ffc72c', CONCRETE = '#bfc3c7', CANOPY = '#3d4246', ASPHALT = '#c9cccf';
+const EDGE = '#ffc72c', CONCRETE = '#bfc3c7', CANOPY = '#3d4246', ASPHALT = '#c9cccf', BANK = '#d3cfc4', BANK_SIDE = '#bdb8ab';
 
 const levelValue = (data: StationData, i: number) => data.levels[data.nodes[i][2]]?.[1] ?? 0;
 /** Height of a level: below the street spread by the station's width (to read the floors), above it ~14 m a level
@@ -148,9 +151,17 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   const first = placeNodes(data, 1);
   const flat = first.pos.map(p => Math.hypot(p[0], p[2]));
   const span = Math.max(30, ...flat);
-  const spacing = Math.min(140, Math.max(12, span * 0.45)) * spread;
+  // floors a readable distance apart, not towers: long shafts and stairs read as stilts (owner 25 Dec); ☰ spreads them
+  const spacing = Math.min(36, Math.max(10, span * 0.15)) * spread;
   const { pos, prov, geo } = placeNodes(data, spacing);
   const faces: Face[] = [], segs: Seg[] = [], marks: Mark[] = [];
+  // OpenStreetMap, where the builder had it: real tracks, platform outlines, busways, buildings, streets (osm.ts).
+  // Whatever it covers, the guesses below leave out.
+  const plat = (n: StationNode) => n[3] === 'platform';
+  const placed: Placed[] = data.nodes.flatMap((n, i) => plat(n) && n[4] && n[4] !== 'Bus'
+    ? [{ node: i, x: pos[i][0], z: pos[i][2], y: levelY(levelValue(data, i), spacing), h: kind === 'surface' ? 0.3 : 1.1, line: n[4] }] : []);
+  const buses = data.nodes.flatMap((n, i) => plat(n) && (!n[4] || n[4] === 'Bus') ? [{ node: i, x: pos[i][0], z: pos[i][2] }] : []);
+  const osm = data.osm ? osmScene(data.osm, geo, kind, placed, buses) : null;
 
   // platforms: a raised box, the track bed beside it, two rails, the line's colour along the edge
   const footprint: Map<number, [number, number][]> = new Map();
@@ -159,23 +170,24 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     if (n[3] !== 'platform') return;
     const value = levelValue(data, i), y = levelY(value, spacing);
     if (!n[4] || n[4] === 'Bus') {
-      // a bus berth: a kerb pad and its pin, no track, no canopy (clean lines)
-      faces.push(...box(pos[i], [1, 0], 12, 3, y, y + 0.2, PLATFORM, PLATFORM_SIDE, 'berth'));
+      // a bus berth: a kerb pad (or OSM's real busway platform) and its pin, no track, no canopy (clean lines)
+      if (!osm?.berths.has(i)) faces.push(...box(pos[i], [1, 0], 12, 3, y, y + 0.2, PLATFORM, PLATFORM_SIDE, 'berth'));
       addFoot(value, pad(pos[i][0], pos[i][2], 7));
-      marks.push({ at: [pos[i][0], y + 1, pos[i][2]], glyph: 'train', label: platformLabel(n), kind: 'platform', color: LINE_COLOR.Bus, node: i });
+      marks.push({ at: [pos[i][0], y + 0.5, pos[i][2]], glyph: 'train', label: platformLabel(n), kind: 'berth', color: LINE_COLOR.Bus, node: i });
       return;
     }
     const dir = trackDirection(data, pos, i, hints), perp: [number, number] = [-dir[1], dir[0]];
     const side = trackSide(data, pos, i, perp);
     const len = PLATFORM_LENGTH[n[4]] ?? 110, wid = 4, color = LINE_COLOR[n[4]] ?? '#555';
     const c = pos[i], h = kind === 'surface' ? 0.3 : 1.1;        // street-level platforms are low
-    faces.push(...box(c, dir, len, wid, y - h, y, PLATFORM, PLATFORM_SIDE, 'platform'));
+    const outlined = !!osm?.outlined.has(i), tracked = !!osm?.tracked.has(i);
+    if (!outlined) faces.push(...box(c, dir, len, wid, y - h, y, PLATFORM, PLATFORM_SIDE, 'platform'));
     const off = side * (wid / 2 + 1.7);
     const bed: V3 = [c[0] + perp[0] * off, y - h, c[2] + perp[1] * off];
     const at = (base: V3, s: number, t: number, yy: number): V3 => [base[0] + dir[0] * len / 2 * s + perp[0] * t, yy, base[2] + dir[1] * len / 2 * s + perp[1] * t];
-    faces.push({ pts: [at(bed, -1, -1.6, y - h), at(bed, 1, -1.6, y - h), at(bed, 1, 1.6, y - h), at(bed, -1, 1.6, y - h)], fill: BED, kind: 'track', n: [0, 1, 0] });
+    if (!tracked) faces.push({ pts: [at(bed, -1, -1.6, y - h), at(bed, 1, -1.6, y - h), at(bed, 1, 1.6, y - h), at(bed, -1, 1.6, y - h)], fill: BED, kind: 'track', n: [0, 1, 0] });
     const rail = data.tracks?.[i]?.[4];
-    if (rail && rail.length > 1) {
+    if (tracked) { /* OSM's own tracks are drawn */ } else if (rail && rail.length > 1) {
       // the real track (derived from the MBTA's track line), shifted to this platform's side, a little beyond the platform
       // keep the rail to the platform and a little beyond (the builder keeps more)
       const keep = len / 2 + 25;
@@ -188,28 +200,23 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     } else for (const t of [-0.72, 0.72]) segs.push({ a: at(bed, -1, t, y - 1.0), b: at(bed, 1, t, y - 1.0), stroke: RAIL, width: 1, kind: 'rail' });
     const edge = side * wid / 2;
     // the yellow tactile strip on the track side; the line's colour along the back
-    segs.push({ a: at(c, -1, edge * 0.92, y + 0.02), b: at(c, 1, edge * 0.92, y + 0.02), stroke: EDGE, width: 2.5, kind: 'edge' });
-    segs.push({ a: at(c, -1, -edge * 0.96, y + 0.02), b: at(c, 1, -edge * 0.96, y + 0.02), stroke: color, width: 2, kind: 'band' });
-    const mid: V3 = [(c[0] + bed[0]) / 2, 0, (c[2] + bed[2]) / 2], deckW = wid + 4.4;
-    if (kind === 'elevated' && y > 0) {
-      // the viaduct: a deck under platform and track, piers every ~25 m down to the street
-      faces.push(...box(mid, dir, len + 16, deckW, y - h - 1.3, y - h, CONCRETE, CONCRETE, 'deck'));
-      const piers = Math.max(2, Math.round((len + 16) / 25));
-      for (let k = 0; k <= piers; k++) {
-        const t = -1 + 2 * k / piers, px = mid[0] + dir[0] * (len + 12) / 2 * t, pz = mid[2] + dir[1] * (len + 12) / 2 * t;
-        faces.push(...box([px, 0, pz], dir, 1.3, 1.3, 0, y - h - 1.3, CONCRETE, CONCRETE, 'pier'));
-      }
+    if (!outlined) {
+      segs.push({ a: at(c, -1, edge * 0.92, y + 0.02), b: at(c, 1, edge * 0.92, y + 0.02), stroke: EDGE, width: 2.5, kind: 'edge' });
+      segs.push({ a: at(c, -1, -edge * 0.96, y + 0.02), b: at(c, 1, -edge * 0.96, y + 0.02), stroke: color, width: 2, kind: 'band' });
     }
-    if (kind === 'elevated' || kind === 'surface') {
-      // a dark canopy over the platform on thin posts (a short shelter at street level)
+    const mid: V3 = [(c[0] + bed[0]) / 2, 0, (c[2] + bed[2]) / 2], deckW = wid + 4.4;
+    if (kind === 'elevated' && y > 0 && !tracked) {
+      // the raised track: a deck under platform and track on a solid body down to the street (owner 25 Dec: nothing on
+      // stilts). What really holds it up (embankment, bridge) comes from OpenStreetMap where the builder has it.
+      faces.push(...box(mid, dir, len + 16, deckW, y - h - 1.3, y - h, CONCRETE, CONCRETE, 'deck'));
+      faces.push(...box(mid, dir, len + 12, deckW - 0.6, 0, y - h - 1.3, BANK, BANK_SIDE, 'bank'));
+    }
+    if ((kind === 'elevated' || kind === 'surface') && !outlined) {
+      // a dark canopy over the platform (a short shelter at street level)
       const cl = kind === 'surface' ? Math.min(10, len * 0.4) : len * 0.7, top = y + 3.2;
       faces.push(...box(c, dir, cl, wid + 0.8, top, top + 0.3, CANOPY, CANOPY, 'canopy'));
-      for (const s0 of [-1, 1]) for (const t of [-wid / 2 + 0.4, wid / 2 - 0.4]) {
-        const q = at(c, s0 * cl / len * 0.9, t, y);
-        segs.push({ a: q, b: [q[0], top, q[2]], stroke: CANOPY, width: 1.5, kind: 'post' });
-      }
     }
-    if (kind === 'surface') {
+    if (kind === 'surface' && !osm?.streets) {
       // the street either side: asphalt with a dashed white lane line
       for (const sgn of [-1, 1]) {
         const o = sgn * (deckW / 2 + 4) + off / 2;
@@ -308,18 +315,20 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     faces.push({ pts, fill: stair ? STAIR : ESCALATOR, kind: stair ? 'stairs' : 'escalator' });
   });
   for (const s of shafts) {
-    faces.push(...box([s.x, 0, s.z], [1, 0], 2.4, 2.4, s.y0, s.y1 + 2.4, SHAFT, SHAFT, 'shaft').map(f => ({ ...f, opacity: 0.55 })));
+    faces.push(...box([s.x, 0, s.z], [1, 0], 3.4, 3.4, s.y0, s.y1 + 2.4, SHAFT, SHAFT, 'shaft').map(f => ({ ...f, opacity: 0.4 })));
     marks.push({ at: [s.x, s.y1 + 3.5, s.z], glyph: 'elevator', label: '', kind: 'elevator', color: '#1d1d1b', node: s.node });
   }
   for (const g of gates) marks.push({ at: [g[0], g[1] + 2.5, g[2]], glyph: 'faregate', label: '', kind: 'gate', color: '#1d1d1b', node: -1 });
 
-  // the middle and size, for the camera
-  const pts = [...faces.flatMap(f => f.pts), ...segs.flatMap(s => [s.a, s.b])];
+  if (osm) { faces.push(...osm.faces); segs.push(...osm.segs); }
+
+  // the middle and size, for the camera (the streets around are context, not the station)
+  const pts = [...faces.filter(f => f.kind !== 'street').flatMap(f => f.pts), ...segs.flatMap(s => [s.a, s.b])];
   const center: V3 = [0, 0, 0];
   for (const p of pts) { center[0] += p[0]; center[1] += p[1]; center[2] += p[2]; }
   if (pts.length) { center[0] /= pts.length; center[1] /= pts.length; center[2] /= pts.length; }
   const radius = Math.max(20, ...pts.map(p => Math.hypot(p[0] - center[0], p[1] - center[1], p[2] - center[2])));
-  return { pos, prov, faces, segs, marks, levels, center, radius, spacing };
+  return { pos, prov, faces, segs, marks, levels, center, radius, spacing, names: osm?.names ?? [], credit: data.osm?.credit ?? '' };
 }
 
 // ---- the projection ------------------------------------------------------------------------------------
