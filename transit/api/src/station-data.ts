@@ -12,6 +12,8 @@ export function mountStationData(app: Application, feedDir: () => string) {
   };
 
   app.get('/data/stations/index.json', (_req, res) => send(path.join(feedDir(), 'stations', 'index.json'), res));
+  // the station browser's list (?stations): one row per station graph, written by tools/build-stations.py
+  app.get('/data/stations/catalog.json', (_req, res) => send(path.join(feedDir(), 'stations', 'catalog.json'), res));
   app.get('/data/stations/:id.json', (req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=600');
     if (!STATION_ID.test(req.params.id)) return res.status(404).end();

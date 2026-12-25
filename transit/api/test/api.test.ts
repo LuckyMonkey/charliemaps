@@ -59,6 +59,10 @@ test('station data serves the feed station files and rejects unsafe ids', async 
   assert.equal(index.statusCode, 200);
   assert.equal(index.headers['cache-control'], 'public, max-age=600');
   assert.equal(index.file, path.join(root, 'stations', 'index.json'));
+  const catalog = await call('/data/stations/catalog.json', {});
+  assert.equal(catalog.statusCode, 404);   // an older feed folder without a catalog
+  await writeFile(path.join(root, 'stations', 'catalog.json'), '[]');
+  assert.equal((await call('/data/stations/catalog.json', {})).file, path.join(root, 'stations', 'catalog.json'));
   assert.equal((await call('/data/stations/:id.json', { params: { id: 'place-state' } })).statusCode, 200);
   assert.equal((await call('/data/stations/:id.json', { params: { id: 'place-NBM-0374' } })).statusCode, 200);
   assert.equal((await call('/data/stations/:id.json', { params: { id: 'not-place' } })).statusCode, 404);
