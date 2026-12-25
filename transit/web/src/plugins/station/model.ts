@@ -12,11 +12,15 @@ export type V3 = [number, number, number];
 /** A flat polygon. `n` (outward normal) lets the painter skip faces turned away; `wall` marks a dollhouse wall, drawn
  *  only when it is on the far side of its floor. */
 export type Face = { pts: V3[]; fill: string; kind: string; opacity?: number; dash?: boolean; n?: V3; wall?: [number, number] };
-export type Seg = { a: V3; b: V3; stroke: string; width: number; kind: string };
+export type Seg = { a: V3; b: V3; stroke: string; width: number; kind: string; dash?: boolean };
+/** How sure a position is (owner 24 Dec: never pass an estimate off as fact). Official = the MBTA's coordinates;
+ *  derived = worked out from official data (a platform snapped onto its line's track); estimated = laid out between
+ *  neighbours because the feed gives no position. */
+export type Provenance = 'official' | 'derived' | 'estimated';
 export type Mark = { at: V3; glyph: Glyph; label: string; kind: 'platform' | 'entrance' | 'elevator' | 'gate'; color: string; node: number };
 export type Glyph = 'elevator' | 'escalator' | 'stairs' | 'faregate' | 'entrance' | 'train' | 'exit';
 export type LevelInfo = { value: number; y: number; name: string; street: boolean; anchor: V3 };
-export type Model = { pos: V3[]; faces: Face[]; segs: Seg[]; marks: Mark[]; levels: LevelInfo[]; center: V3; radius: number; spacing: number };
+export type Model = { pos: V3[]; prov: Provenance[]; faces: Face[]; segs: Seg[]; marks: Mark[]; levels: LevelInfo[]; center: V3; radius: number; spacing: number };
 /** Line word ('Orange Line') -> the way its track runs here, a unit vector [east, south] (from the map's stop order). */
 export type TrackHints = Record<string, [number, number]>;
 
@@ -26,24 +30,32 @@ export const LINE_COLOR: Record<string, string> = {
 };
 const PLATFORM_LENGTH: Record<string, number> = { 'Commuter Rail': 200, 'Green Line': 70, 'Mattapan Trolley': 30, Bus: 24 };
 
-// SketchUp-ish palette: pale faces, darker sides, crisp outlines (the painter adds the outline)
-const FLOOR = '#f1ede4', FLOOR_LOW = '#e7e2d6', WALL = '#dcd6c8', PLATFORM = '#f7f4ec', PLATFORM_SIDE = '#cfc8b8';
+// colours: docs/RUNBOOK-STATION-UI.md section 3 (change the runbook first)
+const FLOOR = '#ecebe7', FLOOR_LOW = '#e2e0da', WALL = '#d5d2ca', PLATFORM = '#f7f6f2', PLATFORM_SIDE = '#c9c6bd';
 const RAINBOW = ['#e4312b', '#f39a1f', '#f6d32d', '#2fa84f', '#3b6fd8'];
-const BED = '#5d5a55', RAIL = '#2b2a28', STAIR = '#d9d2c2', ESCALATOR = '#c7cbd6', SHAFT = '#cfe0ee', HOUSE = '#e9e4d8';
+const BED = '#55524d', RAIL = '#2b2a28', STAIR = '#d6d3cb', ESCALATOR = '#c3c8d0', SHAFT = '#cfe0ee', HOUSE = '#e6e3dc';
+const EDGE = '#ffc72c', CONCRETE = '#bfc3c7', CANOPY = '#3d4246', ASPHALT = '#c9cccf';
 
 const levelValue = (data: StationData, i: number) => data.levels[data.nodes[i][2]]?.[1] ?? 0;
+/** Height of a level: below the street spread by the station's width (to read the floors), above it ~14 m a level
+ *  (an elevated deck stays a deck, not a tower). */
+export const levelY = (value: number, spacing: number) => value < 0 ? value * spacing : value * Math.min(spacing, 14);
 const hasCoords = (n: StationNode) => !!(n[6] && n[7]);
 const key = (a: number, b: number) => a < b ? `${a}-${b}` : `${b}-${a}`;
 
-/** Lay every node out in metres (x east, z south), y from its level. */
-export function placeNodes(data: StationData, spacing: number): { pos: V3[]; anchored: boolean[] } {
-  const anchors = data.nodes.map(hasCoords);
-  const fixed = data.nodes.filter(hasCoords);
-  const lat0 = fixed.length ? fixed.reduce((s, n) => s + n[6], 0) / fixed.length : 0;
-  const lon0 = fixed.length ? fixed.reduce((s, n) => s + n[7], 0) / fixed.length : 0;
-  const kx = 111320 * Math.cos(lat0 * Math.PI / 180), kz = 110540;
-  const xz: [number, number][] = data.nodes.map((n, i) => anchors[i]
-    ? [(n[7] - lon0) * kx, (lat0 - n[6]) * kz]
+export type Geo = { lat0: number; lon0: number; kx: number; kz: number };
+export const toMetres = (g: Geo, lat: number, lon: number): [number, number] => [(lon - g.lon0) * g.kx, (g.lat0 - lat) * g.kz];
+
+/** Lay every node out in metres (x east, z south), y from its level. Platforms snapped onto their track use that spot. */
+export function placeNodes(data: StationData, spacing: number): { pos: V3[]; anchored: boolean[]; prov: Provenance[]; geo: Geo } {
+  const latlon = data.nodes.map((n, i): [number, number] | null => { const t = data.tracks?.[i]; return t ? [t[0], t[1]] : hasCoords(n) ? [n[6], n[7]] : null; });
+  const anchors = latlon.map(Boolean);
+  const prov: Provenance[] = data.nodes.map((_, i) => data.tracks?.[i] ? 'derived' : anchors[i] ? 'official' : 'estimated');
+  const fixed = latlon.filter((p): p is [number, number] => !!p);
+  const lat0 = fixed.length ? fixed.reduce((s, p) => s + p[0], 0) / fixed.length : 0;
+  const lon0 = fixed.length ? fixed.reduce((s, p) => s + p[1], 0) / fixed.length : 0;
+  const geo: Geo = { lat0, lon0, kx: 111320 * Math.cos(lat0 * Math.PI / 180), kz: 110540 };
+  const xz: [number, number][] = latlon.map((p, i) => p ? toMetres(geo, p[0], p[1])
     : [Math.cos(i * 2.4) * 3, Math.sin(i * 2.4) * 3]);   // a small spiral, so unconnected nodes don't all coincide
   const near: number[][] = data.nodes.map(() => []);
   for (const e of data.edges) { near[e[0]].push(e[1]); near[e[1]].push(e[0]); }
@@ -56,7 +68,7 @@ export function placeNodes(data: StationData, spacing: number): { pos: V3[]; anc
       xz[i] = [x / near[i].length, z / near[i].length];
     }
   }
-  return { pos: data.nodes.map((_, i) => [xz[i][0], levelValue(data, i) * spacing, xz[i][1]] as V3), anchored: anchors };
+  return { pos: data.nodes.map((_, i) => [xz[i][0], levelY(levelValue(data, i), spacing), xz[i][1]] as V3), anchored: anchors, prov, geo };
 }
 
 /** Convex hull (monotone chain) of points in the xz plane. */
@@ -84,9 +96,17 @@ function box(c: V3, along: [number, number], len: number, wid: number, y0: numbe
   return faces;
 }
 
-/** The way a platform's track runs: from the map when we know it, else across the gap to its partner platform. */
+/** One way round for a direction (east-ish first), so a line's two platforms on one spot lay out symmetrically. */
+const canonical = (d: [number, number]): [number, number] => d[0] < -1e-6 || (Math.abs(d[0]) <= 1e-6 && d[1] < 0) ? [-d[0], -d[1]] : d;
+
+/** The way a platform's track runs: the snapped track, else the map's stop order, else across to its partner. */
 function trackDirection(data: StationData, pos: V3[], i: number, hints: TrackHints): [number, number] {
+  return canonical(rawDirection(data, pos, i, hints));
+}
+function rawDirection(data: StationData, pos: V3[], i: number, hints: TrackHints): [number, number] {
   const n = data.nodes[i], hint = hints[n[4]];
+  const t = data.tracks?.[i];
+  if (t && (t[2] || t[3])) { const l = Math.hypot(t[2], t[3]); return [t[2] / l, t[3] / l]; }
   if (hint && (hint[0] || hint[1])) { const l = Math.hypot(hint[0], hint[1]); return [hint[0] / l, hint[1] / l]; }
   for (let j = 0; j < data.nodes.length; j++) {
     const m = data.nodes[j];
@@ -122,12 +142,14 @@ export function platformLabel(n: StationNode): string {
 
 /** Build the dollhouse. `spread` stretches the gaps between floors (1 = default). */
 export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1): Model {
+  const kind = data.kind ?? (data.nodes.some((n, i) => n[3] === 'platform' && levelValue(data, i) < 0) ? 'under'
+    : data.nodes.some((n, i) => n[3] === 'platform' && levelValue(data, i) > 0) ? 'elevated' : 'surface');
   // floors far enough apart that one doesn't cover the next at a 35-degree look-down: a share of the station's width
   const first = placeNodes(data, 1);
   const flat = first.pos.map(p => Math.hypot(p[0], p[2]));
   const span = Math.max(30, ...flat);
   const spacing = Math.min(140, Math.max(12, span * 0.45)) * spread;
-  const { pos } = placeNodes(data, spacing);
+  const { pos, prov, geo } = placeNodes(data, spacing);
   const faces: Face[] = [], segs: Seg[] = [], marks: Mark[] = [];
 
   // platforms: a raised box, the track bed beside it, two rails, the line's colour along the edge
@@ -135,19 +157,67 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   const addFoot = (value: number, pts: [number, number][]) => { const list = footprint.get(value) ?? []; list.push(...pts); footprint.set(value, list); };
   data.nodes.forEach((n, i) => {
     if (n[3] !== 'platform') return;
-    const value = levelValue(data, i), y = value * spacing;
+    const value = levelValue(data, i), y = levelY(value, spacing);
+    if (!n[4] || n[4] === 'Bus') {
+      // a bus berth: a kerb pad and its pin, no track, no canopy (clean lines)
+      faces.push(...box(pos[i], [1, 0], 12, 3, y, y + 0.2, PLATFORM, PLATFORM_SIDE, 'berth'));
+      addFoot(value, pad(pos[i][0], pos[i][2], 7));
+      marks.push({ at: [pos[i][0], y + 1, pos[i][2]], glyph: 'train', label: platformLabel(n), kind: 'platform', color: LINE_COLOR.Bus, node: i });
+      return;
+    }
     const dir = trackDirection(data, pos, i, hints), perp: [number, number] = [-dir[1], dir[0]];
     const side = trackSide(data, pos, i, perp);
     const len = PLATFORM_LENGTH[n[4]] ?? 110, wid = 4, color = LINE_COLOR[n[4]] ?? '#555';
-    const c = pos[i];
-    faces.push(...box(c, dir, len, wid, y - 1.1, y, PLATFORM, PLATFORM_SIDE, 'platform'));
+    const c = pos[i], h = kind === 'surface' ? 0.3 : 1.1;        // street-level platforms are low
+    faces.push(...box(c, dir, len, wid, y - h, y, PLATFORM, PLATFORM_SIDE, 'platform'));
     const off = side * (wid / 2 + 1.7);
-    const bed: V3 = [c[0] + perp[0] * off, y - 1.1, c[2] + perp[1] * off];
+    const bed: V3 = [c[0] + perp[0] * off, y - h, c[2] + perp[1] * off];
     const at = (base: V3, s: number, t: number, yy: number): V3 => [base[0] + dir[0] * len / 2 * s + perp[0] * t, yy, base[2] + dir[1] * len / 2 * s + perp[1] * t];
-    faces.push({ pts: [at(bed, -1, -1.6, y - 1.1), at(bed, 1, -1.6, y - 1.1), at(bed, 1, 1.6, y - 1.1), at(bed, -1, 1.6, y - 1.1)], fill: BED, kind: 'track', n: [0, 1, 0] });
-    for (const t of [-0.72, 0.72]) segs.push({ a: at(bed, -1, t, y - 1.0), b: at(bed, 1, t, y - 1.0), stroke: RAIL, width: 1, kind: 'rail' });
+    faces.push({ pts: [at(bed, -1, -1.6, y - h), at(bed, 1, -1.6, y - h), at(bed, 1, 1.6, y - h), at(bed, -1, 1.6, y - h)], fill: BED, kind: 'track', n: [0, 1, 0] });
+    const rail = data.tracks?.[i]?.[4];
+    if (rail && rail.length > 1) {
+      // the real track (derived from the MBTA's track line), shifted to this platform's side, a little beyond the platform
+      // keep the rail to the platform and a little beyond (the builder keeps more)
+      const keep = len / 2 + 25;
+      const m = rail.map(([la, lo]) => toMetres(geo, la, lo)).filter(([x, z]) => Math.hypot(x - c[0], z - c[2]) <= keep);
+      for (let k = 0; k + 1 < m.length; k++) {
+        const [x0, z0] = m[k], [x1, z1] = m[k + 1], l = Math.hypot(x1 - x0, z1 - z0) || 1;
+        const qx = -(z1 - z0) / l, qz = (x1 - x0) / l, sgn = qx * perp[0] + qz * perp[1] >= 0 ? 1 : -1;
+        for (const t of [off - 0.72, off + 0.72]) segs.push({ a: [x0 + qx * t * sgn, y - 1.0, z0 + qz * t * sgn], b: [x1 + qx * t * sgn, y - 1.0, z1 + qz * t * sgn], stroke: RAIL, width: 1, kind: 'rail' });
+      }
+    } else for (const t of [-0.72, 0.72]) segs.push({ a: at(bed, -1, t, y - 1.0), b: at(bed, 1, t, y - 1.0), stroke: RAIL, width: 1, kind: 'rail' });
     const edge = side * wid / 2;
-    segs.push({ a: at(c, -1, edge, y + 0.02), b: at(c, 1, edge, y + 0.02), stroke: color, width: 3, kind: 'edge' });
+    // the yellow tactile strip on the track side; the line's colour along the back
+    segs.push({ a: at(c, -1, edge * 0.92, y + 0.02), b: at(c, 1, edge * 0.92, y + 0.02), stroke: EDGE, width: 2.5, kind: 'edge' });
+    segs.push({ a: at(c, -1, -edge * 0.96, y + 0.02), b: at(c, 1, -edge * 0.96, y + 0.02), stroke: color, width: 2, kind: 'band' });
+    const mid: V3 = [(c[0] + bed[0]) / 2, 0, (c[2] + bed[2]) / 2], deckW = wid + 4.4;
+    if (kind === 'elevated' && y > 0) {
+      // the viaduct: a deck under platform and track, piers every ~25 m down to the street
+      faces.push(...box(mid, dir, len + 16, deckW, y - h - 1.3, y - h, CONCRETE, CONCRETE, 'deck'));
+      const piers = Math.max(2, Math.round((len + 16) / 25));
+      for (let k = 0; k <= piers; k++) {
+        const t = -1 + 2 * k / piers, px = mid[0] + dir[0] * (len + 12) / 2 * t, pz = mid[2] + dir[1] * (len + 12) / 2 * t;
+        faces.push(...box([px, 0, pz], dir, 1.3, 1.3, 0, y - h - 1.3, CONCRETE, CONCRETE, 'pier'));
+      }
+    }
+    if (kind === 'elevated' || kind === 'surface') {
+      // a dark canopy over the platform on thin posts (a short shelter at street level)
+      const cl = kind === 'surface' ? Math.min(10, len * 0.4) : len * 0.7, top = y + 3.2;
+      faces.push(...box(c, dir, cl, wid + 0.8, top, top + 0.3, CANOPY, CANOPY, 'canopy'));
+      for (const s0 of [-1, 1]) for (const t of [-wid / 2 + 0.4, wid / 2 - 0.4]) {
+        const q = at(c, s0 * cl / len * 0.9, t, y);
+        segs.push({ a: q, b: [q[0], top, q[2]], stroke: CANOPY, width: 1.5, kind: 'post' });
+      }
+    }
+    if (kind === 'surface') {
+      // the street either side: asphalt with a dashed white lane line
+      for (const sgn of [-1, 1]) {
+        const o = sgn * (deckW / 2 + 4) + off / 2;
+        const road = (s0: number, t: number): V3 => [c[0] + dir[0] * (len + 30) / 2 * s0 + perp[0] * t, y - h - 0.02, c[2] + dir[1] * (len + 30) / 2 * s0 + perp[1] * t];
+        faces.push({ pts: [road(-1, o - 3.5), road(1, o - 3.5), road(1, o + 3.5), road(-1, o + 3.5)], fill: ASPHALT, kind: 'road', n: [0, 1, 0] });
+        for (let k = 0; k < 6; k++) { const t0 = -1 + k / 3; segs.push({ a: road(t0, o), b: road(t0 + 0.16, o), stroke: '#ffffff', width: 1.5, kind: 'lane' }); }
+      }
+    }
     for (const s of [-1, 1]) for (const t of [-wid / 2 - 0.5, wid / 2 + 0.5]) { const q = at(c, s, t, y); addFoot(value, [[q[0], q[2]]]); }
     for (const s of [-1, 1]) for (const t of [-1.6, 1.6]) { const q = at(bed, s, t, y); addFoot(value, [[q[0], q[2]]]); }
     marks.push({ at: [c[0], y + 1.5, c[2]], glyph: 'train', label: platformLabel(n), kind: 'platform', color, node: i });
@@ -163,12 +233,14 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   const levels: LevelInfo[] = [];
   const all = [...footprint.values()].flat();
   for (const value of values) {
-    const y = value * spacing, h = hull(footprint.get(value)!), street = value === 0;
+    const y = levelY(value, spacing), h = hull(footprint.get(value)!), street = value === 0;
     if (h.length < 3) continue;
     const cx = h.reduce((s, p) => s + p[0], 0) / h.length, cz = h.reduce((s, p) => s + p[1], 0) / h.length;
     const west = h.reduce((a, b) => (b[0] < a[0] ? b : a));
     levels.push({ value, y, name: street ? 'Street' : nameOf(value), street, anchor: [west[0], y, west[1]] });
     if (street) continue;                                // the street is drawn as an outline, below
+    // an elevated platform level is the viaduct deck (drawn with the platform), not a floor
+    if (value > 0 && kind === 'elevated' && data.nodes.every((n, i) => levelValue(data, i) !== value || n[3] === 'platform' || n[3] === 'node')) continue;
     const base = data.nodes.some((n, i) => n[3] === 'platform' && levelValue(data, i) === value) ? y - 1.1 : y;
     faces.push({ pts: h.map(([x, z]) => [x, base, z] as V3), fill: value < 0 ? FLOOR : FLOOR_LOW, kind: 'floor', opacity: 0.6, n: [0, 1, 0] });
     // dollhouse walls on every edge; the painter shows only the ones on the far side
@@ -191,7 +263,7 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   }
   data.nodes.forEach((n, i) => {
     if (n[3] !== 'entrance') return;
-    const y = levelValue(data, i) * spacing;
+    const y = levelY(levelValue(data, i), spacing);
     faces.push(...box(pos[i], [1, 0], 3, 3, y, y + 2.6, HOUSE, WALL, 'house'));
     marks.push({ at: [pos[i][0], y + 4, pos[i][2]], glyph: 'entrance', label: n[1], kind: 'entrance', color: '#1d1d1b', node: i });
   });
@@ -216,7 +288,8 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
         RAINBOW.forEach((c, k) => { const o = (k - 2) * 0.5; segs.push({ a: [a[0] - hz * o, a[1] + 0.06, a[2] + hx * o], b: [b[0] - hz * o, b[1] + 0.06, b[2] + hx * o], stroke: c, width: 2.2, kind: 'special' }); });
         return;
       }
-      segs.push({ a: [a[0], a[1] + 0.05, a[2]], b: [b[0], b[1] + 0.05, b[2]], stroke: '#a39c8c', width: 1.2, kind: 'hall' });
+      const guess = prov[e[0]] === 'estimated' || prov[e[1]] === 'estimated';
+      segs.push({ a: [a[0], a[1] + 0.05, a[2]], b: [b[0], b[1] + 0.05, b[2]], stroke: '#a39c8c', width: 1.2, kind: 'hall', dash: guess });
       return;
     }
     if (e[2] === 'elevator') {
@@ -233,13 +306,6 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     const pts: V3[] = [[a[0] - px, a[1], a[2] - pz], [a[0] + px, a[1], a[2] + pz], [b[0] + px, b[1], b[2] + pz], [b[0] - px, b[1], b[2] - pz]];
     const stair = e[2] === 'stairs';
     faces.push({ pts, fill: stair ? STAIR : ESCALATOR, kind: stair ? 'stairs' : 'escalator' });
-    if (stair) {
-      const steps = Math.max(3, Math.min(10, Math.round(Math.abs(b[1] - a[1]) / 2)));
-      for (let s = 1; s < steps; s++) {
-        const t = s / steps, m: V3 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-        segs.push({ a: [m[0] - px, m[1], m[2] - pz], b: [m[0] + px, m[1], m[2] + pz], stroke: '#8f8676', width: 0.8, kind: 'step' });
-      }
-    } else for (const t of [-1, 1]) segs.push({ a: [a[0] + px * t, a[1] + 0.9, a[2] + pz * t], b: [b[0] + px * t, b[1] + 0.9, b[2] + pz * t], stroke: '#3a3d46', width: 1.4, kind: 'rail' });
   });
   for (const s of shafts) {
     faces.push(...box([s.x, 0, s.z], [1, 0], 2.4, 2.4, s.y0, s.y1 + 2.4, SHAFT, SHAFT, 'shaft').map(f => ({ ...f, opacity: 0.55 })));
@@ -253,7 +319,7 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   for (const p of pts) { center[0] += p[0]; center[1] += p[1]; center[2] += p[2]; }
   if (pts.length) { center[0] /= pts.length; center[1] /= pts.length; center[2] /= pts.length; }
   const radius = Math.max(20, ...pts.map(p => Math.hypot(p[0] - center[0], p[1] - center[1], p[2] - center[2])));
-  return { pos, faces, segs, marks, levels, center, radius, spacing };
+  return { pos, prov, faces, segs, marks, levels, center, radius, spacing };
 }
 
 // ---- the projection ------------------------------------------------------------------------------------

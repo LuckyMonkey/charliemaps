@@ -52,6 +52,20 @@ walking around it; inside, show the path through the station by level. Reusable 
 - **Where things are**: entrances and platforms at the MBTA's coordinates; hallways and stairs (no coordinates in the
   feed) laid out between their neighbours. Floors stack by the MBTA level index, spread apart to read. Tracks run the
   way the map's stop order says (plugins/station/tracks.ts); without that, lines cross at right angles.
+- **Visual contract**: docs/RUNBOOK-STATION-UI.md (clean metro vectors, palette, sign plates, strokes, pins, the three
+  primitives, budgets, acceptance). Change the runbook before the code.
+- **Three primitives** (owner 24 Dec): underground (State, Central), elevated (Malden Center, Fields Corner: viaduct deck,
+  piers, canopies), street level (Longwood Medical Area, Sutherland Road: low platforms, shelters, asphalt). The
+  station file says which (`kind`, from the platforms' level index).
+- **Data** (owner 24 Dec, MBTA_GTFS.zip): the feed puts every platform of a station at one point, so the builder snaps
+  each rail platform onto its own line's track centreline (shapes.txt via route_patterns/trips) and keeps a short
+  stretch of rail; street-level rail stops with no pathways get a platforms-only file (268 stations in all).
+- **Provenance** (owner 24 Dec: never pass an estimate off as fact): official (MBTA coordinates), derived (snapped onto
+  a track), estimated (laid out between neighbours). Estimated walkways are hidden unless asked for, dashed when shown;
+  the walk itself always comes from the pathways graph, never from the drawing.
+- Later sources (owner's research, 24 Dec): MBTA V3 live_facilities + alerts for step-free walks around outages;
+  OpenStreetMap Simple Indoor Tagging polygons; MassGIS building footprints and the city's 3D model for the street
+  around a station; passenger floor plans if the MBTA can share them (the owner decides on contacting them).
 - **Ways in**: every mapped station's card ("Inside the station, in 3D"), the trip card's "See the way through" (opens
   on that change), and a link: `?inside=place-state`, or `?stationdemo=place-state&fr=Orange&ft=Forest Hills&tr=Blue&tt=Bowdoin`.
 - Still to draw from the owner's fire-annunciator photos (24 Dec; private refs, never in a repo): headhouse shapes,

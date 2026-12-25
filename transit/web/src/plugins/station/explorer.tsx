@@ -31,7 +31,8 @@ function firstWalk(data: StationData, p: Props): [number, number] {
     if (a >= 0 && b >= 0) return [a, b];
   }
   const here = data.nodes.map((n, i) => [n, i] as const).filter(([n]) => n[8] === p.station);
-  const platforms = here.filter(([n]) => n[3] === 'platform'), lines = [...new Set(platforms.map(([n]) => n[4]))];
+  // trains first: a bus berth is never the default start
+  const platforms = here.filter(([n]) => n[3] === 'platform' && n[4] && n[4] !== 'Bus'), lines = [...new Set(platforms.map(([n]) => n[4]))];
   if (lines.length >= 2) return [platforms.find(([n]) => n[4] === lines[0])![1], platforms.find(([n]) => n[4] === lines[1])![1]];
   const entrance = here.find(([n]) => n[3] === 'entrance') ?? data.nodes.map((n, i) => [n, i] as const).find(([n]) => n[3] === 'entrance');
   const platform = platforms[0] ?? data.nodes.map((n, i) => [n, i] as const).find(([n]) => n[3] === 'platform');
@@ -51,6 +52,8 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
   const [stepFree, setStepFree] = useState(false);
   const [spread, setSpread] = useState(false);
   const [lit, setLit] = useState(-1);
+  const [walkways, setWalkways] = useState(false);          // the estimated hallway web: off unless asked (clean lines)
+  const indoors = data.edges.length > 0;
   const model = useMemo<Model>(() => buildModel(data, props.hints ?? {}, spread ? 1.8 : 1), [data, props.hints, spread]);
   const path = useMemo(() => shortestWalk(data, from, to, stepFree), [data, from, to, stepFree]);
   const steps = useMemo(() => path ? walkSteps(data, from, path, walkFractions(data, model.pos, path)) : [], [data, from, path, model]);
@@ -82,11 +85,12 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       let depth = 0;
       const pts = f.pts.map(p => { const q = P(p); depth += q[2]; return `${q[0].toFixed(1)},${q[1].toFixed(1)}`; });
       const stroke = f.kind === 'ground' ? '#7d8c74' : '#2a2925';
-      items.push([depth / f.pts.length, `<polygon points="${pts.join(' ')}" fill="${f.fill}"${f.opacity ? ` fill-opacity="${f.opacity}"` : ''} stroke="${stroke}" stroke-width="${f.kind === 'ground' ? 1.2 : 0.8}"${f.dash ? ' stroke-dasharray="6 4"' : ''}/>`]);
+      items.push([depth / f.pts.length, `<polygon points="${pts.join(' ')}" fill="${f.fill}"${f.opacity ? ` fill-opacity="${f.opacity}"` : ''} stroke="${stroke}" stroke-width="${f.kind === 'ground' ? 1.2 : 1}"${f.dash ? ' stroke-dasharray="6 4"' : ''}/>`]);
     }
     for (const s of model.segs) {
+      if (s.kind === 'hall' && !walkways) continue;
       const a = P(s.a), b = P(s.b);
-      items.push([(a[2] + b[2]) / 2 + 0.01, `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${s.stroke}" stroke-width="${s.width}"/>`]);
+      items.push([(a[2] + b[2]) / 2 + 0.01, `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${s.stroke}" stroke-width="${s.width}"${s.dash ? ' stroke-dasharray="3 3"' : ''}/>`]);
     }
     items.sort((a, b) => a[0] - b[0]);
     const out = items.map(i => i[1]);
@@ -97,7 +101,8 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       out.push(`<polyline points="${pts}" class="cm-ex-halo"/><polyline points="${pts}" class="cm-ex-walk" marker-mid="url(#cm-ex-arrow)"/>`);
     }
     // pins: a white disc with a dark ring (the T's proportions) on a short stem, the glyph inside
-    const labels: { x: number; y: number; text: string; cls: string; w: number }[] = [];
+    // labels: sign plates (white bold Helvetica on a dark plate; platforms lead with a block of the line colour)
+    const labels: { x: number; y: number; text: string; cls: string; w: number; color?: string }[] = [];
     const r = Math.max(8, Math.min(13, 10 * Math.sqrt(v.zoom)));
     const pinsAt: [number, number][] = [];
     for (const m of model.marks) {
@@ -112,7 +117,11 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       out.push((big ? `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(y - lift).toFixed(1)}" class="cm-ex-stem"/>` : '')
         + `<circle cx="${x.toFixed(1)}" cy="${(y - lift).toFixed(1)}" r="${rr.toFixed(1)}" fill="#fff" stroke="${ring}" stroke-width="${(rr * 0.28).toFixed(1)}"/>`
         + `<text x="${x.toFixed(1)}" y="${(y - lift + rr * 0.42).toFixed(1)}" class="cm-ex-glyph" font-size="${(rr * 1.15).toFixed(1)}" fill="${ring}">${GLYPH[m.glyph]}</text>`);
-      if (m.label) labels.push({ x: x + r + 4, y: y - lift + 4, text: m.label, cls: m.kind === 'platform' ? (onWalk ? 'cm-ex-l on' : 'cm-ex-l') : 'cm-ex-l small', w: m.label.length * (m.kind === 'platform' ? 6.6 : 5.6) });
+      if (m.label) {
+        const plat = m.kind === 'platform', fs = plat ? 12 : 10.5;
+        labels.push({ x: x + r + 5, y: y - lift + 4, text: m.label, cls: plat ? (onWalk ? 'cm-ex-sign on' : 'cm-ex-sign') : 'cm-ex-sign small',
+          w: m.label.length * fs * 0.58 + 8 + (plat ? 12 : 0), color: plat ? m.color : undefined });
+      }
     }
     // start and end of the walk, then the numbered steps
     if (path) {
@@ -129,13 +138,17 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     // labels that would overlap one already placed are left out (the pin still shows)
     const placed: [number, number, number, number][] = [];
     for (const l of labels) {
-      const x0 = l.cls.includes('level') ? l.x - l.w : l.x, box: [number, number, number, number] = [x0, l.y - 11, x0 + l.w, l.y + 3];
+      const level = l.cls.includes('level'), x0 = level ? l.x - l.w : l.x, box: [number, number, number, number] = [x0, l.y - 12, x0 + l.w, l.y + 4];
       if (placed.some(q => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) continue;
       placed.push(box);
-      out.push(`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" class="${l.cls}"${l.cls.includes('level') ? ' text-anchor="end"' : ''}>${esc(l.text)}</text>`);
+      if (level) { out.push(`<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" class="${l.cls}" text-anchor="end">${esc(l.text)}</text>`); continue; }
+      const small = l.cls.includes('small'), hgt = small ? 15 : 17, top = l.y - hgt + 5;
+      out.push(`<g class="${l.cls}"><rect x="${x0.toFixed(1)}" y="${top.toFixed(1)}" width="${l.w.toFixed(1)}" height="${hgt}" rx="2" class="plate"/>`
+        + (l.color ? `<rect x="${(x0 + 3).toFixed(1)}" y="${(top + 3).toFixed(1)}" width="9" height="${hgt - 6}" fill="${l.color}" class="block"/>` : '')
+        + `<text x="${(x0 + (l.color ? 16 : 4)).toFixed(1)}" y="${(top + hgt - 4.5).toFixed(1)}">${esc(l.text)}</text></g>`);
     }
     svg.innerHTML = `<defs><marker id="cm-ex-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#fff"/></marker></defs>${out.join('')}`;
-  }, [model, path, from, to, data, stepAt, lit]);
+  }, [model, path, from, to, data, stepAt, lit, walkways]);
 
   const redraw = useCallback(() => { if (!queued.current) queued.current = requestAnimationFrame(draw); }, [draw]);
   useEffect(() => { draw(); }, [draw]);
@@ -205,22 +218,27 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
 
   return (
     <figure className="cm-ex" aria-label={`Inside ${props.title}`}>
-      <div className="cm-ex-pick">
+      {indoors && <div className="cm-ex-pick">
         <label>From <select value={from} onChange={e => { setLit(-1); setWalk([Number(e.target.value), to]); }}>{choices.map(c => <option key={c.i} value={c.i}>{c.text}</option>)}</select></label>
         <label>To <select value={to} onChange={e => { setLit(-1); setWalk([from, Number(e.target.value)]); }}>{choices.map(c => <option key={c.i} value={c.i}>{c.text}</option>)}</select></label>
-      </div>
+      </div>}
       <div className="cm-ex-stage">
         <svg ref={svgRef} className="cm-ex-svg" tabIndex={0} role="img" aria-label={`3D map of ${props.title}: drag to turn, scroll or pinch to zoom`} />
         <div className="cm-ex-tools">
           <button type="button" onClick={() => reset()} title="Back to the starting view">↺</button>
           <button type="button" onClick={() => reset(true)} title="Look straight down">⬇</button>
           <button type="button" className={spread ? 'on' : ''} onClick={() => setSpread(s => !s)} title="Spread the floors apart">☰</button>
+          {indoors && <button type="button" className={walkways ? 'on' : ''} onClick={() => setWalkways(w => !w)} title="Show every walkway (positions estimated)">⋯</button>}
         </div>
       </div>
+      {!indoors ? <p className="muted cm-st-none">A street-level stop: you board from the platform in the street. The MBTA maps nothing indoors here, so there is no walk to draw.</p> : <>
       <label className="cm-st-free"><input type="checkbox" checked={stepFree} onChange={e => setStepFree(e.target.checked)} /> Step-free (no stairs or escalators)</label>
       {!path ? <p className="muted cm-st-none">No walk between these in the MBTA's station map{stepFree ? ' without stairs or escalators' : ''}.</p>
         : <ol className="cm-ex-steps">{steps.map((s, k) => <li key={k} className={k === lit ? 'on' : ''}><button type="button" onClick={() => setLit(k === lit ? -1 : k)}><b>{k + 1}</b><span>{s.text}</span></button></li>)}</ol>}
-      <figcaption className="muted">From the MBTA's station map: real positions for entrances and platforms, the rest laid out between them; floors spread apart to read.</figcaption>
+      </>}
+      <figcaption className="muted">{indoors
+        ? "From the MBTA's station data. Entrances: the MBTA's positions. Platforms and tracks: placed on the MBTA's track lines (derived). Walkways between them: laid out from the MBTA's walking graph (estimated, not to scale; ⋯ shows them all). Heights stretched to read."
+        : "From the MBTA's station data: platforms placed on the MBTA's track lines (derived). The street around them is illustrative."}</figcaption>
     </figure>
   );
 }

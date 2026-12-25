@@ -10,6 +10,10 @@ export type StationData = {
   levels: [id: string, index: number, name: string][];
   nodes: StationNode[]; edges: StationEdge[];
   specials: { label: string; style: string }[];
+  /** Platforms snapped onto their line's track (tools/build-stations.py): node# -> [lat, lon, east, south, rail]. */
+  tracks?: Record<string, [number, number, number, number, [number, number][]]>;
+  /** Below, above or at the street (tools/build-stations.py, from the platforms' level index). */
+  kind?: 'under' | 'elevated' | 'surface';
 };
 
 /** The platform word a ride leg uses: 'Orange' -> 'Orange Line', 'Green-B' -> 'Green Line', 'CR-Haverhill' -> 'Commuter Rail'. */

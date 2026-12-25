@@ -59,3 +59,27 @@ test('a walk between trains: fractions rise from 0, points lie on the walk', () 
 test('hull of a square with a point inside is the square', () => {
   assert.equal(hull([[0, 0], [10, 0], [10, 10], [0, 10], [5, 5]]).length, 4);
 });
+
+test('platforms snapped onto their track: State has Orange running north-south and Blue east-west, apart', () => {
+  assert.ok(state.tracks && Object.keys(state.tracks).length === 4, 'the fixture carries the four snapped platforms');
+  const m = buildModel(state);
+  const orange = findPlatform(state, 'place-state', 'Orange Line', 'Forest Hills'), blue = findPlatform(state, 'place-state', 'Blue Line', 'Bowdoin');
+  assert.equal(m.prov[orange], 'derived');
+  assert.ok(m.prov.includes('official') && m.prov.includes('estimated'));
+  const [oe, os] = state.tracks![orange].slice(2, 4) as number[], [be, bs] = state.tracks![blue].slice(2, 4) as number[];
+  assert.ok(Math.abs(os) > 0.9 && Math.abs(be) > 0.9, 'Orange north-south, Blue east-west');
+  assert.ok(Math.hypot(m.pos[orange][0] - m.pos[blue][0], m.pos[orange][2] - m.pos[blue][2]) > 3, 'no longer on one spot');
+  assert.ok(m.segs.some(s => s.kind === 'hall' && s.dash), 'estimated hallways are dashed');
+});
+
+test('three primitives: Malden Center is a viaduct with piers and canopies; Longwood is a street-level stop', () => {
+  const malden: StationData = JSON.parse(readFileSync(new URL('./fixtures/place-mlmnl.json', import.meta.url), 'utf8'));
+  const longwood: StationData = JSON.parse(readFileSync(new URL('./fixtures/place-lngmd.json', import.meta.url), 'utf8'));
+  assert.equal(malden.kind, 'elevated'); assert.equal(longwood.kind, 'surface'); assert.equal(state.kind, 'under');
+  const km = new Set(buildModel(malden).faces.map(f => f.kind)), kl = new Set(buildModel(longwood).faces.map(f => f.kind)), ks = new Set(buildModel(state).faces.map(f => f.kind));
+  for (const k of ['deck', 'pier', 'canopy']) assert.ok(km.has(k), `Malden has ${k}`);
+  for (const k of ['road', 'canopy', 'platform']) assert.ok(kl.has(k), `Longwood has ${k}`);
+  for (const k of ['deck', 'pier', 'canopy', 'road']) assert.ok(!ks.has(k), `State has no ${k}`);
+  // the deck stays a deck: under 20 m drawn, whatever the station's width
+  assert.ok(Math.max(...buildModel(malden).faces.filter(f => f.kind === 'deck').flatMap(f => f.pts.map(p => p[1]))) < 20);
+});
