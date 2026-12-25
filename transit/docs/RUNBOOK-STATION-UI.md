@@ -168,6 +168,23 @@ city's 3D model for surface context; provenance per face once more sources join 
 - **Nothing on stilts**: pins sit on their spot (no stems; pins sharing a spot step sideways); no piers; floors 10-36 m
   apart (not towers), the shafts between them wide and light; the spread button still pulls floors apart.
 - **Small circles**: pins r 7-12 scene units, tool buttons 28 px (32 px for fingers), the chooser's buttons 26 px.
+
+## 15. Owner 25 Dec round 2: make the asks visible
+
+- South Station shows one default Commuter Rail plate, `Commuter Rail · tracks 1–13`; individual track pins are a
+  floor/zoom detail. Its one headhouse shell visibly encloses the Commuter Rail shed, Silver Line busway and Red Line,
+  with those three levels named on the shell. Entrance pins are clustered, never more than four at default scale.
+- Cleveland Circle · Reservoir · Chestnut Hill Ave is a street-level diorama: no whole-complex polygon, no below-street
+  slab, and no floating `PLATFORM` label. Derived member walks are dashed green street lines with `~N min walk` plates.
+  The default endpoints are the main Green Line platforms, not a bus ramp or an exit-only item.
+- State's rainbow hallway is a visible long corridor at its real/minimum length with six parallel rainbow stripes and a
+  default-view plate reading `The rainbow hallway`.
+- Park Street · Downtown Crossing has a visible 14 px Winter Street concourse plate/corridor and at most ten default
+  entrance/platform pins; low-value street/tree detail is omitted first to stay below 700 SVG elements.
+- North Station labels `The long walk to the Commuter Rail`; its Commuter Rail shed is a separate street-level box with
+  named levels. Major complex outlines are at least 2.5 px, platform edges are 3 px with a 6 px face, and the walk is
+  7 px over a 12 px white casing. All street, kerb and track ends fade over their last quarter. Every plate is clamped
+  inside the 560 px stage and rejected when it overlaps a pin or another plate.
 - **Signs only for what matters and fits**: floor names, then the walk's two ends, train platforms (with their
   direction), entrances, bus berths once zoomed in; never over a pin, a word, the tools or the edge; off screen, none.
 - **Tap a place** to start or end the walk there (Start here / Go here).

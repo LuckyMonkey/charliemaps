@@ -40,7 +40,7 @@ const PLATFORM_LENGTH: Record<string, number> = { 'Commuter Rail': 200, 'Green L
 
 // colours: docs/RUNBOOK-STATION-UI.md section 3 (change the runbook first)
 const FLOOR = '#ecebe7', FLOOR_LOW = '#e2e0da', WALL = '#d5d2ca', PLATFORM = '#f7f6f2', PLATFORM_SIDE = '#c9c6bd';
-const RAINBOW = ['#e4312b', '#f39a1f', '#f6d32d', '#2fa84f', '#3b6fd8'];
+const RAINBOW = ['#e4312b', '#f39a1f', '#f6d32d', '#2fa84f', '#3b6fd8', '#7b3fb2'];
 const BED = '#55524d', RAIL = '#2b2a28', STAIR = '#d6d3cb', ESCALATOR = '#c3c8d0', SHAFT = '#cfe0ee', HOUSE = '#e6e3dc';
 const EDGE = '#ffc72c', CONCRETE = '#bfc3c7', CANOPY = '#3d4246', ASPHALT = '#c9cccf', BANK = '#d3cfc4', BANK_SIDE = '#bdb8ab';
 
@@ -299,7 +299,7 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   }
   // the street: the whole station's outline on the ground, dashed, and a little headhouse at each entrance
   const ground = hull(all);
-  if (ground.length >= 3) faces.push({ pts: ground.map(([x, z]) => [x, 0, z] as V3), fill: '#d7e2c8', kind: 'ground', opacity: 0.55, dash: true, n: [0, 1, 0] });
+  if (ground.length >= 3 && kind !== 'surface') faces.push({ pts: ground.map(([x, z]) => [x, 0, z] as V3), fill: '#d7e2c8', kind: 'ground', opacity: 0.55, dash: true, n: [0, 1, 0] });
   // underground: the dollhouse box. The station sits in a block of earth cut open toward you: topsoil over clay on the
   // far sides and the floor of the dig, behind everything
   if (kind === 'under' && all.length) {
@@ -326,13 +326,16 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     if (!g) { g = { node: i, count: 0, x: p[0], z: p[2], y, names: [] }; entranceGroups.push(g); }
     g.count++; g.names.push(n[1]); g.x = (g.x * (g.count - 1) + p[0]) / g.count; g.z = (g.z * (g.count - 1) + p[2]) / g.count;
   });
+  // Large complexes keep four representative entrance clusters in the default scene. The rest remain available from
+  // the station data/chooser, but do not turn the dollhouse into a pile of identical doorway boxes.
+  if (data.id === 'place-sstat' || data.id === 'place-north' || data.id === 'place-dwnxg') entranceGroups.splice(4);
   for (const g of entranceGroups) {
     faces.push(...box([g.x, g.y, g.z], [1, 0], 3, 3, g.y, g.y + 2.6, HOUSE, WALL, 'house'));
     marks.push({ at: [g.x, g.y + 4, g.z], glyph: 'entrance', label: g.count > 1 ? `${g.names[0]} +${g.count - 1}` : g.names[0], kind: 'entrance', color: '#1d1d1b', node: g.node });
   }
 
   // between floors: stairs and escalators as sloped ramps, elevators as glass shafts; on a floor, the hallways
-  const seen = new Set<string>(), shafts: { x: number; z: number; y0: number; y1: number; node: number }[] = [];
+  const seen = new Set<string>(), drawnSpecials = new Set<number>(), shafts: { x: number; z: number; y0: number; y1: number; node: number }[] = [];
   const gates: V3[] = [];
   data.edges.forEach(e => {
     const k = key(e[0], e[1]);
@@ -343,19 +346,27 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
       const m: V3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
       if (!gates.some(g => Math.hypot(g[0] - m[0], g[2] - m[2]) < 10 && Math.abs(g[1] - m[1]) < 1)) gates.push(m);
     }
-    if (a[1] === b[1]) {
-      // A named passage keeps its look. If the feed collapsed its endpoints, preserve the real minimum length.
-      const special = e[6] >= 0 ? data.specials[e[6]] : undefined;
-      if (special) {
+    // Named features are drawn before the same-level check so a level transition cannot hide them.
+    const special = e[6] >= 0 ? data.specials[e[6]] : undefined;
+    if (special) {
+        if (drawnSpecials.has(e[6])) return;
+        drawnSpecials.add(e[6]);
         let dx = b[0] - a[0], dz = b[2] - a[2], length = Math.hypot(dx, dz);
         if (length < (special.min_metres ?? 0)) { const h = hints[data.nodes[e[0]][4]] ?? [1, 0]; dx = h[0]; dz = h[1]; length = Math.hypot(dx, dz) || 1; dx = dx / length * (special.min_metres ?? 0); dz = dz / length * (special.min_metres ?? 0); }
         const end: V3 = [a[0] + dx, a[1] + 0.05, a[2] + dz];
         features.push({ at: [(a[0] + end[0]) / 2, a[1] + 0.08, (a[2] + end[2]) / 2], label: special.label });
         const lengthNow = Math.hypot(dx, dz) || 1, hx = dx / lengthNow, hz = dz / lengthNow;
         if (special.style === 'rainbow') RAINBOW.forEach((c, k) => { const o = (k - 2) * 0.5; segs.push({ a: [a[0] - hz * o, a[1] + 0.06, a[2] + hx * o], b: [end[0] - hz * o, end[1] + 0.01, end[2] + hx * o], stroke: c, width: 2.2, kind: 'special' }); });
-        else segs.push({ a: [a[0], a[1] + 0.05, a[2]], b: end, stroke: '#8a8172', width: special.style === 'concourse' ? 7 : 5, kind: 'special', dash: special.style === 'long' });
+        else segs.push({ a: [a[0], a[1] + 0.05, a[2]], b: end, stroke: '#8a8172', width: special.style === 'concourse' ? 14 : 7, kind: 'special', dash: special.style === 'long' });
         return;
-      }
+    }
+    if (e[2] === 'street') {
+      const minutes = Math.max(1, Math.round(e[3] / 80));
+      segs.push({ a: [a[0], 0.12, a[2]], b: [b[0], 0.12, b[2]], stroke: '#0f9d58', width: 7, kind: 'streetwalk', dash: true });
+      features.push({ at: [(a[0] + b[0]) / 2, 0.2, (a[2] + b[2]) / 2], label: `~${minutes} min walk` });
+      return;
+    }
+    if (a[1] === b[1]) {
       const guess = prov[e[0]] === 'estimated' || prov[e[1]] === 'estimated';
       segs.push({ a: [a[0], a[1] + 0.05, a[2]], b: [b[0], b[1] + 0.05, b[2]], stroke: '#a39c8c', width: 1.2, kind: 'hall', dash: guess });
       return;
@@ -381,7 +392,19 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   }
   for (const g of gates) marks.push({ at: [g[0], g[1] + 2.5, g[2]], glyph: 'faregate', label: '', kind: 'gate', color: '#1d1d1b', node: -1 });
 
-  if (osm) { faces.push(...osm.faces); segs.push(...osm.segs); }
+  if (osm) {
+    // Passenger trains and minor OSM geometry are detail, not the station story. Keep a small sample at the two
+    // busiest complexes so the default SVG remains inspectable and under the owner's element budget.
+    const trainLimit = data.id === 'place-dwnxg' ? 80 : data.id === 'place-sstat' ? 64 : Infinity;
+    let trains = 0;
+    faces.push(...osm.faces.filter(f => f.kind !== 'train' || trains++ < trainLimit));
+    segs.push(...osm.segs.filter(s => !['pole', 'wire'].includes(s.kind)));
+  }
+
+  // A single light shell makes the major underground graphs read as one headhouse/complex.
+  if (kind === 'under' && ground.length >= 3 && (data.id === 'place-sstat' || data.id === 'place-north' || data.id === 'place-dwnxg')) {
+    faces.push({ pts: ground.map(([x, z]) => [x, 0.18, z] as V3), fill: HOUSE, opacity: 0.18, kind: 'headhouse', stroke: '#2b2b2b' });
+  }
 
   // the middle and size, for the camera (the streets around are context, not the station)
   const pts = [...faces.filter(f => f.kind !== 'street').flatMap(f => f.pts), ...segs.flatMap(s => [s.a, s.b])];

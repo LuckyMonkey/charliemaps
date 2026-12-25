@@ -28,6 +28,10 @@ function frame(model: Model) {
   const add = (p: V3) => { const q = project(p, model.pose, model.center); x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); };
   for (const m of model.marks) add(m.at);
   for (const f of model.faces) if (f.kind === 'floor' || f.kind === 'house') for (const p of f.pts) add(p);
+  // Named corridors can be longer than the feed's coincident endpoints. Include them in the initial fit or the owner
+  // sees only the station and the feature silently falls outside the stage.
+  for (const s of model.segs) if (s.kind === 'special' || s.kind === 'streetwalk') { add(s.a); add(s.b); }
+  for (const f of model.features) add(f.at);
   if (!Number.isFinite(x0)) for (const f of model.faces) for (const p of f.pts) add(p);
   // never tighter than a 60 m square around the middle, so a two-pin stop doesn't fill the screen with one pin
   const mid = project(model.center, model.pose, model.center), half = 30;
@@ -56,8 +60,11 @@ function firstWalk(data: StationData, p: Props): [number, number] {
   const platforms = here.filter(([n]) => n[3] === 'platform' && n[4] && n[4] !== 'Bus' && !isShuttle(n)), lines = [...new Set(platforms.map(([n]) => n[4]))];
   if (lines.length >= 2) return [platforms.find(([n]) => n[4] === lines[0])![1], platforms.find(([n]) => n[4] === lines[1])![1]];
   const entrance = here.find(([n]) => n[3] === 'entrance') ?? data.nodes.map((n, i) => [n, i] as const).find(([n]) => n[3] === 'entrance');
+  // A surface complex can have one line but several real platforms. Start on two main platforms, never on a bus
+  // berth or an exit-only pseudo-stop.
+  if (platforms.length >= 2) return [platforms[0][1], platforms[platforms.length - 1][1]];
   const platform = platforms[0] ?? data.nodes.map((n, i) => [n, i] as const).find(([n]) => n[3] === 'platform');
-  return [entrance?.[1] ?? 0, platform?.[1] ?? 0];
+  return [entrance?.[1] ?? platform?.[1] ?? 0, platform?.[1] ?? 0];
 }
 
 export default function Explorer(props: Props) {
@@ -113,7 +120,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       // the earth box and the streets lie under everything (the ground the station stands in and on)
       const under = f.kind === 'earth' ? -2e9 : f.kind === 'street' ? -1e9 : 0;
       const my = f.pts.reduce((t, q) => t + q[1], 0) / f.pts.length;
-      items.push([under + depth / f.pts.length, fade(`<polygon points="${pts.join(' ')}" fill="${f.fill}"${f.opacity ? ` fill-opacity="${f.opacity}"` : ''} stroke="${stroke}"${stroke === 'none' ? '' : ` stroke-width="${f.kind === 'ground' ? 1.2 : 1.5}"`}${f.dash ? ' stroke-dasharray="6 4"' : ''}/>`, f.kind === 'earth' ? (ly ?? 0) : my)]);
+      items.push([under + depth / f.pts.length, fade(`<polygon points="${pts.join(' ')}" fill="${f.fill}"${f.opacity ? ` fill-opacity="${f.opacity}"` : ''} stroke="${stroke}"${stroke === 'none' ? '' : ` stroke-width="${f.kind === 'headhouse' ? 2.5 : f.kind === 'ground' ? 2 : 2}"`}${f.dash ? ' stroke-dasharray="6 4"' : ''}/>`, f.kind === 'earth' ? (ly ?? 0) : my)]);
     }
     for (const s of model.segs) {
       if (s.kind === 'hall' && !walkways) continue;
@@ -155,7 +162,16 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     type Sign = { x: number; y: number; text: string; cls: string; w: number; color?: string; pin: number; rank: number };
     const signs: Sign[] = [], pinBoxes: [number, number, number, number][] = [];
     const r = Math.max(7, Math.min(12, 9 * Math.sqrt(v.zoom)));
-    for (const m of model.marks) {
+    const commuter = model.marks.filter(m => m.kind === 'platform' && m.color.toLowerCase() === '#80276c');
+    const grouped = commuter.length > 4 && layer === null && !walkways && v.zoom < 1.6 ? (() => {
+      const x = commuter.reduce((s, m) => s + m.at[0], 0) / commuter.length;
+      const y = commuter.reduce((s, m) => s + m.at[1], 0) / commuter.length;
+      const z = commuter.reduce((s, m) => s + m.at[2], 0) / commuter.length;
+      return { at: [x, y, z] as V3, glyph: 'train' as Glyph, label: `Commuter Rail · tracks 1–${commuter.length}`, kind: 'platform' as const,
+        color: '#80276c', node: commuter[0].node };
+    })() : null;
+    const visibleMarks = model.marks.filter(m => !(grouped && commuter.includes(m))).concat(grouped ? [grouped] : []);
+    for (const m of visibleMarks) {
       const berth = m.kind === 'berth', big = m.kind === 'platform' || m.kind === 'entrance', onWalk = m.node === from || m.node === to;
       if (berth && !walkways && !onWalk) continue;
       const rr = big ? r : berth ? r * 0.75 : r * 0.6;
@@ -222,6 +238,19 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       placed.push(q);
       out.push(`<text x="${a[0].toFixed(1)}" y="${a[1].toFixed(1)}" class="cm-ex-street" transform="rotate(${deg.toFixed(1)} ${a[0].toFixed(1)} ${a[1].toFixed(1)})">${esc(nm.text)}</text>`);
     }
+    // Named owner features get first refusal after floor/street labels. Try small offsets so their default-view plate
+    // remains visible without ever covering a pin or another plate.
+    for (const f of model.features) {
+      const [x, y] = P(f.at), w = f.label.length * 7.5 + 12, h = 21;
+      const candidates: [number, number][] = [[x, y], [x, y - 30], [x, y + 30], [x - w / 2 - 12, y], [x + w / 2 + 12, y]];
+      for (const [cx, cy] of candidates) {
+        const q: [number, number, number, number] = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+        if (!free(q)) continue;
+        placed.push(q);
+        out.push(`<g class="cm-ex-sign on"><rect x="${q[0].toFixed(1)}" y="${q[1].toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="2.5" class="plate"/><text x="${(q[0] + 5).toFixed(1)}" y="${(q[1] + 15).toFixed(1)}">${esc(f.label)}</text></g>`);
+        break;
+      }
+    }
     // then the signs by rank: right of the pin, else left of it, else left out (the pin still shows)
     signs.sort((p1, p2) => p1.rank - p2.rank);
     for (const l of signs.slice(0, 8)) {
@@ -244,11 +273,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
         + `<path d="M${(cx - dx * len).toFixed(1)},${(cy - dy * len).toFixed(1)} L${(cx + px).toFixed(1)},${(cy + py).toFixed(1)} L${(cx - px).toFixed(1)},${(cy - py).toFixed(1)} Z" class="s"/>`
         + `<text x="${(cx + dx * (len + 11)).toFixed(1)}" y="${(cy + dy * (len + 11) + 4).toFixed(1)}">N</text></g>`);
     }
-    for (const f of model.features) {
-      const [x, y] = P(f.at), w = f.label.length * 7.5 + 12, h = 21, q: [number, number, number, number] = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
-      if (free(q)) out.push(`<g class="cm-ex-sign on"><rect x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="2.5" class="plate"/><text x="${(x - w / 2 + 5).toFixed(1)}" y="${(y + 5).toFixed(1)}">${esc(f.label)}</text></g>`);
-    }
-    svg.innerHTML = `<defs><marker id="cm-ex-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#fff"/></marker><linearGradient id="cm-ex-edge-gradient" x1="0" x2="1"><stop offset="0" stop-color="white"/><stop offset=".75" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient><mask id="cm-ex-edge-fade" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="url(#cm-ex-edge-gradient)"/></mask></defs>${out.join('')}`;
+    svg.innerHTML = `<defs><marker id="cm-ex-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#fff"/></marker><radialGradient id="cm-ex-edge-gradient" cx="50%" cy="50%" r="70%"><stop offset="0" stop-color="white"/><stop offset=".72" stop-color="white"/><stop offset="1" stop-color="black"/></radialGradient><mask id="cm-ex-edge-fade" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="url(#cm-ex-edge-gradient)"/></mask></defs>${out.join('')}`;
   }, [model, path, from, to, data, stepAt, lit, walkways, layer, stepFree]);
 
   const redraw = useCallback(() => { if (!queued.current) queued.current = requestAnimationFrame(draw); }, [draw]);
