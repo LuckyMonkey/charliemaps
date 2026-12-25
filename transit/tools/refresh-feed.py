@@ -113,10 +113,36 @@ def check_station_dir(stations: Path):
         raise ValueError(f"station index too small: {len(index) if isinstance(index, list) else 'invalid'} stations")
 
 
+def stations_stamp() -> str:
+    """The station builder's own fingerprint: when the builder (or its specials) changes, the station files of an
+    unchanged feed are rebuilt on the next run, so builder releases reach production without a new feed."""
+    h = hashlib.sha256((TOOLS / "build-stations.py").read_bytes())
+    specials = TOOLS / "station-specials.json"
+    if specials.exists():
+        h.update(specials.read_bytes())
+    return h.hexdigest()[:12]
+
+
+def stations_current(stations: Path) -> bool:
+    stamp = stations / ".builder"
+    return (stations / "index.json").exists() and stamp.exists() and stamp.read_text().strip() == stations_stamp()
+
+
 def build_stations(zpath: Path, out: Path):
     subprocess.run([sys.executable, "-I", str(TOOLS / "build-stations.py"), str(zpath), str(out)],
                    check=True, stdout=subprocess.DEVNULL, timeout=1800)
     check_station_dir(out)
+    (out / ".builder").write_text(stations_stamp())
+
+
+def swap_in(new: Path, target: Path):
+    """Put a freshly built folder in place of the old one: two renames, the old one removed after."""
+    old = target.with_name(target.name + ".old")
+    shutil.rmtree(old, ignore_errors=True)
+    if target.exists():
+        os.replace(target, old)
+    os.replace(new, target)
+    shutil.rmtree(old, ignore_errors=True)
 
 def build_fares(zpath: Path, out: Path):
     subprocess.run([sys.executable, "-I", str(TOOLS / "build-fares.py"), str(zpath), str(out)],
@@ -133,14 +159,16 @@ def main():
         folder = ROOT / slug
         if current_target() == slug and (folder / "schedule.json").exists():
             stations_note = ""
-            if not (folder / "stations" / "index.json").exists():
-                # station maps are extra: a failure here is reported, never blocks or fails the timetable
+            if not stations_current(folder / "stations"):
+                # station maps are extra: a failure here is reported, never blocks or fails the timetable;
+                # a newer builder rebuilds them (stations_stamp)
                 tmp_stations = folder / "stations.tmp"
                 shutil.rmtree(tmp_stations, ignore_errors=True)
+                had = (folder / "stations" / "index.json").exists()
                 try:
                     build_stations(zpath, tmp_stations)
-                    os.replace(tmp_stations, folder / "stations")
-                    stations_note = "added"
+                    swap_in(tmp_stations, folder / "stations")
+                    stations_note = "rebuilt" if had else "added"
                 except Exception as e:  # noqa: BLE001
                     shutil.rmtree(tmp_stations, ignore_errors=True)
                     stations_note = f"failed: {type(e).__name__}: {e}"[:300]
