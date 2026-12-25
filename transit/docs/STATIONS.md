@@ -15,7 +15,7 @@ walking around it; inside, show the path through the station by level. Reusable 
    - Parts: street, sidewalk, headhouse (stairs), elevated deck + track, kerb platform + shelter, train per line
      colour, walkers (several looping paths), bikes. A station picks its kind and its line colours; nothing else.
 2. **In-station path** (transfers and entrances): the station drawn in layers (Street, Mezzanines, Platforms),
-   isometric, the walking route in green from where you are to where you go, and numbered steps beside it
+   isometric (the Explorer, below), the walking route in green from where you are to where you go, and numbered steps beside it
    (Start, Follow, Change level, Arrive). Concept: reference/stations/state/concept-layers-transfer.jpg (State,
    Orange Line southbound to the Blue Line).
 
@@ -32,17 +32,30 @@ walking around it; inside, show the path through the station by level. Reusable 
 - More as found ("and such"): each special is a small named feature on a level (a passage, a concourse, a long walk,
   a bus level), drawn from the same kit, not a new scene.
 
-## Rendering (owner 23 Dec: "three.js for these maps")
+## Rendering (owner 24 Dec: layered dollhouse, SVG, cheap; replaces the 23 Dec fixed three.js view)
 
-- The layered in-station view is a three.js scene with a FIXED camera (owner 23 Dec: no panning or moving around a
-  station): one slab per level (Street, Mezzanines, Platforms) stacked in 3D, stairs/escalators/elevators as
-  connectors, platforms in the line colour. It plays a looping animation of the transfer: a walker follows the green
-  route from the start spot (e.g. the Orange southbound platform) through each level change to the end spot (the Blue
-  platform), the numbered step lighting as the walker reaches it, then starts again. Nothing to drag or orbit.
-- Simple, like a presentation slide (owner 23 Dec): a few clean slabs and the route, as in the concept image. Not a
-  walking simulator: no hallway-by-hallway indoor model, no sprawl; only the pieces the transfer passes through.
-- Loaded only when a station view opens (its own module, fetched on demand and cached), never with the map.
-- Station geometry is data (levels, outlines, connectors, platform edges), so stations are drawn from one format.
+- **Explorer** (plugins/station/model.ts + explorer.tsx): the station as an isometric dollhouse. The street on top as a
+  dashed outline with a small headhouse and a pin per entrance; each floor below as a pale slab with its far walls
+  standing and the near ones cut away (which walls stand follows the view); platforms as raised boxes with the track
+  bed, two rails and the line colour along the edge; stairs and escalators as ramps between floors, elevators as glass
+  shafts; the walk you pick in green on top of everything, with numbered steps that match the list beside it.
+- **You can turn it** (owner 24 Dec: "there isn't a 3d rotate"): drag to turn and tilt, pinch or scroll to zoom, two
+  fingers or right-drag to move; arrow keys and +/- too. Buttons: back to the start view, straight down, spread floors.
+- **SketchUp look** (owner 24 Dec): flat pale faces with crisp dark outlines, a sky-to-ground backdrop. No lighting.
+- **Cheap** (owner 24 Dec: "make it cheap", "we don't want it to lag", "should be like svg"): SVG, not WebGL; no
+  animation loop. The model is built once; a redraw (one projection, one back-to-front sort of a few hundred flat
+  shapes) happens only when the view or the walk changes. The explorer is its own lazy chunk (~8 KB gzipped) and
+  three.js is gone from the app.
+- **Pins** (owner 24 Dec): a white disc with a dark ring in the T logo's proportions (ring 0.28 of the radius), the
+  thing inside drawn from our own glyph font (tools/make-station-glyphs.py -> glyphs.woff2, 624 bytes, inlined):
+  entrance, train (ring in the line colour), elevator, fare gate, stairs, escalator, exit.
+- **Where things are**: entrances and platforms at the MBTA's coordinates; hallways and stairs (no coordinates in the
+  feed) laid out between their neighbours. Floors stack by the MBTA level index, spread apart to read. Tracks run the
+  way the map's stop order says (plugins/station/tracks.ts); without that, lines cross at right angles.
+- **Ways in**: every mapped station's card ("Inside the station, in 3D"), the trip card's "See the way through" (opens
+  on that change), and a link: `?inside=place-state`, or `?stationdemo=place-state&fr=Orange&ft=Forest Hills&tr=Blue&tt=Bowdoin`.
+- Still to draw from the owner's fire-annunciator photos (24 Dec; private refs, never in a repo): headhouse shapes,
+  vent shafts, the North Station tunnel to the Commuter Rail, platform-end rooms as greyed boxes.
 
 ## Where station layouts come from
 

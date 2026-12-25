@@ -589,7 +589,7 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
 }
 
 // The way through a station between two rides (docs/STATIONS.md): three.js and the station file load only when opened.
-const ChangeView = lazy(() => import('./station/StationView'));
+const ChangeView = lazy(() => import('./station/explorer').then(m => ({ default: m.ChangeExplorer })));
 function useStationIndex() {
   const [ids, setIds] = useState<Set<string>>(() => new Set());
   useEffect(() => { let alive = true; void stationIndex().then(s => { if (alive) setIds(s); }); return () => { alive = false; }; }, []);

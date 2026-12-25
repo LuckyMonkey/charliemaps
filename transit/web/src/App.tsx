@@ -17,6 +17,7 @@ import SchematicView from './plugins/schematic/SchematicView';
 import { Mark, Ribbons, Wordmark } from './Brand';
 import { forgetLearning } from './plugins/learn';
 import { LineChoices, LinePill } from './lineChoices';
+import { InsideButton } from './plugins/station/inside';
 
 // How it works (owner, 2026-11-15):
 //  map -> click a line -> the map folds into that line's vertical diagram (stations morph into place)
@@ -779,6 +780,7 @@ function StationChooser({ net, station, sel, forceTarget, onPick, onLine, onClos
       {target === 'A' ? 'Start here' : 'Go here'} <span className={`cm-pin ${target.toLowerCase()}`}>{target}</span>
     </button>
     {onCancel && <button className="btn small cm-cancel" onClick={onCancel}>✕ Cancel</button>}
+    {kind === 'station' && <InsideButton net={net} station={station} />}
     {(busesHere.length > 0 || (data?.nearby.length ?? 0) > 0) && <details className="cm-fold">
       <summary>🚌 Or take a bus {kind === 'stop' ? 'from a stop nearby' : 'from here'} <small>({(busesHere.length ? 1 : 0) + (data?.nearby.length ?? 0)} stops)</small></summary>
       <ul className="cm-nearby">

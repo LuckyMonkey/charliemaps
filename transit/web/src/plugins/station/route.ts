@@ -1,6 +1,6 @@
 // In-station routes (docs/STATIONS.md): the shortest walk through a station's graph (tools/build-stations.py, from
 // the MBTA's levels and pathways), the steps to read beside it, and a presentation layout: the route laid out left to
-// right, levels stacked by height. Pure functions; the 3D view (StationView.tsx) only draws what these return.
+// right, levels stacked by height. Pure functions; the walk card and the explorer (model.ts, explorer.tsx) draw from these.
 
 export type Mode = 'walk' | 'stairs' | 'moving' | 'escalator' | 'elevator' | 'faregate' | 'exitgate';
 export type StationNode = [id: string, name: string, level: number, kind: 'platform' | 'entrance' | 'node' | 'area', line: string, toward: string, lat: number, lon: number, station: string];

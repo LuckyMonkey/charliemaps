@@ -916,26 +916,10 @@ body:has(.cm-picker) .cm-share-fab { display: none; }
 .cm-bus-stage .cm-walker { width: 34px; height: 72px; bottom: 30px; }   /* a person beside a house, not as tall as it */
 .cm-bus-stage .cm-walk-station { height: 84px; bottom: 33px; }
 
-/* ---- in-station view (plugins/station/StationView.tsx): the walk through a station, like the owner's concept ---- */
-.cm-st { margin: 8px 0 0; display: grid; gap: 10px; }
-.cm-st-stage { position: relative; width: 100%; aspect-ratio: 16 / 10; border-radius: 12px; overflow: hidden; background: linear-gradient(#fbfcfd, #eef1f5); border: 1px solid #dfe3e8; }
-.cm-st-stage canvas { display: block; }
-.cm-st-labels { position: absolute; inset: 0; pointer-events: none; }
-.cm-st-label { position: absolute; transform: translate(-50%, -130%); white-space: nowrap; font: 700 12px/1.2 system-ui, sans-serif; color: #1d2330; background: #ffffffe6; border-radius: 6px; padding: 2px 6px; box-shadow: 0 1px 3px #0002; }
-.cm-st-label.platform { background: var(--c, #555); color: #fff; }
-.cm-st-label.level { transform: translate(0, -50%); background: #e3f1e8; color: #0b3d24; font-weight: 600; }
-.cm-st-label.special { background: #fff; color: #5b2a86; }
-.cm-st-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.cm-st-steps li { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; border-radius: 10px; transition: background .25s; }
-.cm-st-steps li b { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #dfe3e8; color: #1d2330; font-size: 13px; }
-.cm-st-steps li.on { background: #e3f1e8; }
-.cm-st-steps li.on b, .cm-st-steps li.done b { background: #12a150; color: #fff; }
-.cm-st figcaption { font-size: 12px; }
+/* ---- in-station explorer (plugins/station/explorer.tsx; its own styles are in explorer.css) ---- */
 .cm-st-free { display: flex; gap: 6px; align-items: center; font-size: 14px; }
 .cm-st-none { margin: 8px 0; }
-@media (min-width: 760px) { .cm-st { grid-template-columns: minmax(0, 1fr) 260px; align-items: start; } .cm-st figcaption { grid-column: 1 / -1; } }
 .cm-st-demo { max-width: 1000px; margin: 12px auto; padding: 0 12px; }
-@media (max-width: 600px) { .cm-st-stage { aspect-ratio: 4 / 3; } .cm-st-label { font-size: 11px; } }
 /* the station you're walking to (plugins/station/scene.tsx), drawn over the street in the same 420 x 196 stage */
 .cm-bus-stage .cm-scene { position: absolute; inset: 0; width: 420px; height: 196px; z-index: 1; overflow: visible; }
 .cm-bus-stage .cm-walker { z-index: 3; }
