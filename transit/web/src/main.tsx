@@ -19,10 +19,12 @@ if (stationDemo) {
   // ?inside=place-state: the in-station explorer alone (a link, screenshots, review);
   // ?stationdemo=place-state&fr=Orange&ft=Forest Hills&tr=Blue&tt=Bowdoin[&to=place-...]: opened on that change
   const Explorer = React.lazy(() => import('./plugins/station/explorer'));
-  const fr = params.get('fr'), tr = params.get('tr');
-  createRoot(root).render(<React.Suspense fallback={null}><div className="cm-st-demo"><Explorer station={stationDemo} toStation={params.get('to') || stationDemo}
+  const fr = params.get('fr'), tr = params.get('tr'), target = params.get('to');
+  const toStation = target?.startsWith('place-') ? target : stationDemo;
+  const toNode = params.get('toNode') || (target?.startsWith('place-') ? null : target);
+  createRoot(root).render(<React.Suspense fallback={null}><div className="cm-st-demo"><Explorer station={stationDemo} toStation={toStation}
     fromLine={fr ? lineWord(fr) : undefined} fromToward={params.get('ft') || ''} toLine={tr ? lineWord(tr) : undefined} toToward={params.get('tt') || ''}
-    title={params.get('title') || stationDemo} /></div></React.Suspense>);
+    fromNode={params.get('from')} toNode={toNode} enterNode={params.get('enter')} title={params.get('title') || stationDemo} /></div></React.Suspense>);
 } else if (params.has('stations')) {
   // ?stations: every mapped station in 3D (the station browser); ?stations=place-state opens that one
   const Gallery = React.lazy(() => import('./plugins/station/gallery'));

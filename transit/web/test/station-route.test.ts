@@ -66,3 +66,40 @@ test('the walking scene picks the station kind from the platform level', async (
   assert.equal(sceneKind(null, 'place-sthld', 'Green-B', 'subway', 'Boston College'), 'street');
   assert.equal(sceneKind(state, 'place-state', 'Red', 'subway', 'Alewife'), 'street', 'no such platform: a plain stop');
 });
+
+test('round 7 routes never revisit a node and default directions stay to five steps', () => {
+  for (const id of ['place-state', 'place-pktrm', 'place-sstat']) {
+    const data: StationData = JSON.parse(readFileSync(new URL(`../../../scratch-feed/${id}.json`, import.meta.url), 'utf8'));
+    const platforms = data.nodes.map((n, i) => [n, i] as const).filter(([n]) => n[3] === 'platform' && n[4] && !/shuttle|exit only/i.test(n[5]));
+    if (platforms.length < 2) continue;
+    const from = platforms[0][1], to = platforms[platforms.length - 1][1], path = shortestWalk(data, from, to);
+    assert.ok(path, `${id} has a default walk`);
+    const nodes = [from, ...(path ?? []).map(e => data.edges[e][1])];
+    assert.equal(new Set(nodes).size, nodes.length, `${id} walk has no loop`);
+    assert.ok(walkSteps(data, from, path!, path!.map((_, i) => i / Math.max(1, path!.length))).length <= 5, `${id} has <= 5 steps`);
+  }
+});
+
+test('round 7 street pins choose an entrance relative to the destination', () => {
+  const door = nearestEntrance(state, 'place-state', 42.3594, -71.0576);
+  const other = nearestEntrance(state, 'place-state', 42.3587, -71.0572);
+  assert.notEqual(door, other);
+  assert.equal(state.nodes[door][3], 'entrance');
+  assert.equal(state.nodes[other][3], 'entrance');
+});
+
+test('round 8 review node ids resolve to short, non-looping walks', () => {
+  const review: [string, string, string][] = [
+    ['place-state', '70022', '70041'],
+    ['place-pktrm', '70075', '70200'],
+    ['place-sstat', '70079', 'NEC-2287-13'],
+  ];
+  for (const [id, fromId, toId] of review) {
+    const data: StationData = JSON.parse(readFileSync(new URL(`../../../scratch-feed/${id}.json`, import.meta.url), 'utf8'));
+    const from = data.nodes.findIndex(n => n[0] === fromId), to = data.nodes.findIndex(n => n[0] === toId), path = shortestWalk(data, from, to);
+    assert.ok(from >= 0 && to >= 0 && path, `${id} review nodes resolve`);
+    const nodes = [from, ...(path ?? []).map(e => data.edges[e][1])];
+    assert.equal(new Set(nodes).size, nodes.length, `${id} review route revisits a node`);
+    assert.ok(walkSteps(data, from, path!, path!.map((_, i) => i / Math.max(1, path!.length))).length <= 5, `${id} review route has too many steps`);
+  }
+});

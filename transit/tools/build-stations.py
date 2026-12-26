@@ -381,13 +381,15 @@ def main():
                 candidates = [i for i, n in enumerate(nodes) if n[8] == member and n[3] in ('platform', 'entrance')]
                 if candidates:
                     representatives[member] = min(candidates, key=lambda i: (0 if nodes[i][3] == 'platform' else 1, i))
-            for a_member, b_member in zip(members, members[1:]):
+            street_names = complex_def.get('street_names', [])
+            for pair_no, (a_member, b_member) in enumerate(zip(members, members[1:])):
                 if a_member not in representatives or b_member not in representatives:
                     continue
                 a, b = representatives[a_member], representatives[b_member]
                 metres = haversine(nodes[a][6], nodes[a][7], nodes[b][6], nodes[b][7])
-                edges.append([a, b, 'street', round(metres, 1), round(metres / 1.25, 1), 'Street walk', -1])
-                edges.append([b, a, 'street', round(metres, 1), round(metres / 1.25, 1), 'Street walk', -1])
+                sign = street_names[pair_no] if pair_no < len(street_names) else 'Street walk'
+                edges.append([a, b, 'street', round(metres, 1), round(metres / 1.25, 1), sign, -1])
+                edges.append([b, a, 'street', round(metres, 1), round(metres / 1.25, 1), sign, -1])
 
         snapped = {}
         for i, n in enumerate(nodes):

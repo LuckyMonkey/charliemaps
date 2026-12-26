@@ -1,0 +1,14 @@
+{
+  "viewport": 598,
+  "source": "Claude WebKit round-14 resting-view measurements; the test consumes the rendered Explorer SVG markup",
+  "stations": {
+    "place-pktrm": {
+      "counts": { "stairs": 203, "escalator": 63, "sleeper": 106 },
+      "platformMax": 201
+    },
+    "place-state": {
+      "counts": { "stairs": 112, "escalator": 42, "sleeper": 44, "rainbow-floor": 6 },
+      "platformMax": 172
+    }
+  }
+}

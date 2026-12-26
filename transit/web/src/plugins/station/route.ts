@@ -126,7 +126,7 @@ export function specialsOnWalk(data: StationData, path: number[]): Map<number, n
 
 export function walkSteps(data: StationData, from: number, path: number[], layoutAt: number[]): Step[] {
   const first = data.nodes[from];
-  const steps: Step[] = [{ kind: 'start', text: `Start at ${placeName(first)}${first[3] === 'platform' ? '' : ` (${levelOf(data, from)[2]})`}.`, at: 0 }];
+  const steps: Step[] = [{ kind: 'start', text: `Walk from ${placeName(first)}${first[3] === 'platform' ? '' : ` (${levelOf(data, from)[2]})`}.`, at: 0 }];
   let gate = false, signed = '', special = -1;
   const lastNode = path.length ? data.edges[path[path.length - 1]][1] : from, goingTo = data.nodes[lastNode][4] || 'Bus';
   const named = specialsOnWalk(data, path), told = new Set<number>();
@@ -145,10 +145,12 @@ export function walkSteps(data: StationData, from: number, path: number[], layou
     }
     if (e[5] && e[5] !== signed && e[2] === 'walk') { signed = e[5]; const t = signText(e[5], goingTo); if (t) steps.push({ kind: 'signs', text: `Follow signs for ${t}.`, at }); }
   });
-  steps.push({ kind: 'arrive', text: `Arrive at ${placeName(data.nodes[lastNode])}.`, at: 1 });
+  steps.push({ kind: 'arrive', text: `Walk to ${placeName(data.nodes[lastNode])}.`, at: 1 });
   // the sign sentences repeat the destination; keep at most two of them
   let signs = 0;
-  return steps.filter(s => s.kind !== 'signs' || ++signs <= 2);
+  const concise = steps.filter(s => s.kind !== 'signs' || ++signs <= 2);
+  if (concise.length <= 5) return concise;
+  return [concise[0], ...concise.slice(1, -1).filter(s => s.kind === 'level' || s.kind === 'special').slice(0, 3), concise[concise.length - 1]];
 }
 
 export type LayoutPoint = { x: number; y: number; level: number; node: number };

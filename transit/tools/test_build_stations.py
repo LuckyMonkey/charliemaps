@@ -24,6 +24,7 @@ def main():
             {'stop_id': 'place-clmnl', 'stop_name': 'Cleveland Circle', 'location_type': '1', 'parent_station': '', 'stop_lat': '42.3369', 'stop_lon': '-71.1490'},
             {'stop_id': 'place-rsmnl', 'stop_name': 'Reservoir', 'location_type': '1', 'parent_station': '', 'stop_lat': '42.3357', 'stop_lon': '-71.1480'},
             {'stop_id': 'place-chill', 'stop_name': 'Chestnut Hill Ave', 'location_type': '1', 'parent_station': '', 'stop_lat': '42.3265', 'stop_lon': '-71.1640'},
+            {'stop_id': 'place-sthld', 'stop_name': 'Sutherland Road', 'location_type': '1', 'parent_station': '', 'stop_lat': '42.3258', 'stop_lon': '-71.1660'},
         ]
         for i, row in enumerate(stops):
             row.update({'stop_desc': '', 'platform_name': '', 'level_id': ''})
@@ -39,9 +40,10 @@ def main():
         write(feed, 'trips.txt', [], ['trip_id', 'shape_id'])
         write(feed, 'shapes.txt', [], ['shape_id', 'shape_pt_sequence', 'shape_pt_lat', 'shape_pt_lon'])
         subprocess.run(['nice', '-n', '15', sys.executable, os.path.join(ROOT, 'build-stations.py'), feed, out], check=True, stdout=subprocess.DEVNULL)
-        docs = [json.load(open(os.path.join(out, f'{sid}.json'))) for sid in ('place-clmnl', 'place-rsmnl', 'place-chill')]
-        assert all(d['stations'] == ['place-chill', 'place-clmnl', 'place-rsmnl'] for d in docs)
-        assert all(sum(e[2] == 'street' for e in d['edges']) == 4 for d in docs)
+        docs = [json.load(open(os.path.join(out, f'{sid}.json'))) for sid in ('place-clmnl', 'place-rsmnl', 'place-chill', 'place-sthld')]
+        assert all(d['stations'] == ['place-chill', 'place-clmnl', 'place-rsmnl', 'place-sthld'] for d in docs)
+        assert all(sum(e[2] == 'street' for e in d['edges']) == 6 for d in docs)
+        assert all({'Chiswick Rd / Beacon St', 'Cleveland Circle', 'Chestnut Hill Ave'} <= {e[5] for e in d['edges'] if e[2] == 'street'} for d in docs)
         assert all(d['kind'] == 'surface' for d in docs)
     print('builder fixture: complex merge and street edges ok')
 

@@ -36,7 +36,7 @@ export type Geo = { lat0: number; lon0: number; kx: number; kz: number };
 
 const PLATFORM = '#f7f6f2', PLATFORM_SIDE = '#c9c6bd', EDGE = '#ffc72c', CANOPY = '#3d4246', BED = '#55524d', RAIL = '#2b2a28';
 const CONCRETE = '#bfc3c7', BANK = '#cdbf9f', BANK_SIDE = '#b3a37f', HOUSE = '#efe3cc', HOUSE_WALL = '#dcc9a6';
-const SIDEWALK = '#e6e3dc', KERB = '#b7b2a6', ASPHALT = '#c6cacf', WIRE = '#3f444a', POLE = '#5f646a';
+const KERB = '#b7b2a6', WIRE = '#3f444a', POLE = '#5f646a';
 const TRACK_KEEP_M = 170, STREET_KEEP_M = 110, TREE_EVERY_M = 19;
 
 const dist = (a: XZ, b: XZ) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -187,7 +187,8 @@ export function osmScene(osm: NonNullable<StationData['osm']>, geo: Geo, kind: '
     const near = mine.length ? mine : platforms.filter(p => dist([p.x, p.z], c) < 60);
     if (!near.length) continue;                                  // a platform we can't put on a floor: left out
     const y = Math.max(...near.map(p => p.y)), h = near[0].h;
-    faces.push(...prism(poly, y - h, y, PLATFORM, PLATFORM_SIDE, 'platform'));
+    // Keep the surveyed polygon distinct from the model's readable route-colour slab.
+    faces.push(...prism(poly, y - h, y, PLATFORM, PLATFORM_SIDE, 'osm-platform'));
     for (const p of mine) outlined.add(p.node);
     for (let i = 0; i < poly.length; i++) {
       const a = poly[i], b = poly[(i + 1) % poly.length], m: XZ = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -230,8 +231,8 @@ export function osmScene(osm: NonNullable<StationData['osm']>, geo: Geo, kind: '
         const a = run[k], b = run[k + 1], l = dist(a, b);
         if (l < 0.5) continue;
         if (streetFaceSegments++ < 8) {
-          faces.push({ pts: strip(a, b, 12, -0.08), fill: SIDEWALK, kind: 'street', stroke: KERB, n: [0, 1, 0] });
-          faces.push({ pts: strip(a, b, 7.5, -0.06), fill: ASPHALT, kind: 'street', stroke: 'none', n: [0, 1, 0] });
+          faces.push({ pts: strip(a, b, 12, -0.08), fill: 'none', kind: 'street', stroke: KERB, n: [0, 1, 0] });
+          faces.push({ pts: strip(a, b, 7.5, -0.06), fill: 'none', kind: 'street', stroke: '#aeb8bd', n: [0, 1, 0] });
         }
         streetSegs.push([a, b]);
         // Keep the street's centerline as a light, explicitly fading stretch. The face is the road surface;

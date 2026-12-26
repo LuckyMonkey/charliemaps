@@ -2,7 +2,7 @@
 // one on a typical trip). The explorer lays platforms and rails along it; without it, it guesses from the platforms.
 import type { Network } from '../../data';
 import type { TrackHints } from './model';
-import { lineWord } from './route';
+import { lineWord } from './route.ts';
 
 export function trackHints(net: Network, stationId: string): TrackHints {
   const st = net.stationById.get(stationId);

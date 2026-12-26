@@ -26,22 +26,23 @@
 .cm-ex-svg polygon, .cm-ex-svg line { stroke-linejoin: round; shape-rendering: geometricPrecision; vector-effect: non-scaling-stroke; }
 .cm-ex-svg polygon { stroke-width: 2px; }
 /* the walk: a metro-map line, 5 px over a 9 px white casing (docs/RUNBOOK-STATION-UI.md section 5) */
-.cm-ex-halo { fill: none; stroke: #fff; stroke-width: 12; stroke-linejoin: round; stroke-linecap: round; }
-.cm-ex-walk { fill: none; stroke: #0f9d58; stroke-width: 7; stroke-linejoin: round; stroke-linecap: round; }
-.cm-ex-start { fill: #fff; stroke: #0f9d58; stroke-width: 3; }
-.cm-ex-end { fill: #0f9d58; stroke: #fff; stroke-width: 2; }
+.cm-ex-halo { fill: none; stroke: #fff; stroke-width: 16; stroke-linejoin: round; stroke-linecap: round; }
+.cm-ex-walk { fill: none; stroke: #004f2d; stroke-width: 10; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1 8; }
+.cm-ex-start { fill: #fff; stroke: #004f2d; stroke-width: 3; }
+.cm-ex-end { fill: #004f2d; stroke: #fff; stroke-width: 2; }
 .cm-ex-glyph { font-family: 'cm-station'; text-anchor: middle; }
-.cm-ex-step circle { fill: #0f9d58; stroke: #fff; stroke-width: 2; }
-.cm-ex-step text { fill: #fff; font: 700 11px system-ui, sans-serif; text-anchor: middle; }
-.cm-ex-step.on circle { fill: #0b6e3e; }
+.cm-ex-step circle { fill: #004f2d; stroke: #fff; stroke-width: 2; }
+.cm-ex-step text { fill: #fff; font: 800 13px system-ui, sans-serif; text-anchor: middle; }
+.cm-ex-step.on circle { fill: #003d24; }
 .cm-ex-step.on text { font-size: 14px; }
+.cm-ex-leader { stroke: #004f2d; stroke-width: 2; stroke-dasharray: 3 3; opacity: .75; vector-effect: non-scaling-stroke; }
 /* sign plates, the MBTA way: white bold Helvetica on a dark plate, the line's colour as a block */
 .cm-ex-sign rect.plate { fill: #1c1c1c; }
 .cm-ex-sign rect.block { stroke: #fff; stroke-width: .8; }
 .cm-ex-sign text { font: 700 15px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #fff; }
 .cm-ex-sign.small text { font-size: 13px; }
 .cm-ex-sign.on rect.plate { fill: #0b5e36; }
-.cm-ex-l { font: 700 13.5px "Helvetica Neue", Helvetica, Arial, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 3.5px; stroke-linejoin: round; }
+.cm-ex-l { font: 700 11.5px "Helvetica Neue", Helvetica, Arial, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 3.5px; stroke-linejoin: round; }
 .cm-ex-l.level { fill: #6b5f45; letter-spacing: .06em; text-transform: uppercase; }
 .cm-ex-l.level.street { fill: #55704a; }
 
@@ -103,7 +104,12 @@
 .cm-ex-tree circle { fill: #7fae5c; stroke: #3f6b2c; stroke-width: 2; }
 /* floors: bring one forward */
 .cm-ex-layers { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; max-width: 600px; margin: 0 auto; width: 100%; }
+.cm-ex-layers { position: relative; padding-right: 18px; mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); }
 .cm-ex-layers button { flex: none; min-height: 28px; padding: 0 11px; border-radius: 99px; border: 1.5px solid #1d1d1b; background: #fff !important;
   background-image: none !important; color: #1d1d1b; font: 600 12.5px/1 system-ui, sans-serif; cursor: pointer; }
 .cm-ex-layers button::after { content: none !important; }
 .cm-ex-layers button.on { background: #1d1d1b !important; color: #fff; }
+@media (max-width: 520px) {
+  .cm-ex-stage { width: 100%; max-width: none; aspect-ratio: 4 / 5; }
+  .cm-ex-layers { max-width: none; }
+}
