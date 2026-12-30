@@ -57,7 +57,7 @@ function signPills(lines: { id: string; short: string; name: string; color: stri
   }
   return [...out.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
 }
-const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 const mins = (s: number) => (s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
 const untilNow = (t: number) => { const m = Math.round((t * 1000 - Date.now()) / 60000); return m <= 0 ? 'now' : m < 60 ? `${m} min` : clock(t); };
 

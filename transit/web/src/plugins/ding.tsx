@@ -5,7 +5,7 @@ import { cancelPush, chime, disableDing, dingWanted, enableDing, planPush, pushS
 import type { Itinerary } from './planner';
 import { NOTE_ICON } from '../backend';
 
-const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 function localNote(title: string, body: string, tag: string) {
   if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
   navigator.serviceWorker?.ready.then(r => r.showNotification(title, { body, tag, icon: NOTE_ICON })).catch(() => {});
