@@ -157,3 +157,17 @@ test('planner uses the requested service day and Christmas exceptions', async ()
   assert.ok(!('error' in beforeChristmas) && !('error' in christmas));
   assert.notEqual(firstRide(beforeChristmas), firstRide(christmas), 'Christmas calendar exceptions must change the result');
 });
+
+test('"arrive by" also offers a calmer trip than the latest dash', async () => {
+  const { planRequest, withoutWorse } = await import('../src/planner.js');
+  const by = Math.floor(Date.parse('2027-01-03T17:30:00Z') / 1000); // a Sunday, 12:30 p.m. EST
+  const p = planRequest({ from: 'place-davis', to: 'place-ER-0168', at: by, mode: 'arrive', arriveAt: by, count: 4, stopParent: {} });
+  assert.ok(!('error' in p) && p.itineraries.length > 1, 'more than one way');
+  assert.ok(p.itineraries.every(i => i.arr <= by), 'all in time');
+  const latest = p.itineraries.reduce((a, b) => (b.dep > a.dep ? b : a));
+  assert.ok(p.itineraries.some(i => i.transfers < latest.transfers), `a calmer one is there too: ${p.itineraries.map(i => i.transfers)}`);
+  const trip = (dep: number, arr: number, transfers: number) => ({ dep, arr, transfers });
+  const dash = trip(20, 90, 3), calm = trip(10, 90, 1), worse = trip(5, 90, 1), early = trip(5, 60, 2);
+  assert.deepEqual(withoutWorse([dash, calm, worse, early]), [dash, calm, early]);
+  assert.deepEqual(withoutWorse([calm, { ...calm }]), [calm], 'the same trip once');
+});

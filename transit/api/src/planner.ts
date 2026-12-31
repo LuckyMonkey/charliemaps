@@ -375,6 +375,14 @@ function addPointWalk(it: Itinerary, start: Place, end: Place, fromWalk: number,
 
 export type PlanRequest = { from: string; to: string; at: number; mode?: 'depart' | 'arrive'; arriveAt?: number; count?: number; stopParent: Record<string, string> };
 
+/** For "arrive by": leaving later is better, unless it costs one more change for less than ten minutes. */
+const ease = (it: Itinerary) => it.dep - it.transfers * 600 - it.walkS;
+/** Drops a trip when another leaves no earlier, arrives no later and has no more changes. */
+export function withoutWorse<T extends { dep: number; arr: number; transfers: number }>(all: T[]): T[] {
+  return all.filter((a, i) => !all.some((b, j) => j !== i && b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers
+    && (j < i || b.dep > a.dep || b.arr < a.arr || b.transfers < a.transfers)));
+}
+
 export function planRequest(req: PlanRequest) {
   const fromPoint = point(req.from), toPoint = point(req.to);
   if (!fromPoint && req.from.startsWith('ll:') || !toPoint && req.to.startsWith('ll:')) return { error: 'invalid_coordinate' as const };
@@ -395,7 +403,9 @@ export function planRequest(req: PlanRequest) {
         if ('error' in candidate || !candidate.itineraries.length || candidate.itineraries[0].arr > deadline) high = mid - 60;
         else { best = candidate.itineraries[0]; low = candidate.itineraries[0].dep + 60; }
       }
-      itineraries = best ? [best] : [];
+      // The latest departure can be a dash with a change too many. Offer the calmer trips just before it as well.
+      const before = best && plan(o.s.id, t.s.id, best.dep - 45 * 60, req.stopParent, wanted + 3);
+      itineraries = best ? withoutWorse([best, ...(before && !('error' in before) ? before.itineraries.filter(x => x.arr <= deadline) : [])]) : [];
     } else {
       const base = plan(o.s.id, t.s.id, req.at + Math.ceil(o.walk * 1.2) + 120, req.stopParent, wanted + 1);
       if ('error' in base) continue;
@@ -408,7 +418,7 @@ export function planRequest(req: PlanRequest) {
   }
   // Earliest arrival first; of two arriving together, the one that leaves later (less waiting).
   out.sort((a, b) => a.arr - b.arr || b.dep - a.dep);
-  if (req.mode === 'arrive' && req.arriveAt) out.sort((a, b) => b.dep - a.dep);
+  if (req.mode === 'arrive' && req.arriveAt) out.sort((a, b) => ease(b) - ease(a));
   return { from: fromPoint ?? stationPlace(req.from, req.stopParent), to: toPoint ?? stationPlace(req.to, req.stopParent), at: req.mode === 'arrive' ? req.arriveAt : req.at, mode: req.mode ?? 'depart', source: 'schedule' as const, itineraries: out.slice(0, wanted) };
 }
 
