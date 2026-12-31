@@ -22,6 +22,7 @@ import { TripDing } from './ding';
 import { departTime, matchShared, sendLink, sharedAtLoad, shareQuery, shareUrl } from './triplink';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
 import { atFor, dateFor, dayLabel, whenFromUrl } from './when';
+import { GO, tripOpened } from './playtest';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
 type Place = { id: string; name: string; lat: number; lon: number };
@@ -216,7 +217,7 @@ export function Planner(ctx: PluginContext) {
         {it === null && <>
           {when.mode !== 'now' && <h3 className="cm-plan-day">{dayLabel(when.date || dateFor(plan.its[0]?.dep ?? now))}</h3>}
           <ol className="cm-cards">
-          {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} today={when.mode === 'now' || (when.date || dateFor(o.dep)) === dateFor(now)} onOpen={() => setChosen(o)} /></li>)}
+          {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} today={when.mode === 'now' || (when.date || dateFor(o.dep)) === dateFor(now)} onOpen={() => { setChosen(o); window.parent.postMessage(tripOpened(when, now), GO); }} /></li>)}
           </ol>
         </>}
         {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} share liveAllowed={when.mode === 'now' || (when.date || dateFor(it.dep)) === dateFor(now)} onBack={() => setChosen(null)} onGo={() => { const next: ActiveTrip = { version: 1, itinerary: it, from: sel.a!, to: sel.b!, startedAt: nowS() }; recordStart(it, sel.a!, sel.b!, nowS()); try { if (!active || rideKey(active.itinerary) !== rideKey(it)) localStorage.removeItem(rideKey(it)); /* same trip you are on: keep where you are */ } catch { /* unavailable */ } saveActiveTrip(next); setActive(next); setChosen(null); setShowActiveSteps(false); setGo(true); }} onSaved={trips.reload} />}
