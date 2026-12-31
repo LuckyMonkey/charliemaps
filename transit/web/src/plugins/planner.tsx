@@ -132,15 +132,23 @@ function usePlan(a: PlaceRef | null, b: PlaceRef | null, when: When) {
     const t = window.setInterval(() => setTick(x => x + 1), 120_000);
     return () => clearInterval(t);
   }, [when.mode]);
+  // The question itself decides when to plan again: places, time AND day. (A list of single fields once forgot the day, and
+  // showed Thursday's trips under "Saturday": found in a playtest, 2026-12-31.)
+  const asked = a && b ? planUrl(a, b, when) : null;
+  const answered = useRef<string | null>(null);
   useEffect(() => {
-    if (!a || !b) { setState({ its: [], error: null, loading: false }); return; }
-    let alive = true;
-    setState(s => ({ ...s, loading: true, error: null }));
-    getJson<{ itineraries?: Itinerary[]; error?: string }>(planUrl(a, b, when))
-      .then(d => { if (alive) setState({ its: d.itineraries ?? [], error: d.error ?? null, loading: false }); })
-      .catch(e => { if (alive) setState({ its: [], error: String(e.message || e), loading: false }); });
-    return () => { alive = false; };
-  }, [a?.id, b?.id, when.mode, when.time, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!asked) { answered.current = null; setState({ its: [], error: null, loading: false }); return; }
+    const ctl = new AbortController();
+    const same = answered.current === asked;   // the same question again ("leave now", two minutes later) keeps its trips meanwhile
+    setState(s => ({ its: same ? s.its : [], loading: true, error: null }));
+    // a phone's time wheel changes the time at every notch: wait until it rests
+    const t = window.setTimeout(() => {
+      getJson<{ itineraries?: Itinerary[]; error?: string }>(asked, { signal: ctl.signal })
+        .then(d => { if (!ctl.signal.aborted) { answered.current = asked; setState({ its: d.itineraries ?? [], error: d.error ?? null, loading: false }); } })
+        .catch(e => { if (!ctl.signal.aborted) setState({ its: [], error: String(e.message || e), loading: false }); });
+    }, when.mode === 'now' ? 0 : 350);
+    return () => { ctl.abort(); clearTimeout(t); };
+  }, [asked, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   return state;
 }
 
