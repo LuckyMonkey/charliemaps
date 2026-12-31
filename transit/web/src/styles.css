@@ -24,7 +24,7 @@ body.cm .muted, body.cm small, body.cm .cm-sub, body.cm .cm-source { font-size: 
 .cm-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); }
 .cm-empty { max-width: 420px; margin: 60px auto; text-align: center; }
 .cm-registered-panels { display: grid; gap: 12px; }
-.cm-planner { display: grid; gap: 10px; }
+.cm-planner { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 /* From / To */
 .cm-places { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 6px 8px; align-items: center; }
 .cm-places > .cm-place:first-child { grid-column: 1; grid-row: 1; }
@@ -443,11 +443,12 @@ body.cm .cm-when-picked { flex-basis: 100%; margin-top: 6px; flex-direction: col
 body.cm .cm-time-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 body.cm .cm-when .cm-quarter { flex: 0 0 44px; min-height: 44px; padding: 0; background: #fff; color: var(--cm-ink); }
 /* the hours: one tap each; the row scrolls, the sheet never widens */
-body.cm .cm-hours { flex: 1 1 0; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+body.cm .cm-hours { flex: 1 1 0; width: 0; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
 body.cm .cm-hours::-webkit-scrollbar { display: none; }
 body.cm .cm-when .cm-hours .btn { flex: 0 0 auto; min-height: 44px; padding: 0 12px; white-space: nowrap; }
 body.cm .cm-when-picked input[type="time"] { flex: 0 0 112px; margin: 0; }
-body.cm .cm-day-strip { flex: 0 0 auto; width: auto; }
+body.cm .cm-day-strip { flex: 0 0 auto; width: 0; min-width: 100%; }
+body.cm .cm-day-strip .btn { min-height: 44px; align-self: center; }
 body.cm .cm-day-strip .btn { flex: 0 0 auto; padding: 0 12px; }
 body.cm .cm-date-pick { flex: 0 0 auto; }
 
