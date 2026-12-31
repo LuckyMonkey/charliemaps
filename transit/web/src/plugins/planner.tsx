@@ -20,6 +20,9 @@ import { vehicleWord } from './ridehelpers';
 import { againFrom, againTo, dayText, loadHistory, minutesOf, planTime, recordEnd, recordStart, removeTrip, timeText, usualTrips } from './history';
 import { TripDing } from './ding';
 import { departTime, matchShared, sendLink, sharedAtLoad, shareQuery, shareUrl } from './triplink';
+import popular from '../popular.json';
+import { quickPlaces, useAgain } from './quickplaces';
+import type { Used } from './quickplaces';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
 import { atFor, dateFor, dayLabel, whenFromUrl } from './when';
 import { GO, tripOpened } from './playtest';
@@ -78,13 +81,34 @@ function useNow(everyMs: number) {
 }
 
 const RECENT = 'charliemaps.recent';
-function recentPlaces(): PlaceRef[] {
-  try { return (JSON.parse(localStorage.getItem(RECENT) ?? '[]') as PlaceRef[]).filter(p => p && p.id && p.name).slice(0, 8); } catch { return []; }
+function recentPlaces(): Used[] {
+  try { return (JSON.parse(localStorage.getItem(RECENT) ?? '[]') as Used[]).filter(p => p && p.id && p.name).slice(0, 20); } catch { return []; }
 }
 function remember(p: PlaceRef) {
   if (p.kind === 'point') return; // a position is not a place to come back to
-  const next = [p, ...recentPlaces().filter(x => x.id !== p.id)].slice(0, 8);
-  try { localStorage.setItem(RECENT, JSON.stringify(next)); } catch { /* private mode */ }
+  try { localStorage.setItem(RECENT, JSON.stringify(useAgain(recentPlaces(), { id: p.id, name: p.name, kind: p.kind }))); } catch { /* private mode */ }
+}
+
+/** Tiles to start from: your own places, then the busiest stations, so the first station is one tap. */
+function QuickPlaces({ net, trips, not, onPick }: { net: Network; trips: SavedTrip[]; not?: string; onPick: (p: PlaceRef) => void }) {
+  const { yours, busy } = useMemo(() => quickPlaces({
+    saved: trips.flatMap(t => [t.from, t.to].map(p => ({ ...placeOf(p), name: p.label }))), used: recentPlaces(), learned: learnedStations(loadLearning()).slice(0, 4),
+    popular: popular.stations.map(s => String(s[0])), not: [not],
+    station: id => { const s = net.stationById.get(id); return s && { id, name: s.name, kind: s.rank === 4 ? 'stop' : 'station' }; },
+  }), [net, trips, not]);
+  const tiles = (list: typeof yours) => <ul className="cm-tiles">{list.map(p => {
+    const s = net.stationById.get(p.id);
+    // subway colours first; a station on two branches of one line shows its colour once
+    const colors = s && s.rank < 4 ? [...new Set(s.lines.map(l => net.lines[l]).filter(l => l && l.mode !== 'bus').sort((a, b) => a.index - b.index).map(l => (l.mode === 'rail' ? '#80276C' : l.color)))].slice(0, 4) : [];
+    return <li key={p.id}><button onClick={() => onPick({ id: p.id, name: p.name, kind: p.kind })}>
+      <span className="cm-tile-name">{p.name}</span>
+      <span className="cm-tile-lines" aria-hidden="true">{colors.length ? colors.map(c => <i key={c} style={{ background: c }} />) : p.kind === 'point' ? '📍' : '🚏'}</span>
+    </button></li>;
+  })}</ul>;
+  return <>
+    {yours.length > 0 && <><h3 className="cm-h">Your places</h3>{tiles(yours)}</>}
+    {busy.length > 0 && <><h3 className="cm-h">Busiest stations</h3>{tiles(busy)}</>}
+  </>;
 }
 
 // ---- the plan request -----------------------------------------------------------------------------------------
@@ -186,7 +210,7 @@ export function Planner(ctx: PluginContext) {
     actions.setPlaces(k === 'a' ? p : sel.a, k === 'b' ? p : sel.b);
   };
 
-  if (picking) return <PlacePicker net={net} alerted={ctx.alerted} label={picking === 'a' ? 'From' : 'To'} trips={trips.list}
+  if (picking) return <PlacePicker net={net} alerted={ctx.alerted} label={picking === 'a' ? 'From' : 'To'} other={(picking === 'a' ? sel.b : sel.a)?.id} trips={trips.list}
     onPick={p => { choose(picking, p); setPicking(null); }} onClose={() => setPicking(null)}
     onMap={() => { actions.pickOnMap(picking); setPicking(null); }} />;
 
@@ -201,12 +225,16 @@ export function Planner(ctx: PluginContext) {
       {active && showActiveSteps && !go && <TripSteps net={net} it={active.itinerary} me={me} from={active.from} to={active.to} share onBack={() => setShowActiveSteps(false)} onGo={() => setGo(true)} onSaved={trips.reload} />}
       {active && go && createPortal(<GoMode net={net} it={active.itinerary} from={active.from} to={active.to} onBack={leaveGo} onExpire={() => { clearActiveTrip(); setActive(null); setGo(false); setShowActiveSteps(false); }} onCancel={() => { recordEnd(active.itinerary, 'cancelled'); clearActiveTrip(); setActive(null); setGo(false); setChosen(null); setShowActiveSteps(false); }} />, document.body)}
 
-      {!sel.a && !sel.b && <button className="cm-hello" onClick={() => setPicking('b')}><Ribbons /><span>Where to?</span></button>}
       {!sel.a && !sel.b && me?.signedIn && <NextCommutes trips={trips.list} now={now} onOpen={t => {
         actions.setPlaces(placeOf(t.from), placeOf(t.to));
         if (t.arriveBy) setWhen({ mode: 'arrive', time: t.arriveBy, date: '' });
       }} />}
       {!sel.a && !sel.b && <TripHistory now={now} onPlan={(from, to, minutes) => { actions.setPlaces(from, to); setWhen({ mode: 'depart', time: planTime(minutes), date: '' }); }} />}
+
+      {!(sel.a && sel.b) && <div className="cm-start" key={sel.a ? 'b' : 'a'}>
+        <h2 className="cm-hello"><Ribbons /><span>{sel.a ? 'Where to?' : 'Where from?'}</span></h2>
+        <QuickPlaces net={net} trips={trips.list} not={(sel.a ?? sel.b)?.id} onPick={p => choose(sel.a ? 'b' : 'a', p)} />
+      </div>}
 
       {sel.a && sel.b && <>
         {plan.loading && !plan.its.length && <p className="muted">Planning…</p>}
@@ -297,29 +325,14 @@ function lineStations(line: Line): number[] {
 
 type PickView = { kind: 'home' } | { kind: 'search' } | { kind: 'line'; id: string };
 
-function PlacePicker({ net, alerted, label, trips, onPick, onClose, onMap }: {
-  net: Network; alerted: Record<string, number>; label: 'From' | 'To'; trips: SavedTrip[]; onPick: (p: PlaceRef) => void; onClose: () => void; onMap: () => void;
+function PlacePicker({ net, alerted, label, other, trips, onPick, onClose, onMap }: {
+  net: Network; alerted: Record<string, number>; label: 'From' | 'To'; other?: string; trips: SavedTrip[]; onPick: (p: PlaceRef) => void; onClose: () => void; onMap: () => void;
 }) {
   const [stack, setStack] = useState<PickView[]>([{ kind: 'home' }]);
   const view = stack[stack.length - 1];
   const push = (v: PickView) => setStack(s => [...s, v]);
   const back = () => (stack.length > 1 ? setStack(s => s.slice(0, -1)) : onClose());
   const [locating, setLocating] = useState<'idle' | 'busy' | 'denied'>('idle');
-
-  const offers = useMemo(() => {
-    const seen = new Set<string>();
-    const out: PlaceRef[] = [];
-    for (const t of trips) for (const p of [t.from, t.to]) {
-      const r = placeOf(p);
-      if (!seen.has(r.id)) { seen.add(r.id); out.push({ ...r, name: p.label }); }
-    }
-    for (const r of recentPlaces()) if (!seen.has(r.id)) { seen.add(r.id); out.push(r); }
-    for (const id of learnedStations(loadLearning()).slice(0, 4)) {
-      const s = net.stationById.get(id);
-      if (s && !seen.has(id)) { seen.add(id); out.push({ id, name: s.name, kind: s.rank === 4 ? 'stop' : 'station' }); }
-    }
-    return out.slice(0, 6);
-  }, [trips, net]);
 
   const locate = () => {
     if (!navigator.geolocation) { setLocating('denied'); return; }
@@ -354,15 +367,7 @@ function PlacePicker({ net, alerted, label, trips, onPick, onClose, onMap }: {
           <button onClick={onMap}>🗺️ On the map</button>
         </div>
         {locating === 'denied' && <p className="cm-place-note">Location is off. Allow it in the browser to use this.</p>}
-        {offers.length > 0 && <>
-          <h3 className="cm-h">Saved and recent</h3>
-          <ul className="cm-plist">{offers.map(p => (
-            <li key={p.id}><button onClick={() => onPick(p)}>
-              <span className="cm-plist-ico">{p.kind === 'stop' ? '🚏' : p.kind === 'point' ? '📍' : '🕘'}</span>
-              <span className="cm-plist-name">{p.name}</span>
-            </button></li>
-          ))}</ul>
-        </>}
+        <QuickPlaces net={net} trips={trips} not={other} onPick={onPick} />
         <LineChoices net={net} alerted={alerted} onLine={id => push({ kind: 'line', id })} />
       </>}
 
