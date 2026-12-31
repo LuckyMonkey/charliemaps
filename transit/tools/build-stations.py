@@ -4,8 +4,7 @@ elevator and fare gate between them, from the MBTA GTFS (levels.txt, pathways.tx
 
 Usage: build-stations.py MBTA_GTFS.zip|gtfs_dir [out_dir]   (default out_dir: ../web/public/data/stations)
 
-Writes one small JSON file per station (<parent_station>.json, fetched only when a station view opens), catalog.json
-(the station browser: one row per graph, name, kind, lines) and index.json
+Writes one small JSON file per station (<parent_station>.json, fetched only when a station view opens) and index.json
 (the station ids that have one). Stations joined by a pathway (Park Street and Downtown Crossing, by the Winter St
 concourse) share one graph: each of their files holds both. Specials (docs/STATIONS.md: State's rainbow hallway, ...)
 come from tools/station-specials.json and are attached to the pathways they name.
@@ -51,15 +50,6 @@ def number(value, default=0.0):
         return float(value)
     except (TypeError, ValueError):
         return default
-
-
-def haversine(lat1, lon1, lat2, lon2):
-    """Approximate ground distance in metres; enough to mark a derived complex street walk."""
-    r = 6371000.0
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.asin(min(1.0, math.sqrt(a)))
 
 
 def line_of(stop):
@@ -165,91 +155,6 @@ def station_kind(nodes, level_rows):
     return 'elevated' if max(values) > 0 else 'surface'
 
 
-OSM_KEEP_M = 350
-
-
-def osm_form(tags):
-    """What holds a stretch of track up, from its OpenStreetMap tags."""
-    if tags.get('tunnel', 'no') != 'no':
-        return 'tunnel'
-    if tags.get('bridge', 'no') != 'no':
-        return 'bridge'
-    if tags.get('embankment') == 'yes':
-        return 'embankment'
-    if tags.get('cutting') == 'yes':
-        return 'cutting'
-    return 'ground'
-
-
-def load_osm(here):
-    """tools/osm-stations.json (tools/fetch-osm.py), or None: the stations still build without it."""
-    path = os.environ.get('STATIONS_OSM') or os.path.join(here, 'osm-stations.json')
-    if not os.path.exists(path):
-        return None
-    with open(path, encoding='utf-8') as f:
-        return json.load(f)
-
-
-def osm_for(osm, members, lat0, lon0):
-    """One station's OpenStreetMap shapes, compact: tracks [form, name, pts], platforms [covered, bus, name, pts],
-    buildings [name, levels, pts], streets [name, pts]; points [lat, lon], kept to within OSM_KEEP_M of the middle."""
-    if not osm:
-        return None
-    keys = sorted({k for m in members for k in osm['stations'].get(m, [])})
-    if not keys:
-        return None
-    kx = 111320 * math.cos(math.radians(lat0))
-
-    def keep(pts):
-        near = [((p[0] - lat0) * 110540) ** 2 + ((p[1] - lon0) * kx) ** 2 <= OSM_KEEP_M ** 2 for p in pts]
-        return [p for i, p in enumerate(pts) if near[i] or (i > 0 and near[i - 1]) or (i + 1 < len(pts) and near[i + 1])]
-
-    out = {'tracks': [], 'platforms': [], 'buildings': [], 'streets': [], 'credit': osm.get('attribution', '')}
-    for k in keys:
-        e = osm['elements'][k]
-        t, pts = e['tags'], e.get('pts')
-        if not pts or len(pts) < 2:
-            continue
-        closed = len(pts) >= 4 and pts[0] == pts[-1]
-        if t.get('railway') in ('subway', 'rail', 'light_rail', 'tram') and t.get('service') not in ('yard', 'spur'):
-            kept = keep(pts)
-            if len(kept) > 1:
-                out['tracks'].append([osm_form(t), t.get('name', ''), kept])
-        elif closed and (t.get('railway') == 'platform' or t.get('public_transport') == 'platform'):
-            bus = t.get('highway') == 'platform' or 'bus' in t.get('name', '').lower()
-            out['platforms'].append([1 if t.get('covered') == 'yes' else 0, 1 if bus else 0, t.get('name', '') or t.get('ref', ''), pts])
-        elif closed and t.get('building') and (t.get('railway') == 'station' or t.get('public_transport') == 'station'
-                                               or t.get('building') == 'train_station'):
-            try:
-                levels = int(float(t.get('building:levels', '0')))
-            except ValueError:
-                levels = 0
-            out['buildings'].append([t.get('name', ''), levels, pts])
-        elif t.get('highway') and t.get('name') and 'railway' not in t:
-            kept = keep(pts)
-            if len(kept) > 1:
-                out['streets'].append([t['name'], kept])
-    return out if any(out[k] for k in ('tracks', 'platforms', 'buildings', 'streets')) else None
-
-
-def middle(nodes, fallback):
-    pts = [(n[6], n[7]) for n in nodes if n[6] and n[7]]
-    if not pts:
-        return fallback
-    return sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
-
-
-def catalog_row(doc):
-    """One line of catalog.json (the station browser): [file id, name, kind, line words, has indoor walks, floors,
-    member stations]. A super station (North Station's graph) is one row however many stops it joins."""
-    names = []
-    for n in doc['names']:
-        if n not in names:
-            names.append(n)
-    lines = sorted({n[4] for n in doc['nodes'] if n[3] == 'platform' and n[4]})
-    return [doc['stations'][0], ' · '.join(names), doc['kind'], lines, bool(doc['edges']), len(doc['levels']), doc['stations']]
-
-
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -265,8 +170,6 @@ def main():
         print(f'no track shapes ({e}); platforms keep the station point', file=sys.stderr)
         tracks = {}
     here = os.path.dirname(os.path.abspath(__file__))
-    osm = load_osm(here)
-    print(f"OpenStreetMap shapes: {len(osm['elements']) if osm else 'none'}")
     try:
         specials = json.load(open(os.path.join(here, 'station-specials.json')))
     except FileNotFoundError:
@@ -278,12 +181,7 @@ def main():
             return ''
         return stop['parent_station'] or (stop_id if stop.get('location_type') == '1' else '')
 
-    try:
-        complexes = json.load(open(os.path.join(here, 'station-complexes.json')))
-    except FileNotFoundError:
-        complexes = []
-
-    # Stations joined by a pathway or an explicit named complex share one graph (union-find over station ids).
+    # Stations joined by a pathway share one graph (union-find over the stations each pathway touches).
     parent = {}
     def find(x):
         parent.setdefault(x, x)
@@ -296,30 +194,14 @@ def main():
         a, b = station(p['from_stop_id']), station(p['to_stop_id'])
         if a and b:
             parent[find(a)] = find(b)
-    for c in complexes:
-        members = [m for m in c.get('members', []) if m in stops]
-        for m in members[1:]:
-            parent[find(members[0])] = find(m)
     for p in pathways:
         a = station(p['from_stop_id'])
         if a:
             by_group[find(a)].append(p)
 
     index = {}
-    catalog = []
-    for c in complexes:
-        members = [m for m in c.get('members', []) if m in stops]
-        if members:
-            by_group.setdefault(find(members[0]), [])
-    for sid in stops:
-        if stops[sid].get('location_type') == '1' and find(sid) in parent:
-            by_group.setdefault(find(sid), [])
-
     for group, paths in sorted(by_group.items()):
-        members = sorted(({station(p['from_stop_id']) for p in paths} | {station(p['to_stop_id']) for p in paths} |
-                         {m for c in complexes if c.get('members') and find(c['members'][0]) == group for m in c.get('members', [])}) - {''})
-        if not members:
-            continue
+        members = sorted({station(p['from_stop_id']) for p in paths} | {station(p['to_stop_id']) for p in paths} - {''})
         node_ids, nodes, level_ids, level_rows, edges, used_specials = {}, [], {}, [], [], []
 
         def level_no(level_id):
@@ -367,30 +249,6 @@ def main():
             if p.get('is_bidirectional') == '1':
                 edges.append([b, a, mode, row[3], row[4], '', row[6]])
 
-        # A complex also contains the members' stops when they have no pathway rows (the usual surface-stop case).
-        member_stops = [sid for sid, stop in stops.items() if station(sid) in members]
-        for sid in member_stops:
-            node_no(sid)
-
-        # Connect complex members by a clearly derived street walk. OSM is retained on the document for the renderer;
-        # the graph edge remains a straight estimate when no connected OSM street route is available.
-        complex_def = next((c for c in complexes if set(c.get('members', [])) <= set(members)), None)
-        if complex_def and len(members) > 1:
-            representatives = {}
-            for member in members:
-                candidates = [i for i, n in enumerate(nodes) if n[8] == member and n[3] in ('platform', 'entrance')]
-                if candidates:
-                    representatives[member] = min(candidates, key=lambda i: (0 if nodes[i][3] == 'platform' else 1, i))
-            street_names = complex_def.get('street_names', [])
-            for pair_no, (a_member, b_member) in enumerate(zip(members, members[1:])):
-                if a_member not in representatives or b_member not in representatives:
-                    continue
-                a, b = representatives[a_member], representatives[b_member]
-                metres = haversine(nodes[a][6], nodes[a][7], nodes[b][6], nodes[b][7])
-                sign = street_names[pair_no] if pair_no < len(street_names) else 'Street walk'
-                edges.append([a, b, 'street', round(metres, 1), round(metres / 1.25, 1), sign, -1])
-                edges.append([b, a, 'street', round(metres, 1), round(metres / 1.25, 1), sign, -1])
-
         snapped = {}
         for i, n in enumerate(nodes):
             if n[3] == 'platform' and n[4] and n[6]:
@@ -398,17 +256,10 @@ def main():
                 if t:
                     snapped[str(i)] = t
         names = [stops[m]['stop_name'] for m in members if m in stops]
-        forced_kind = complex_def.get('kind') if complex_def else None
-        doc = {'id': group, 'stations': members, 'names': names, 'kind': forced_kind or station_kind(nodes, level_rows), 'levels': level_rows, 'nodes': nodes, 'edges': edges,
-               'specials': [{k: specials[i][k] for k in ('label', 'style', 'min_metres') if k in specials[i]} for i in used_specials],
+        doc = {'id': group, 'stations': members, 'names': names, 'kind': station_kind(nodes, level_rows), 'levels': level_rows, 'nodes': nodes, 'edges': edges,
+               'specials': [{k: specials[i][k] for k in ('label', 'style') if k in specials[i]} for i in used_specials],
                'tracks': snapped, 'source': 'MBTA GTFS levels.txt + pathways.txt; tracks derived from shapes.txt'}
-        lat0, lon0 = middle(nodes, (number(stops[members[0]].get('stop_lat')), number(stops[members[0]].get('stop_lon'))))
-        shapes = osm_for(osm, members, lat0, lon0)
-        if shapes:
-            doc['osm'] = shapes
-            doc['source'] += '; streets, track structure, platform outlines and buildings from OpenStreetMap'
         text = json.dumps(doc, separators=(',', ':'), ensure_ascii=False)
-        catalog.append(catalog_row(doc))
         for m in members:
             with open(os.path.join(out, f'{m}.json'), 'w', encoding='utf-8') as f:
                 f.write(text)
@@ -442,13 +293,7 @@ def main():
         doc = {'id': parent_id, 'stations': [parent_id], 'names': [stops[parent_id]['stop_name']], 'kind': station_kind(nodes, level_rows),
                'levels': level_rows, 'nodes': nodes, 'edges': [], 'specials': [], 'tracks': snapped,
                'source': 'MBTA GTFS stops.txt (no pathways); tracks derived from shapes.txt'}
-        lat0, lon0 = middle(nodes, (number(stops[parent_id].get('stop_lat')), number(stops[parent_id].get('stop_lon'))))
-        shapes = osm_for(osm, [parent_id], lat0, lon0)
-        if shapes:
-            doc['osm'] = shapes
-            doc['source'] += '; streets, track structure, platform outlines and buildings from OpenStreetMap'
         text = json.dumps(doc, separators=(',', ':'), ensure_ascii=False)
-        catalog.append(catalog_row(doc))
         with open(os.path.join(out, f'{parent_id}.json'), 'w', encoding='utf-8') as f:
             f.write(text)
         index[parent_id] = len(text)
@@ -456,8 +301,6 @@ def main():
     print(f'{surface} street-level stations with platforms only')
     with open(os.path.join(out, 'index.json'), 'w') as f:
         json.dump(sorted(index), f, separators=(',', ':'))
-    with open(os.path.join(out, 'catalog.json'), 'w', encoding='utf-8') as f:
-        json.dump(sorted(catalog, key=lambda r: r[1].lower()), f, separators=(',', ':'), ensure_ascii=False)
     total = sum(index.values())
     print(f'{len(index)} stations, {len(by_group)} graphs, {total // 1024} KiB in all, largest {max(index.values()) // 1024} KiB -> {out}')
 

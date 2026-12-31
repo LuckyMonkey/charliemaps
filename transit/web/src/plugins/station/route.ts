@@ -2,26 +2,18 @@
 // the MBTA's levels and pathways), the steps to read beside it, and a presentation layout: the route laid out left to
 // right, levels stacked by height. Pure functions; the walk card and the explorer (model.ts, explorer.tsx) draw from these.
 
-export type Mode = 'walk' | 'street' | 'stairs' | 'moving' | 'escalator' | 'elevator' | 'faregate' | 'exitgate';
+export type Mode = 'walk' | 'stairs' | 'moving' | 'escalator' | 'elevator' | 'faregate' | 'exitgate';
 export type StationNode = [id: string, name: string, level: number, kind: 'platform' | 'entrance' | 'node' | 'area', line: string, toward: string, lat: number, lon: number, station: string];
 export type StationEdge = [from: number, to: number, mode: Mode, metres: number, seconds: number, signs: string, special: number];
 export type StationData = {
   id: string; stations: string[]; names: string[];
   levels: [id: string, index: number, name: string][];
   nodes: StationNode[]; edges: StationEdge[];
-  specials: { label: string; style: string; min_metres?: number }[];
+  specials: { label: string; style: string }[];
   /** Platforms snapped onto their line's track (tools/build-stations.py): node# -> [lat, lon, east, south, rail]. */
   tracks?: Record<string, [number, number, number, number, [number, number][]]>;
   /** Below, above or at the street (tools/build-stations.py, from the platforms' level index). */
   kind?: 'under' | 'elevated' | 'surface';
-  /** OpenStreetMap around the station (tools/fetch-osm.py): track structure, platform outlines, station buildings, streets. */
-  osm?: {
-    tracks: [form: 'bridge' | 'embankment' | 'tunnel' | 'cutting' | 'ground', name: string, pts: [number, number][]][];
-    platforms: [covered: number, bus: number, name: string, pts: [number, number][]][];
-    buildings: [name: string, levels: number, pts: [number, number][]][];
-    streets: [name: string, pts: [number, number][]][];
-    credit: string;
-  };
 };
 
 /** The platform word a ride leg uses: 'Orange' -> 'Orange Line', 'Green-B' -> 'Green Line', 'CR-Haverhill' -> 'Commuter Rail'. */
@@ -126,7 +118,7 @@ export function specialsOnWalk(data: StationData, path: number[]): Map<number, n
 
 export function walkSteps(data: StationData, from: number, path: number[], layoutAt: number[]): Step[] {
   const first = data.nodes[from];
-  const steps: Step[] = [{ kind: 'start', text: `Walk from ${placeName(first)}${first[3] === 'platform' ? '' : ` (${levelOf(data, from)[2]})`}.`, at: 0 }];
+  const steps: Step[] = [{ kind: 'start', text: `Start at ${placeName(first)}${first[3] === 'platform' ? '' : ` (${levelOf(data, from)[2]})`}.`, at: 0 }];
   let gate = false, signed = '', special = -1;
   const lastNode = path.length ? data.edges[path[path.length - 1]][1] : from, goingTo = data.nodes[lastNode][4] || 'Bus';
   const named = specialsOnWalk(data, path), told = new Set<number>();
@@ -145,12 +137,10 @@ export function walkSteps(data: StationData, from: number, path: number[], layou
     }
     if (e[5] && e[5] !== signed && e[2] === 'walk') { signed = e[5]; const t = signText(e[5], goingTo); if (t) steps.push({ kind: 'signs', text: `Follow signs for ${t}.`, at }); }
   });
-  steps.push({ kind: 'arrive', text: `Walk to ${placeName(data.nodes[lastNode])}.`, at: 1 });
+  steps.push({ kind: 'arrive', text: `Arrive at ${placeName(data.nodes[lastNode])}.`, at: 1 });
   // the sign sentences repeat the destination; keep at most two of them
   let signs = 0;
-  const concise = steps.filter(s => s.kind !== 'signs' || ++signs <= 2);
-  if (concise.length <= 5) return concise;
-  return [concise[0], ...concise.slice(1, -1).filter(s => s.kind === 'level' || s.kind === 'special').slice(0, 3), concise[concise.length - 1]];
+  return steps.filter(s => s.kind !== 'signs' || ++signs <= 2);
 }
 
 export type LayoutPoint = { x: number; y: number; level: number; node: number };
