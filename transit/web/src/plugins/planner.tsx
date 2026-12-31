@@ -24,7 +24,7 @@ import popular from '../popular.json';
 import { quickPlaces, useAgain } from './quickplaces';
 import type { Used } from './quickplaces';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
-import { atFor, dateFor, dayLabel, whenFromUrl } from './when';
+import { atFor, dateFor, dayLabel, hourLabel, hoursFor, stepTime, whenFromUrl } from './when';
 import { GO, tripOpened } from './playtest';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
@@ -432,6 +432,25 @@ function PlaceSearch({ net, onPick, onLine }: { net: Network; onPick: (p: PlaceR
   </>;
 }
 
+const clockNow = () => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(nowS() * 1000)).map(x => [x.type, x.value]));
+  return `${p.hour}:${p.minute}`;
+};
+
+/** One tap for an hour. A real tester took longest over the time field (31 December). It opens at the hour you have. */
+function HourStrip({ hours, time, onPick }: { hours: string[]; time: string; onPick: (t: string) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const near = hours.findIndex(t => t.slice(0, 2) >= time.slice(0, 2));
+  useEffect(() => {
+    const el = box.current, chip = el?.children[Math.max(near, 0)] as HTMLElement | undefined;
+    if (el && chip) el.scrollLeft = chip.offsetLeft - el.offsetLeft - 40;
+  }, [near, hours.length]);
+  if (!hours.length) return null;
+  return <div className="cm-hours" role="group" aria-label="Hour" ref={box}>
+    {hours.map(t => <button key={t} type="button" className={`btn small${t === time ? ' primary' : ''}`} aria-pressed={t === time} onClick={() => onPick(t)}>{hourLabel(t)}</button>)}
+  </div>;
+}
+
 function WhenPicker({ when, onChange }: { when: When; onChange: (w: When) => void }) {
   const [end, setEnd] = useState('');
   useEffect(() => { getJson<{ end?: string }>('api/v1/feed').then(d => setEnd(d.end ? `${d.end.slice(0, 4)}-${d.end.slice(4, 6)}-${d.end.slice(6)}` : '')).catch(() => undefined); }, []);
@@ -457,7 +476,12 @@ function WhenPicker({ when, onChange }: { when: When; onChange: (w: When) => voi
       ))}
       {when.mode !== 'now' && (
         <div className="cm-when-picked">
-          <input type="time" value={when.time} onChange={e => onChange({ ...when, time: e.target.value })} aria-label="Time" />
+          <div className="cm-time-row">
+            <button type="button" className="btn small cm-quarter" aria-label="15 minutes earlier" disabled={!when.time} onClick={() => onChange({ ...when, time: stepTime(when.time, -1) })}>−15</button>
+            <input type="time" value={when.time} onChange={e => onChange({ ...when, time: e.target.value })} aria-label="Time" />
+            <button type="button" className="btn small cm-quarter" aria-label="15 minutes later" disabled={!when.time} onClick={() => onChange({ ...when, time: stepTime(when.time, 1) })}>+15</button>
+            <HourStrip hours={hoursFor((when.date || today) === today, clockNow())} time={when.time} onPick={time => onChange({ ...when, time })} />
+          </div>
           <div className="cm-day-strip" role="group" aria-label="Day">
             {dates.map((date, i) => <button key={date} type="button" className={`btn small${(when.date || today) === date ? ' primary' : ''}`} onClick={() => onChange({ ...when, date: date === today ? '' : date })}>
               {i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : (() => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short', day: 'numeric' }).formatToParts(new Date(atFor(date, '12:00') * 1000)).map(x => [x.type, x.value])); return `${p.weekday} ${p.day}`; })()}
