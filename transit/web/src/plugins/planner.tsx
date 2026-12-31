@@ -56,6 +56,11 @@ const nowS = () => Math.floor(Date.now() / 1000);
 const FACILITY = new Set(['ELEVATOR_CLOSURE', 'ESCALATOR_CLOSURE', 'ACCESS_ISSUE', 'FACILITY_ISSUE', 'PARKING_ISSUE', 'PARKING_CLOSURE', 'BIKE_ISSUE', 'STATION_ISSUE']);
 const isBus = (l: RideLeg) => vehicleWord(l) === 'bus';
 const dollars = (c: number) => `$${(c / 100).toFixed(2)}`;
+/** The same line with its price standing out: the first dollar amount is what people look for on a card. */
+function fareParts(f?: Fare) {
+  const line = fareLine(f), m = line ? /^\$[\d.]+/.exec(line) : null;
+  return m ? <><b>{m[0]}</b>{line!.slice(m[0].length)}</> : line;
+}
 /** The trip's fare from the MBTA's fare data (the API prices it); nothing at all from an API without fares. */
 function fareLine(f?: Fare) {
   if (!f) return null;
@@ -486,7 +491,7 @@ function ItineraryCard({ it, now, today, onOpen }: { net: Network; it: Itinerary
         <span className="cm-dur">{mins(it.duration)}</span>
       </span>
       <span className="cm-card-times">{clock(it.dep)} – {clock(it.arr)}{it.transfers ? ` · ${it.transfers} change${it.transfers > 1 ? 's' : ''}` : ' · direct'}</span>
-      {it.fare && <span className="cm-card-fare">{fareLine(it.fare)}</span>}
+      {it.fare && <span className="cm-card-fare">{fareParts(it.fare)}</span>}
       <span className="cm-card-legs">{it.legs.map((l, i) => <LegChip key={i} leg={l} />)}</span>
       {shuttle && <span className="cm-card-note">🚧 Shuttle bus{shuttle.replaces ? ` replaces the ${shuttle.replaces}` : ''}</span>}
     </button>

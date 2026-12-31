@@ -64,6 +64,7 @@ html .cm-card:focus-visible { box-shadow: var(--focus); }
 .cm-dur { font-size: 17px; font-weight: 700; }
 .cm-card-times { color: var(--ink-2); font-size: 15px; }
 .cm-card-fare, .cm-trip-fare { color: var(--ink-2); font-size: 14px; }
+.cm-card-fare b { color: var(--ink); font-size: 17px; font-weight: 700; }
 .cm-fare-breakdown { border-top: 1px solid var(--paper-3); padding: 8px 0; font-size: 14px; }
 .cm-fare-note { font-size: 13px; margin: 0; }
 .cm-card-legs { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
