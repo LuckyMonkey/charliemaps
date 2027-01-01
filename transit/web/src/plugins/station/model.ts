@@ -5,7 +5,8 @@
 // Where things are: entrances and platforms carry the MBTA's own coordinates; the hallways, stairs and landings between
 // them do not, so they are laid out between their neighbours (each one at the average of the places it connects,
 // repeated until it settles). Levels stack by the MBTA's level index, spread apart so each floor can be read.
-import type { StationData, StationNode } from './route';
+import { dropOffOnly, exitName, isBus, platformLabel, trackOf, type StationData, type StationNode } from './route.ts';
+export { platformLabel };
 
 /** x east, y up, z south; metres from the station's middle. */
 export type V3 = [number, number, number];
@@ -17,7 +18,11 @@ export type Seg = { a: V3; b: V3; stroke: string; width: number; kind: string; d
  *  derived = worked out from official data (a platform snapped onto its line's track); estimated = laid out between
  *  neighbours because the feed gives no position. */
 export type Provenance = 'official' | 'derived' | 'estimated';
-export type Mark = { at: V3; glyph: Glyph; label: string; kind: 'platform' | 'entrance' | 'elevator' | 'gate'; color: string; node: number };
+export type Mark = { at: V3; glyph: Glyph; label: string; kind: 'platform' | 'entrance' | 'elevator' | 'gate'; color: string; node: number;
+  /** Marks with one key that are not on the walk share one pin: the tracks of a terminal, the berths of a busway. */
+  group?: string; groupLabel?: string;
+  /** Shorter words for a crowded spot; an exit's number, drawn in its pin; the MBTA's number for an elevator. */
+  short?: string; no?: string; lift?: string };
 export type Glyph = 'elevator' | 'escalator' | 'stairs' | 'faregate' | 'entrance' | 'train' | 'exit';
 export type LevelInfo = { value: number; y: number; name: string; street: boolean; anchor: V3 };
 export type Model = { pos: V3[]; prov: Provenance[]; faces: Face[]; segs: Seg[]; marks: Mark[]; levels: LevelInfo[]; center: V3; radius: number; spacing: number };
@@ -26,9 +31,9 @@ export type TrackHints = Record<string, [number, number]>;
 
 export const LINE_COLOR: Record<string, string> = {
   'Red Line': '#da291c', 'Orange Line': '#ed8b00', 'Blue Line': '#003da5', 'Green Line': '#00843d',
-  'Mattapan Trolley': '#da291c', 'Silver Line': '#7c878e', 'Commuter Rail': '#80276c', Bus: '#ffc72c',
+  'Mattapan Line': '#da291c', 'Silver Line': '#7c878e', 'Commuter Rail': '#80276c', Bus: '#ffc72c',
 };
-const PLATFORM_LENGTH: Record<string, number> = { 'Commuter Rail': 200, 'Green Line': 70, 'Mattapan Trolley': 30, Bus: 24 };
+const PLATFORM_LENGTH: Record<string, number> = { 'Commuter Rail': 200, 'Green Line': 70, 'Mattapan Line': 30, Bus: 24 };
 
 // colours: docs/RUNBOOK-STATION-UI.md section 3 (change the runbook first)
 const FLOOR = '#ecebe7', FLOOR_LOW = '#e2e0da', WALL = '#d5d2ca', PLATFORM = '#f7f6f2', PLATFORM_SIDE = '#c9c6bd';
@@ -134,12 +139,6 @@ function trackSide(data: StationData, pos: V3[], i: number, perp: [number, numbe
   return shared % 2 ? -1 : 1;
 }
 
-/** Platform label words: 'Orange Line → Forest Hills'. */
-export function platformLabel(n: StationNode): string {
-  const toward = n[5] && !n[5].toLowerCase().startsWith((n[4] || '~').toLowerCase()) ? n[5] : '';
-  return `${n[4] || 'Bus'}${toward ? ` → ${toward}` : ''}`;
-}
-
 /** Build the dollhouse. `spread` stretches the gaps between floors (1 = default). */
 export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1): Model {
   const kind = data.kind ?? (data.nodes.some((n, i) => n[3] === 'platform' && levelValue(data, i) < 0) ? 'under'
@@ -155,14 +154,16 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   // platforms: a raised box, the track bed beside it, two rails, the line's colour along the edge
   const footprint: Map<number, [number, number][]> = new Map();
   const addFoot = (value: number, pts: [number, number][]) => { const list = footprint.get(value) ?? []; list.push(...pts); footprint.set(value, list); };
+  // a line's whole platform ('Commuter Rail') is not one more track beside its own: it is a place to pick, not to draw
+  const drawn = (n: StationNode, i: number) => n[3] === 'platform' && (isBus(n) || !!n[5] || !data.nodes.some((m, j) => j !== i && m[3] === 'platform' && m[4] === n[4] && m[8] === n[8] && m[5]));
   data.nodes.forEach((n, i) => {
-    if (n[3] !== 'platform') return;
+    if (!drawn(n, i)) return;
     const value = levelValue(data, i), y = levelY(value, spacing);
-    if (!n[4] || n[4] === 'Bus') {
+    if (isBus(n)) {
       // a bus berth: a kerb pad and its pin, no track, no canopy (clean lines)
       faces.push(...box(pos[i], [1, 0], 12, 3, y, y + 0.2, PLATFORM, PLATFORM_SIDE, 'berth'));
       addFoot(value, pad(pos[i][0], pos[i][2], 7));
-      marks.push({ at: [pos[i][0], y + 1, pos[i][2]], glyph: 'train', label: platformLabel(n), kind: 'platform', color: LINE_COLOR.Bus, node: i });
+      marks.push({ at: [pos[i][0], y + 1, pos[i][2]], glyph: 'train', label: platformLabel(n), kind: 'platform', color: LINE_COLOR.Bus, node: i, group: `bus ${n[8]} ${value}`, groupLabel: 'Buses' });
       return;
     }
     const dir = trackDirection(data, pos, i, hints), perp: [number, number] = [-dir[1], dir[0]];
@@ -220,7 +221,8 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     }
     for (const s of [-1, 1]) for (const t of [-wid / 2 - 0.5, wid / 2 + 0.5]) { const q = at(c, s, t, y); addFoot(value, [[q[0], q[2]]]); }
     for (const s of [-1, 1]) for (const t of [-1.6, 1.6]) { const q = at(bed, s, t, y); addFoot(value, [[q[0], q[2]]]); }
-    marks.push({ at: [c[0], y + 1.5, c[2]], glyph: 'train', label: platformLabel(n), kind: 'platform', color, node: i });
+    if (!dropOffOnly(n)) marks.push({ at: [c[0], y + 1.5, c[2]], glyph: 'train', label: platformLabel(n), kind: 'platform', color, node: i,
+      ...(n[4] === 'Commuter Rail' && trackOf(n) ? { group: `rail ${n[8]}`, groupLabel: 'Commuter Rail' } : {}) });
   });
 
   // every node marks out its floor
@@ -228,7 +230,8 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   const values = [...footprint.keys()].sort((a, b) => b - a);
   const nameOf = (value: number) => {
     const names = data.levels.filter(l => l[1] === value).map(l => l[2]);
-    return names.find(x => !/^on street$/i.test(x)) ?? names[0] ?? '';
+    const inside = names.find(x => !/^(on )?street$/i.test(x));
+    return inside ? names.some(x => /^(on )?street$/i.test(x)) ? `${inside} and street` : inside : names[0] ?? '';
   };
   const levels: LevelInfo[] = [];
   const all = [...footprint.values()].flat();
@@ -265,11 +268,11 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     if (n[3] !== 'entrance') return;
     const y = levelY(levelValue(data, i), spacing);
     faces.push(...box(pos[i], [1, 0], 3, 3, y, y + 2.6, HOUSE, WALL, 'house'));
-    marks.push({ at: [pos[i][0], y + 4, pos[i][2]], glyph: 'entrance', label: n[1], kind: 'entrance', color: '#1d1d1b', node: i });
+    marks.push({ at: [pos[i][0], y + 4, pos[i][2]], glyph: 'entrance', label: exitName(n).text, short: exitName(n).text.split(/, | \(/)[0], no: exitName(n).no, kind: 'entrance', color: '#1d1d1b', node: i });
   });
 
   // between floors: stairs and escalators as sloped ramps, elevators as glass shafts; on a floor, the hallways
-  const seen = new Set<string>(), shafts: { x: number; z: number; y0: number; y1: number; node: number }[] = [];
+  const seen = new Set<string>(), shafts: { x: number; z: number; y0: number; y1: number; node: number; lift: string }[] = [];
   const gates: V3[] = [];
   data.edges.forEach(e => {
     const k = key(e[0], e[1]);
@@ -295,7 +298,7 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
     if (e[2] === 'elevator') {
       const x = (a[0] + b[0]) / 2, z = (a[2] + b[2]) / 2, y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
       const same = shafts.find(s => Math.hypot(s.x - x, s.z - z) < 4);
-      if (same) { same.y0 = Math.min(same.y0, y0); same.y1 = Math.max(same.y1, y1); } else shafts.push({ x, z, y0, y1, node: e[0] });
+      if (same) { same.y0 = Math.min(same.y0, y0); same.y1 = Math.max(same.y1, y1); } else shafts.push({ x, z, y0, y1, node: e[0], lift: String(e[7] ?? '') });
       return;
     }
     // a ramp from a to b, 1.8 m wide, across the direction of travel
@@ -309,7 +312,7 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   });
   for (const s of shafts) {
     faces.push(...box([s.x, 0, s.z], [1, 0], 2.4, 2.4, s.y0, s.y1 + 2.4, SHAFT, SHAFT, 'shaft').map(f => ({ ...f, opacity: 0.55 })));
-    marks.push({ at: [s.x, s.y1 + 3.5, s.z], glyph: 'elevator', label: '', kind: 'elevator', color: '#1d1d1b', node: s.node });
+    marks.push({ at: [s.x, s.y1 + 3.5, s.z], glyph: 'elevator', label: '', kind: 'elevator', color: '#1d1d1b', node: s.node, lift: s.lift });
   }
   for (const g of gates) marks.push({ at: [g[0], g[1] + 2.5, g[2]], glyph: 'faregate', label: '', kind: 'gate', color: '#1d1d1b', node: -1 });
 

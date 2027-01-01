@@ -7,7 +7,8 @@ Usage: build-stations.py MBTA_GTFS.zip|gtfs_dir [out_dir]   (default out_dir: ..
 Writes one small JSON file per station (<parent_station>.json, fetched only when a station view opens) and index.json
 (the station ids that have one). Stations joined by a pathway (Park Street and Downtown Crossing, by the Winter St
 concourse) share one graph: each of their files holds both. Specials (docs/STATIONS.md: State's rainbow hallway, ...)
-come from tools/station-specials.json and are attached to the pathways they name.
+come from tools/station-specials.json and are attached to the pathways they name ("match", on the pathway's name and stops),
+or to the pathway that joins two stations ("joins": the label then names the station you come out at).
 
 Tracks (derived, not surveyed): each rail platform is snapped onto its own line's track centreline (shapes.txt of a
 typical trip for that line and direction: route_patterns.txt -> trips.txt -> shapes.txt) where it passes the station,
@@ -17,8 +18,10 @@ platform of a station at one point, so without this they all coincide. The explo
 File shape (arrays, to keep files small):
   levels: [[level_id, index, name]]
   nodes:  [[stop_id, name, level#, kind, line, toward, lat, lon, station_id]]   kind: platform|entrance|node|area
-  edges:  [[from#, to#, mode, metres, seconds, signposted_as, special#]]       mode: walk|stairs|moving|escalator|
+  edges:  [[from#, to#, mode, metres, seconds, signposted_as, special#, extra]]  mode: walk|stairs|moving|escalator|
                                                                                  elevator|faregate|exitgate
+          extra (only when there is one): on stairs the number of steps (up +, down -); on an elevator or escalator the
+          MBTA's own number for it, as on its sign and in the outage alerts ("804")
   tracks: {node#: [lat, lon, east, south, [[lat, lon], ...]]}   snapped spot, unit heading, rail nearby (platforms)
   kind:   under | elevated | surface    from the platforms' level index (below, above, at the street)
 
@@ -34,6 +37,7 @@ KINDS = {'0': 'platform', '2': 'entrance', '3': 'node', '4': 'area'}
 # metre of slope; an elevator is mostly waiting.
 PACE = {'walk': 1.25, 'moving': 1.6, 'stairs': 0.55, 'escalator': 0.7, 'faregate': 1.0, 'exitgate': 1.0}
 ELEVATOR_S = 45
+STEP_S = 0.6
 SNAP_M = 250      # a platform's track must pass this close to the station's point
 RAIL_M = 170      # rail kept either side of the snapped spot
 
@@ -57,6 +61,8 @@ def line_of(stop):
     parts = [p.strip() for p in (stop.get('stop_desc') or '').split(' - ')]
     line = parts[1] if len(parts) >= 3 else ''
     toward = stop.get('platform_name') or (parts[2] if len(parts) >= 3 else '')
+    if not line and toward in RAIL_WORDS:          # 'North Station - Commuter Rail': the line, before a track is posted
+        return toward, ''
     return line, toward
 
 
@@ -67,7 +73,7 @@ def line_word(route_id, route_type, long_name):
     if route_id.startswith('Green'):
         return 'Green Line'
     if route_id == 'Mattapan':
-        return 'Mattapan Trolley'
+        return 'Mattapan Line'
     if route_id in ('Red', 'Orange', 'Blue'):
         return f'{route_id} Line'
     if long_name.startswith('Silver Line'):
@@ -142,7 +148,7 @@ def snap(lat, lon, line, toward, tracks):
     return [*back(sx, sz), round((x1 - x0) / l, 4), round((z1 - z0) / l, 4), [back(x, z) for x, z in rail]]
 
 
-RAIL_WORDS = {'Red Line', 'Orange Line', 'Blue Line', 'Green Line', 'Mattapan Trolley', 'Commuter Rail', 'Silver Line'}
+RAIL_WORDS = {'Red Line', 'Orange Line', 'Blue Line', 'Green Line', 'Mattapan Line', 'Commuter Rail', 'Silver Line'}
 
 
 def station_kind(nodes, level_rows):
@@ -199,6 +205,13 @@ def main():
         if a:
             by_group[find(a)].append(p)
 
+    # A stop the feed gives no floor is on the floor of the place a level walk joins it to.
+    beside = {}
+    for p in pathways:
+        a, b = stops.get(p['from_stop_id'], {}), stops.get(p['to_stop_id'], {})
+        if p['pathway_mode'] == '1' and a and b and not a.get('level_id') and b.get('level_id'):
+            beside.setdefault(p['from_stop_id'], b['level_id'])
+
     index = {}
     for group, paths in sorted(by_group.items()):
         members = sorted({station(p['from_stop_id']) for p in paths} | {station(p['to_stop_id']) for p in paths} - {''})
@@ -219,19 +232,26 @@ def main():
             line, toward = line_of(stop) if kind == 'platform' else ('', '')
             name = stop['stop_name'] if kind != 'node' else (stop.get('stop_desc') or stop['stop_name']).split(' - ', 1)[-1]
             node_ids[stop_id] = len(nodes)
-            nodes.append([stop_id, name, level_no(stop.get('level_id') or ''), kind, line, toward,
+            nodes.append([stop_id, name, level_no(stop.get('level_id') or beside.get(stop_id, '')), kind, line, toward,
                           round(number(stop.get('stop_lat')), 6), round(number(stop.get('stop_lon')), 6), station(stop_id)])
             return node_ids[stop_id]
 
         def special_for(p, a_station):
             text = f"{p.get('pathway_name', '')} {p['from_stop_id']} {p['to_stop_id']}".lower()
             for k, s in enumerate(specials):
+                if 'joins' in s:
+                    if s['joins'] == [a_station, station(p['to_stop_id'])]:
+                        return used(k)
+                    continue
                 long_enough = number(p['length']) >= s.get('min_metres', 0)
                 if s['station'] in (a_station, station(p['to_stop_id'])) and long_enough and any(m.lower() in text for m in s['match']):
-                    if k not in used_specials:
-                        used_specials.append(k)
-                    return used_specials.index(k)
+                    return used(k)
             return -1
+
+        def used(k):
+            if k not in used_specials:
+                used_specials.append(k)
+            return used_specials.index(k)
 
         for p in paths:
             if p['from_stop_id'] not in stops or p['to_stop_id'] not in stops:
@@ -241,13 +261,16 @@ def main():
             seconds = number(p['traversal_time'], -1)
             if seconds < 0:
                 seconds = ELEVATOR_S if mode == 'elevator' else (metres / PACE.get(mode, 1.25) if metres else 8)
-            if mode == 'stairs' and number(p['stair_count']) and not number(p['traversal_time']):
-                seconds = max(seconds, number(p['stair_count']) * 0.6)
+            flight = int(number(p['stair_count'])) if mode == 'stairs' else 0          # the feed counts down as negative
+            if flight and not number(p['traversal_time']):
+                seconds = max(seconds if metres else 0, abs(flight) * STEP_S)
+            extra = flight or (p.get('facility_id') if mode in ('elevator', 'escalator') else '')
             a, b = node_no(p['from_stop_id']), node_no(p['to_stop_id'])
             row = [a, b, mode, round(metres, 1), round(seconds, 1), p.get('signposted_as') or '', special_for(p, station(p['from_stop_id']))]
-            edges.append(row)
+            edges.append(row + [extra] if extra else row)
             if p.get('is_bidirectional') == '1':
-                edges.append([b, a, mode, row[3], row[4], '', row[6]])
+                back = [b, a, mode, row[3], row[4], p.get('reversed_signposted_as') or '', row[6]]
+                edges.append(back + [-flight if flight else extra] if extra else back)
 
         snapped = {}
         for i, n in enumerate(nodes):
@@ -274,6 +297,8 @@ def main():
         if parent_id in index or parent_id not in stops:
             continue
         rail = [k for k in kids if line_of(k)[0] in RAIL_WORDS]
+        # a line's whole platform ('Commuter Rail') is left out where its tracks are listed
+        rail = [k for k in rail if line_of(k)[1] or not any(line_of(j)[1] and line_of(j)[0] == line_of(k)[0] for j in rail)]
         if not rail:
             continue
         level_ids, level_rows, nodes, snapped = {}, [], [], {}
