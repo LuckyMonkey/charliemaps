@@ -360,8 +360,9 @@ function distanceM(a: Place, b: Place) {
 }
 
 function candidates(p: Place) {
-  return load().stations.map((_s, i) => place(i)).map(s => ({ s, d: distanceM(p, s) }))
-    .filter(x => x.d <= 800).sort((a, b) => a.d - b.d).slice(0, 12)
+  const near = load().stations.map((_s, i) => place(i)).map(s => ({ s, d: distanceM(p, s) })).filter(x => x.d <= 1600).sort((a, b) => a.d - b.d);
+  const close = near.filter(x => x.d <= 800);
+  return (close.length ? close.slice(0, 12) : near.slice(0, 3))   // nothing close (Castle Island): the nearest few, with the longer walk shown
     .map(x => ({ ...x, walk: Math.ceil(x.d * 1.25 / 1.3) }));
 }
 

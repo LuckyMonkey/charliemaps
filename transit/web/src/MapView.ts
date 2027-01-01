@@ -300,7 +300,7 @@ export class MapView {
     const c = this.canvas.getBoundingClientRect();
     const r = panel.getBoundingClientRect();
     if (r.width < c.width * 0.6) out.left = Math.max(0, r.right - c.left);
-    else out.bottom = Math.max(0, c.bottom - r.top);
+    else out.bottom = Math.min(c.height * 0.6, Math.max(0, c.bottom - r.top));   // a sheet still being laid out can be taller than the map
     return out;
   }
 

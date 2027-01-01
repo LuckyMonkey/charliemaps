@@ -42,12 +42,12 @@ export function findLandmarks(q: string, limit = 4): Landmark[] {
   return keys.map(k => ({ m: k.m, score: k.name === n ? 4 : k.name.startsWith(n) ? 3 : words.every(w => k.name.split(' ').some(x => x.startsWith(w))) ? 2 : words.every(w => k.all.some(x => x.startsWith(w))) ? 1 : 0 }))
     .filter(k => k.score).sort((a, b) => b.score - a.score || a.m.rank - b.m.rank).slice(0, limit).map(k => k.m);
 }
-/** Stations stay first when they answer the question ("park" is Park Street); a place goes first when only it does ("fenway park"). */
+/** Stations stay first when they answer the question ("park" is Park Street); a place follows at once when its name does too ("fenway"). */
 export function withLandmarks<T extends { name: string }>(q: string, found: T[], marks: T[]): T[] {
   if (!marks.length) return found;
   const n = plain(q);
   const head = found.filter(r => plain(r.name).startsWith(n)).slice(0, 2);
-  if (head.some(r => plain(r.name) === n) || !marks.some(r => plain(r.name).startsWith(n))) head.push(...found.filter(r => !head.includes(r)).slice(0, Math.max(0, 2 - head.length)));
+  if (!marks.some(r => plain(r.name).startsWith(n))) head.push(...found.filter(r => !head.includes(r)).slice(0, Math.max(0, 2 - head.length)));
   return [...head, ...marks, ...found.filter(r => !head.includes(r))];
 }
 

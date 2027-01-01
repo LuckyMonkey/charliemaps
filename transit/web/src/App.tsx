@@ -250,7 +250,8 @@ export default function App() {
     const mark = landmark(id), m = mapRef.current;
     if (!mark || !net) return;
     update({ place: id, station: null, line: null });
-    if (fly && m) { const [x, y] = project(net, mark.lat, mark.lon); m.fit([x - 400, y - 400, x + 400, y + 400], true, Math.max(m.view.scale, 0.14)); }
+    // after the sheet has come up, so the place lands in the part of the map that is still free
+    if (fly && m) setTimeout(() => { const [x, y] = project(net, mark.lat, mark.lon); mapRef.current?.fit([x - 400, y - 400, x + 400, y + 400], true, Math.max(m.view.scale, 0.14)); }, 260);
   }, [net, update]);
   const pickPlace = useCallback((k: 'a' | 'b', mark: Landmark) => {
     setMapTarget(null); setSheet('half'); setPanelOpen(true);
@@ -286,7 +287,7 @@ export default function App() {
     (window as unknown as { charlieMap: MapView }).charlieMap = m;
     if (!initial.current?.view) {
       const st = selRef.current.station ? net.stationById.get(selRef.current.station) : null;
-      if (st) m.flyTo({ cx: st.sx, cy: st.sy, scale: st.rank === 4 ? 0.9 : 0.12 }, false);
+      if (st) m.fit([st.sx - 100, st.sy - 100, st.sx + 100, st.sy + 100], false, st.rank === 4 ? 0.9 : 0.12);   // above the sheet, not under it
       const mark = landmark(selRef.current.place);
       if (mark) { const [x, y] = project(net, mark.lat, mark.lon); m.fit([x - 400, y - 400, x + 400, y + 400], false, 0.2); }
     }
@@ -638,7 +639,7 @@ function BarSearch({ onChoose, next }: { onChoose: (r: Result) => void; next: 'A
   if (!host) return null;
   return createPortal(<form className="fsearch cm-fsearch" role="search" onSubmit={e => { e.preventDefault(); if (results[active]) go(results[active]); }}>
     <span className="fsearch-icon" aria-hidden="true">🔍</span>
-    <input ref={input} type="search" value={q} placeholder={narrow() ? 'Find a station, stop or route' : `Find a station, stop or route (picks ${next})`} aria-label="Find a station, stop or route"
+    <input ref={input} type="search" value={q} placeholder={narrow() ? 'Find a place' : `Find a station, stop or route (picks ${next})`} aria-label="Find a station, stop, route or place to visit"
       autoComplete="off" role="combobox" aria-expanded={open && results.length > 0} aria-autocomplete="list"
       onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 150)}
       onChange={e => { setQ(e.target.value); setOpen(true); }}

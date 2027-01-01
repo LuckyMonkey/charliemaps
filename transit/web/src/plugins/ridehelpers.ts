@@ -1,5 +1,6 @@
 import type { Line, Network } from '../data';
 import type { RideLeg } from './planner';
+import { inkOn } from '../ink.ts';
 
 type Pill = { key: string; label: string; bg: string; ink: string };
 /** Connections the way the car's screen lists them: bus numbers, commuter rail lines by name, other lines by name. */
@@ -18,7 +19,7 @@ export function connections(net: Network, stopId: string, leg: RideLeg): Pill[] 
     out.push({
       key: fam, order: bus ? 0 : l.mode === 'silver' ? 1 : l.mode === 'rail' ? 3 : l.mode === 'ferry' ? 4 : 2,
       label: bus ? l.short || l.name : l.mode === 'rail' ? l.name.replace(/ Line$/, '') : l.mode === 'subway' && l.group ? (l.groupName || l.name) : l.short && l.mode === 'silver' ? l.short : l.name,
-      bg: bus ? '#FFC72C' : l.mode === 'silver' ? '#7C878E' : l.mode === 'rail' ? '#80276C' : l.color, ink: bus ? '#000' : l.mode === 'rail' ? '#fff' : l.text || '#fff',
+      bg: bus ? '#FFC72C' : l.mode === 'silver' ? '#7C878E' : l.mode === 'rail' ? '#80276C' : l.color, ink: bus ? '#000' : l.mode === 'silver' ? inkOn('#7C878E') : l.mode === 'rail' ? '#fff' : l.text || '#fff',
     });
   }
   return out.sort((a, b) => a.order - b.order || a.label.localeCompare(b.label, undefined, { numeric: true }));
