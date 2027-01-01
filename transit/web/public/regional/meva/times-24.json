@@ -1,0 +1,1 @@
+{"format":1,"id":"meva","route":24,"patterns":[{"to":"BEACON STREET SPECIAL","stops":[525,526,527,528,529,530]},{"to":"BEACON STREET SPECIAL","stops":[531,532,528,525,526,527]}],"profiles":[[0,5,5,2,3,5],[0,5,2,3,5,5]],"trips":[0,0,425,0,1,0,930,1]}

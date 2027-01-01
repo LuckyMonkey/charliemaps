@@ -1,4 +1,5 @@
 import { linesNear } from './mapCandidates';
+import { overlay, watchOverlay, type OverlayHit } from './mapOverlay';
 // Rendering layers and caching are described in docs/MAP_RENDERING.md.
 import type { Basemap, Layer, Line, Network, Station } from './data';
 import { layerOf, project } from './data';
@@ -11,7 +12,7 @@ export type Vehicle = {
   bearing: number | null; status: string; station: string | null; ts: number; x: number; y: number;
   source?: 'scheduled' | 'predicted' | 'gps'; delay?: number | null; added?: boolean;
 };
-export type Hit = { kind: 'station'; station: Station } | { kind: 'line'; line: Line } | { kind: 'vehicle'; vehicle: Vehicle } | { kind: 'landmark'; mark: Landmark } | null;
+export type Hit = { kind: 'station'; station: Station } | { kind: 'line'; line: Line } | { kind: 'vehicle'; vehicle: Vehicle } | { kind: 'landmark'; mark: Landmark } | OverlayHit | null;
 /** A ride or walk drawn on the map: points in world metres. */
 export type Trace = { color: string; walk: boolean; pts: Float32Array };
 export type Pin = { label: 'A' | 'B'; x: number; y: number };
@@ -107,6 +108,9 @@ export class MapView {
   private lastMarks: { m: Landmark; x: number; y: number; ox: number; oy: number; label: { dx: number; dy: number; align: CanvasTextAlign } | null }[] = [];
   /** The Silver Line's stops at the terminals show from further out than other street stops. */
   private airportStops = new Set(LOGAN.terminals.flatMap(t => t.stops));
+  /** Boxes taken by the last labels, for the overlay's own. */
+  private placed: number[][] = [];
+  private unwatch: () => void;
 
   constructor(canvas: HTMLCanvasElement, net: Network, cb: Callbacks, initial?: View) {
     this.canvas = canvas;
@@ -139,6 +143,8 @@ export class MapView {
     }
     this.geometry = { lines: net.lines.map(l => ({ index: l.index, mode: l.mode, color: l.color, frequent: l.frequent, paths: l.paths })), land: [], water: [], airport: airportShapes(net) };
     this.marks = LANDMARKS.map(m => { const [x, y] = project(net, m.lat, m.lon); return { m, x, y }; });
+    this.geometry.far = overlay()?.far ?? null;
+    this.unwatch = watchOverlay(() => this.overlayChanged());
     this.startWorker();
     this.view = initial ?? { cx: 0, cy: 0, scale: 0.04 };
     this.resizeObs = new ResizeObserver(() => this.resize());
@@ -154,6 +160,7 @@ export class MapView {
     clearTimeout(this.restTimer);
     this.cb.onMotion?.(false);
     this.resizeObs.disconnect();
+    this.unwatch();
     this.worker?.terminate();
   }
 
@@ -192,9 +199,19 @@ export class MapView {
     this.invalidate();
   }
 
+  /** Another layer came, went or changed (mapOverlay.ts): a repaint, and the land further out only when that changed. */
+  private overlayChanged() {
+    const far = overlay()?.far ?? null;
+    if (far !== (this.geometry.far ?? null)) { this.geometry = { ...this.geometry, far }; this.sendGeometry(); }
+    this.invalidate();
+  }
+
   setBasemap(base: Basemap | null) {
     this.hasBase = !!base;
     this.geometry = { ...this.geometry, land: base?.land ?? [], water: base?.water ?? [] };
+    this.sendGeometry();
+  }
+  private sendGeometry() {
     if (this.worker) { this.workerReady = false; this.inFlight = null; this.worker.postMessage({ type: 'init', geometry: this.geometry }); }
     else this.painter = new StaticPainter(this.geometry);
     this.invalidateStatic();
@@ -210,9 +227,11 @@ export class MapView {
   // ---- camera ---------------------------------------------------------------------------------
   private key(x: number, y: number) { return `${Math.floor(x / this.cell)},${Math.floor(y / this.cell)}`; }
 
+  private get minScale() { return overlay() ? 0.0008 : MIN_SCALE; }
   private clamp(v: View): View {
-    const [x0, y0, x1, y1] = this.net.bounds;
-    const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, v.scale));
+    const o = overlay()?.box, b = this.net.bounds;
+    const [x0, y0, x1, y1] = o ? [Math.min(o[0], b[0]), Math.min(o[1], b[1]), Math.max(o[2], b[2]), Math.max(o[3], b[3])] : b;
+    const scale = Math.max(this.minScale, Math.min(MAX_SCALE, v.scale));
     const pad = 4000;
     return { scale, cx: Math.max(x0 - pad, Math.min(x1 + pad, v.cx)), cy: Math.max(y0 - pad, Math.min(y1 + pad, v.cy)) };
   }
@@ -246,7 +265,7 @@ export class MapView {
 
   zoomAt(factor: number, px = this.w / 2, py = this.h / 2) {
     const [wx, wy] = this.toWorld(px, py);
-    const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, this.view.scale * factor));
+    const scale = Math.max(this.minScale, Math.min(MAX_SCALE, this.view.scale * factor));
     this.setView({ scale, cx: wx - (px - this.w / 2) / scale, cy: wy - (py - this.h / 2) / scale });
   }
 
@@ -264,6 +283,9 @@ export class MapView {
     const offY = (panel.top - panel.bottom) / 2 / scale;
     this.flyTo({ cx: (x0 + x1) / 2 - offX, cy: (y0 + y1) / 2 - offY, scale }, animate);
   }
+
+  /** The map's size on screen and what the panel covers of it. */
+  room() { return { w: this.w, h: this.h, ...this.panelInset() }; }
 
   fitCore(animate = true) {
     const rapid = this.net.lines.filter(l => l.mode === 'subway' || l.mode === 'mattapan');
@@ -373,7 +395,8 @@ export class MapView {
       this.dragStart = null;
       if (start && !start.moved && e.type === 'pointerup') {
         this.rest();
-        this.cb.onPick(this.hitTestAll(e.offsetX, e.offsetY, e.pointerType === 'touch' ? 18 : 10), e.offsetX, e.offsetY);
+        const near = e.pointerType === 'touch' ? 18 : 10;
+        this.cb.onPick([...this.hitTestAll(e.offsetX, e.offsetY, near), ...(overlay()?.hits(...this.toWorld(e.offsetX, e.offsetY), near, this.view.scale) ?? [])], e.offsetX, e.offsetY);
       } else if (start?.moved && performance.now() - this.velocity.t < 60) {
         this.glide();
       }
@@ -553,6 +576,12 @@ export class MapView {
     }
 
     const s = view.scale;
+    const other = overlay();
+    if (other) {
+      ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (this.w / 2 - view.cx * s), dpr * (this.h / 2 - view.cy * s));
+      other.draw(ctx, this.viewportBox(20), s);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
     const z = Math.log2(s / 0.01);
     const lod = s < 0.012 ? 2 : s < 0.06 ? 1 : 0;
     const lerp = (a: number, b: number, from: number, to: number) => a + (b - a) * Math.max(0, Math.min(1, (z - from) / (to - from)));
@@ -581,6 +610,7 @@ export class MapView {
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.drawStations(z, moving);
+    if (other && !this.selectedLine && !this.traces.length) other.labels(ctx, (x, y) => this.toScreen(x, y), this.viewportBox(0), s, moving ? null : this.placed);
     if (this.layers.has('live')) this.drawVehicles(z);
     this.drawPins();
     this.drawPeople();
@@ -840,6 +870,7 @@ export class MapView {
     }
     ctx.globalAlpha = 1;
     this.placeMarks(placed, z);
+    this.placed = placed;
     this.lastLabels = out;
     this.lastLabelScale = this.view.scale;
   }
@@ -966,7 +997,7 @@ function addPolyline(p: Path2D, pts: Float32Array) {
 
 function hitKey(h: Hit) {
   if (!h) return '';
-  return h.kind === 'station' ? `s${h.station.index}` : h.kind === 'line' ? `l${h.line.index}` : h.kind === 'landmark' ? `m${h.mark.id}` : `v${h.vehicle.id}`;
+  return h.kind === 'station' ? `s${h.station.index}` : h.kind === 'line' ? `l${h.line.index}` : h.kind === 'other' ? `o${h.id}` : h.kind === 'landmark' ? `m${h.mark.id}` : `v${h.vehicle.id}`;
 }
 
 /** The piece of a line's track between two points (for drawing an itinerary leg on its real shape). */

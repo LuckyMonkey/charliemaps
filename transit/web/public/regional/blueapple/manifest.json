@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "blueapple",
+  "name": "Blue Apple Bus",
+  "short": "Blue Apple",
+  "kind": "intercity",
+  "color": "#006fc9",
+  "covers": "Mansfield and Riverside to Logan Airport",
+  "site": "https://www.blueapplebus.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/blueapplebus-ma-us/blueapplebus-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "No licence stated",
+    "url": "",
+    "credit": "Places from the company's published stop list",
+    "stated": false
+  },
+  "data": {
+    "version": "ed7b308bed",
+    "built": "20261231",
+    "times": false,
+    "from": null,
+    "to": null,
+    "shapes": "feed",
+    "routes": 1,
+    "stops": 7,
+    "mapBytes": 7126,
+    "bytes": 7126,
+    "box": [
+      42.03263,
+      -71.25438,
+      42.36982,
+      -71.01811
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "cata",
+  "name": "Cape Ann Transportation Authority",
+  "short": "CATA",
+  "kind": "local",
+  "color": "#0e6f8c",
+  "covers": "Gloucester, Rockport and nearby towns",
+  "site": "https://canntran.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/capeann-ma-us/capeann-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "a675f3383c",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270301",
+    "shapes": "feed",
+    "routes": 10,
+    "stops": 116,
+    "mapBytes": 26747,
+    "bytes": 31925,
+    "box": [
+      42.53949,
+      -70.94378,
+      42.68664,
+      -70.60068
+    ]
+  }
+}

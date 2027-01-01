@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "wests",
+  "name": "West's Transportation",
+  "short": "West's",
+  "kind": "intercity",
+  "color": "#b00000",
+  "covers": "Calais, Machias and Ellsworth to Bangor",
+  "site": "http://westbusservice.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "http://westbusservice.com/west_gtfs.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "No licence stated",
+    "url": "",
+    "credit": "Places from the company's published stop list",
+    "stated": false
+  },
+  "data": {
+    "version": "e66b96a548",
+    "built": "20261231",
+    "times": false,
+    "from": null,
+    "to": null,
+    "shapes": "feed",
+    "routes": 6,
+    "stops": 28,
+    "mapBytes": 21235,
+    "bytes": 21235,
+    "box": [
+      44.39456,
+      -68.81786,
+      45.18855,
+      -66.98336
+    ]
+  }
+}

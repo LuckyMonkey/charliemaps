@@ -13,6 +13,8 @@ minutes. Too late costs them the bus.
 | The MBTA does not see this trip (`?` on a board) | Due soon or already due, and missing from the data while other buses on its route are in it | `unseen` |
 | Cancelled | Never offered in a plan; named on the board | `cancelled` |
 
+Buses of other companies (REGIONAL.md) have no live times here: every time has the `*`, and the stop's card says "Timetable only".
+
 Live data older than 3 minutes is not used for a new answer. A trip that is already open keeps the last live times for up to
 10 minutes, with their age, because they are still better than the timetable.
 

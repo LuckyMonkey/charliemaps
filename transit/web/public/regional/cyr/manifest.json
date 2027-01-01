@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "cyr",
+  "name": "Cyr Bus Line",
+  "short": "Cyr",
+  "kind": "intercity",
+  "color": "#6a4a8c",
+  "covers": "Bangor to Houlton, Presque Isle and Caribou",
+  "site": "https://johntcyrandsons.com/daily-service",
+  "source": {
+    "name": "MaineDOT transit plan 2024 and the company's daily service page",
+    "url": "https://www.maine.gov/mdot/transit/docs/lcp/2024/Cyr%20Bus%20Lines.pdf",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "Drawn by hand from the company's own pages",
+    "url": "",
+    "credit": "Towns from MaineDOT's transit plan",
+    "stated": false
+  },
+  "data": {
+    "version": "59ed2c0667",
+    "built": "20261231",
+    "times": false,
+    "from": null,
+    "to": null,
+    "shapes": "simplified",
+    "routes": 1,
+    "stops": 9,
+    "mapBytes": 587,
+    "bytes": 587,
+    "box": [
+      44.8162,
+      -68.8083,
+      46.8606,
+      -67.8403
+    ]
+  }
+}

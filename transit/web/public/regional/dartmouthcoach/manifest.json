@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "dartmouthcoach",
+  "name": "Dartmouth Coach",
+  "short": "Dartmouth Coach",
+  "kind": "intercity",
+  "color": "#00693e",
+  "covers": "Hanover, Lebanon and New London to Boston, Logan Airport and New York",
+  "site": "https://dartmouthcoach.com/bus-routes/",
+  "source": {
+    "name": "Dartmouth Coach route and stop pages",
+    "url": "https://dartmouthcoach.com/find-your-stop/",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "Drawn by hand from the company's own pages",
+    "url": "",
+    "credit": "Stops and towns from Dartmouth Coach's pages",
+    "stated": false
+  },
+  "data": {
+    "version": "9aa5589647",
+    "built": "20261231",
+    "times": false,
+    "from": null,
+    "to": null,
+    "shapes": "simplified",
+    "routes": 2,
+    "stops": 6,
+    "mapBytes": 912,
+    "bytes": 912,
+    "box": [
+      40.7493,
+      -73.9709,
+      43.7024,
+      -71.018
+    ]
+  }
+}

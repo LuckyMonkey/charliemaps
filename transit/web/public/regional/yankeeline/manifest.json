@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "yankeeline",
+  "name": "Yankee Line",
+  "short": "Yankee Line",
+  "kind": "intercity",
+  "color": "#8a6d00",
+  "covers": "Acton and Concord to Copley Square in Boston",
+  "site": "https://www.yankeeline.us/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/yankeeline-ma-us/yankeeline-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "b60fc5ddd4",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270401",
+    "shapes": "feed",
+    "routes": 1,
+    "stops": 3,
+    "mapBytes": 2761,
+    "bytes": 3036,
+    "box": [
+      42.34985,
+      -71.41137,
+      42.47776,
+      -71.0751
+    ]
+  }
+}

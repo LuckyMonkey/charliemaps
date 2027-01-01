@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "srta",
+  "name": "Southeastern Regional Transit Authority",
+  "short": "SRTA",
+  "kind": "local",
+  "color": "#27508f",
+  "covers": "Fall River, New Bedford and nearby towns",
+  "site": "https://www.srtabus.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/srta-ma-us/srta-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "138fd736bd",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270313",
+    "shapes": "feed",
+    "routes": 25,
+    "stops": 1010,
+    "mapBytes": 83107,
+    "bytes": 122601,
+    "box": [
+      41.59679,
+      -71.21993,
+      41.76256,
+      -70.66338
+    ]
+  }
+}

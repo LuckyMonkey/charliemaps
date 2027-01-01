@@ -1,0 +1,1 @@
+{"format":1,"id":"yankeeline","route":0,"patterns":[{"to":"Boston","stops":[0,1,2]},{"to":"Boston","stops":[1,2]},{"to":"Concord","stops":[2,1]},{"to":"Acton","stops":[2,1,0]}],"profiles":[[0,15,50],[0,40],[0,45],[0,55,15]],"trips":[0,0,415,0,1,0,565,1,2,0,900,2,3,0,1035,3]}

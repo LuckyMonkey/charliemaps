@@ -1,0 +1,56 @@
+{
+  "licences": {
+    "massdot": {
+      "name": "MassDOT Developers License Agreement",
+      "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+      "credit": "Data provided by MassDOT",
+      "stated": true
+    },
+    "vermont": {
+      "name": "Vermont GTFS terms and guidelines",
+      "url": "https://vermont-gtfs.org/",
+      "credit": "Data from the Vermont Agency of Transportation's public feeds",
+      "stated": true
+    },
+    "newyork": {
+      "name": "OPEN NY Terms of Use",
+      "url": "https://data.ny.gov/download/77gx-ii52/application/pdf",
+      "credit": "Data from New York State's public feeds",
+      "stated": true
+    },
+    "none": {
+      "name": "No licence stated",
+      "url": "",
+      "credit": "Places from the company's published stop list",
+      "stated": false
+    }
+  },
+  "feeds": [
+    { "id": "bat", "name": "Brockton Area Transit", "short": "BAT", "kind": "local", "color": "#1f5fa8", "covers": "Brockton and nearby towns, and the bus to Ashmont", "site": "https://www.ridebat.com/", "url": "https://data.trilliumtransit.com/gtfs/brockton-ma-us/brockton-ma-us.zip", "licence": "massdot" },
+    { "id": "brta", "name": "Berkshire Regional Transit Authority", "short": "BRTA", "kind": "local", "color": "#2c7a4b", "covers": "Pittsfield, North Adams, Great Barrington and the Berkshires", "site": "https://berkshirerta.com/", "url": "https://data.trilliumtransit.com/gtfs/berkshire-ma-us/berkshire-ma-us.zip", "licence": "massdot" },
+    { "id": "cata", "name": "Cape Ann Transportation Authority", "short": "CATA", "kind": "local", "color": "#0e6f8c", "covers": "Gloucester, Rockport and nearby towns", "site": "https://canntran.com/", "url": "https://data.trilliumtransit.com/gtfs/capeann-ma-us/capeann-ma-us.zip", "licence": "massdot" },
+    { "id": "ccrta", "name": "Cape Cod Regional Transit Authority", "short": "CCRTA", "kind": "local", "color": "#00698f", "covers": "Hyannis, Falmouth, Woods Hole, Orleans, Provincetown and the rest of Cape Cod", "site": "https://capecodrta.org/", "url": "https://data.trilliumtransit.com/gtfs/capecod-ma-us/capecod-ma-us.zip", "licence": "massdot", "printed_until": "20270122", "leave_out": { "14475": "Patriot LTD: single runs to and from one lot, no public page" }, "note": "The company has not renewed this file since October 2026: compare with its own page." },
+    { "id": "frta", "name": "Franklin Regional Transit Authority", "short": "FRTA", "kind": "local", "color": "#3d7a35", "covers": "Greenfield, Orange, Northampton and Franklin County", "site": "https://frta.org/", "url": "https://data.trilliumtransit.com/gtfs/frta-ma-us/frta-ma-us.zip", "licence": "massdot" },
+    { "id": "gatra", "name": "Greater Attleboro Taunton Regional Transit Authority", "short": "GATRA", "kind": "local", "color": "#8a3a7e", "covers": "Attleboro, Taunton, Plymouth, Wareham and nearby towns", "site": "https://www.gatra.org/", "url": "https://gtfs.gatra.cadavl.com/GATRA/GTFS/GTFS_GATRA.zip", "licence": "massdot" },
+    { "id": "lrta", "name": "Lowell Regional Transit Authority", "short": "LRTA", "kind": "local", "color": "#a8402a", "covers": "Lowell, Chelmsford, Dracut, Billerica, Tewksbury and nearby towns", "site": "https://www.lrta.com/", "url": "https://gtfs.lrta.cadavl.com/LRTA/GTFS/GTFS_LRTA.zip", "licence": "massdot" },
+    { "id": "mart", "name": "Montachusett Regional Transit Authority", "short": "MART", "kind": "local", "color": "#2d5c9e", "covers": "Fitchburg, Leominster, Gardner and nearby towns", "site": "https://www.mrta.us/", "url": "https://data.trilliumtransit.com/gtfs/montachusett-ma-us/montachusett-ma-us.zip", "licence": "massdot" },
+    { "id": "meva", "name": "MeVa Transit (Merrimack Valley)", "short": "MeVa", "kind": "local", "color": "#b04a10", "covers": "Lawrence, Haverhill, Methuen, Andover, Newburyport and nearby towns", "site": "https://mevatransit.com/", "url": "https://data.trilliumtransit.com/gtfs/merrimackvalley-ma-us/merrimackvalley-ma-us.zip", "licence": "massdot" },
+    { "id": "mwrta", "name": "MetroWest Regional Transit Authority", "short": "MWRTA", "kind": "local", "color": "#33673b", "covers": "Framingham, Natick, Marlborough, Milford and nearby towns", "site": "https://www.mwrta.com/", "url": "https://vc.mwrta.com/gtfs/google_transit.zip", "licence": "massdot" },
+    { "id": "nrta", "name": "The Wave (Nantucket Regional Transit Authority)", "short": "NRTA", "kind": "local", "color": "#245c86", "covers": "Nantucket", "site": "https://nrtawave.com/", "url": "https://data.trilliumtransit.com/gtfs/nantucket-ma-us/nantucket-ma-us.zip", "licence": "massdot" },
+    { "id": "pvta", "name": "Pioneer Valley Transit Authority", "short": "PVTA", "kind": "local", "color": "#1d6b4f", "covers": "Springfield, Holyoke, Northampton, Amherst and nearby towns", "site": "https://www.pvta.com/", "url": "https://www.pvta.com/g_trans/google_transit.zip", "licence": "massdot" },
+    { "id": "srta", "name": "Southeastern Regional Transit Authority", "short": "SRTA", "kind": "local", "color": "#27508f", "covers": "Fall River, New Bedford and nearby towns", "site": "https://www.srtabus.com/", "url": "https://data.trilliumtransit.com/gtfs/srta-ma-us/srta-ma-us.zip", "licence": "massdot" },
+    { "id": "vta", "name": "Martha's Vineyard Transit Authority", "short": "VTA", "kind": "local", "color": "#7a4a12", "covers": "Martha's Vineyard", "site": "https://www.vineyardtransit.com/", "url": "https://data.trilliumtransit.com/gtfs/marthasvineyard-ma-us/marthasvineyard-ma-us.zip", "licence": "massdot" },
+    { "id": "wrta", "name": "Worcester Regional Transit Authority", "short": "WRTA", "kind": "local", "color": "#8c2f39", "covers": "Worcester and nearby towns", "site": "https://therta.com/", "url": "https://gtfs.wrta.cadavl.com/WRTA/GTFS/GTFS_WRTA.zip", "licence": "massdot" },
+
+    { "id": "loganexpress", "name": "Logan Express", "short": "Logan Express", "kind": "intercity", "color": "#0e3475", "covers": "Logan Airport to Back Bay, Braintree, Danvers, Framingham and Woburn", "site": "https://www.massport.com/logan-airport/getting-to-logan/logan-express", "url": "https://data.trilliumtransit.com/gtfs/massport-ma-us/massport-ma-us.zip", "licence": "massdot", "agency": "Logan Express" },
+    { "id": "plymouthbrockton", "name": "Plymouth & Brockton", "short": "P&B", "kind": "intercity", "color": "#c2500f", "covers": "Logan Airport and Boston to Rockland, Plymouth, Hyannis, Falmouth and Woods Hole", "site": "https://www.p-b.com/", "url": "https://data.trilliumtransit.com/gtfs/plymouthbrockton-ma-us/plymouthbrockton-ma-us.zip", "licence": "massdot",
+      "rename": { "Park & Ride Lot, Rte 3 & 228": "Rockland (Park and Ride, Routes 3 and 228)", "Park & Ride Lot, Ex 13 Info. Ctr.": "Plymouth (Park and Ride)", "Park & Ride, Exit 1A/B - Jct. US 6": "Sagamore (Park and Ride)", "Park & Ride Lot, Rte 6 & 132": "Barnstable (Park and Ride, Routes 6 and 132)", "South Station Transp. Ctr": "Boston South Station", "Falmouth Station": "Falmouth Bus Station", "Woods Hole Terminal": "Woods Hole (ferry)" } },
+    { "id": "yankeeline", "name": "Yankee Line", "short": "Yankee Line", "kind": "intercity", "color": "#8a6d00", "covers": "Acton and Concord to Copley Square in Boston", "site": "https://www.yankeeline.us/", "url": "https://data.trilliumtransit.com/gtfs/yankeeline-ma-us/yankeeline-ma-us.zip", "licence": "massdot" },
+    { "id": "vttranslines", "name": "Vermont Translines", "short": "VT Translines", "kind": "intercity", "color": "#2f6b2a", "covers": "Burlington, Middlebury, Rutland, Manchester and Bennington to Albany", "site": "https://vttranslines.com/", "url": "https://data.trilliumtransit.com/gtfs/vttranslines-vt-us/vttranslines-vt-us.zip", "licence": "vermont" },
+    { "id": "yankeetrails", "name": "Yankee Trails", "short": "Yankee Trails", "kind": "intercity", "color": "#003da5", "covers": "Bennington to Troy and Albany", "site": "https://yankeetrails.com/", "url": "https://s3.amazonaws.com/datatools-511ny/public/Rensselaer_County_Yankee_Trails.zip", "licence": "newyork" },
+
+    { "id": "bostonexpress", "name": "Boston Express", "short": "Boston Express", "kind": "intercity", "color": "#005595", "covers": "Nashua, Tyngsborough, Londonderry and Salem to Boston and Logan Airport", "site": "https://www.bostonexpressbus.com/", "url": "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/11782/GTFS.zip", "licence": "none", "times": false },
+    { "id": "blueapple", "name": "Blue Apple Bus", "short": "Blue Apple", "kind": "intercity", "color": "#006fc9", "covers": "Mansfield and Riverside to Logan Airport", "site": "https://www.blueapplebus.com/", "url": "https://data.trilliumtransit.com/gtfs/blueapplebus-ma-us/blueapplebus-ma-us.zip", "licence": "none", "times": false },
+    { "id": "wests", "name": "West's Transportation", "short": "West's", "kind": "intercity", "color": "#b00000", "covers": "Calais, Machias and Ellsworth to Bangor", "site": "http://westbusservice.com/", "url": "http://westbusservice.com/west_gtfs.zip", "licence": "none", "times": false }
+  ]
+}

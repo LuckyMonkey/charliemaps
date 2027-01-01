@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "yankeetrails",
+  "name": "Yankee Trails",
+  "short": "Yankee Trails",
+  "kind": "intercity",
+  "color": "#003da5",
+  "covers": "Bennington to Troy and Albany",
+  "site": "https://yankeetrails.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://s3.amazonaws.com/datatools-511ny/public/Rensselaer_County_Yankee_Trails.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "OPEN NY Terms of Use",
+    "url": "https://data.ny.gov/download/77gx-ii52/application/pdf",
+    "credit": "Data from New York State's public feeds",
+    "stated": true
+  },
+  "data": {
+    "version": "5fde9ff580",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270719",
+    "shapes": "feed",
+    "routes": 1,
+    "stops": 16,
+    "mapBytes": 7549,
+    "bytes": 8177,
+    "box": [
+      42.64661,
+      -73.76047,
+      42.90078,
+      -73.19322
+    ]
+  }
+}

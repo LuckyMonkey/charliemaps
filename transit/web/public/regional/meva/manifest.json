@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "meva",
+  "name": "MeVa Transit (Merrimack Valley)",
+  "short": "MeVa",
+  "kind": "local",
+  "color": "#b04a10",
+  "covers": "Lawrence, Haverhill, Methuen, Andover, Newburyport and nearby towns",
+  "site": "https://mevatransit.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/merrimackvalley-ma-us/merrimackvalley-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "a5671117bf",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270719",
+    "shapes": "feed",
+    "routes": 27,
+    "stops": 730,
+    "mapBytes": 65189,
+    "bytes": 93365,
+    "box": [
+      42.63597,
+      -71.31398,
+      42.85936,
+      -70.81968
+    ]
+  }
+}

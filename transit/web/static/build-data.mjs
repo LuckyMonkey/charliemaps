@@ -43,6 +43,9 @@ function* walk(dir) {
   }
 }
 
+/** The live site's worker also covers dev/, where the test version lives. It must leave that alone, whatever it keeps. */
+export const LEAVE_TEST = "self.addEventListener('fetch', e => { if (e.request.url.startsWith(self.registration.scope + 'dev/')) e.stopImmediatePropagation(); });\n";
+
 function main() {
   for (const f of ['network.json', 'server.json', 'schedule.json', 'fares.json', 'stations/index.json'])
     if (!existsSync(path.join(feed, f))) throw new Error(`${f} is missing from ${feed}`);
@@ -67,6 +70,17 @@ function main() {
     write(`lines/${r}.json`, lineSlice(raw, starts, r));
   }
 
+  writeFileSync(path.join(site, 'sw.js'), LEAVE_TEST + readFileSync(path.join(site, 'sw.js'), 'utf8'));
+  cpSync(path.join(web, 'public/regional'), path.join(site, 'regional'), { recursive: true }); // the bus plugins (docs/REGIONAL.md)
+  if (process.env.CM_TEST) { // the test version: its own storage and its own name when put on a home screen
+    cpSync(path.join(web, 'static/testing.js'), path.join(site, 'testing.js'));
+    const apart = readFileSync(path.join(web, 'static/testing.js'), 'utf8'), workers = [...walk(site)].filter(f => /^(worker-.*|sw)\.js$/.test(path.basename(f)));
+    if (workers.length < 2) throw new Error('the workers were not found');
+    for (const f of workers) writeFileSync(f, `${apart}${readFileSync(f, 'utf8')}`);
+    const file = path.join(site, 'manifest.webmanifest'), app = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...app, name: 'Charlie Maps Test', short_name: 'Charlie Test' }));
+  }
+
   // Refuse what must not be public, or what GitHub Pages will not take.
   let total = 0, packed = 0;
   const wrong = [];
@@ -88,6 +102,6 @@ function main() {
     if (!existsSync(path.join(site, file))) wrong.push(`index.html needs ${file}, which is missing`);
   if (total > 500e6) wrong.push(`the site is ${total} bytes`);
   if (wrong.length) throw new Error(`not fit to publish:\n  ${wrong.join('\n  ')}`);
-  console.log(`static site: ${(total / 1e6).toFixed(1)} MB (${(packed / 1e6).toFixed(1)} MB compressed), ${routes.length} lines, timetable to ${end}`);
+  console.log(`${process.env.CM_TEST ? 'TEST VERSION, ' : ''}static site: ${(total / 1e6).toFixed(1)} MB (${(packed / 1e6).toFixed(1)} MB compressed), ${routes.length} lines, timetable to ${end}`);
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

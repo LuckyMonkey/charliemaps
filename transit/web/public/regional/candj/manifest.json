@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "candj",
+  "name": "C&J",
+  "short": "C&J",
+  "kind": "intercity",
+  "color": "#1c3f7c",
+  "covers": "Dover, Portsmouth and Seabrook to Boston, Logan Airport and New York",
+  "site": "https://www.ridecj.com/",
+  "source": {
+    "name": "C&J route pages",
+    "url": "https://www.ridecj.com/boston-south-station-bus-routes",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "Drawn by hand from the company's own pages",
+    "url": "",
+    "credit": "Stops and towns from C&J's pages",
+    "stated": false
+  },
+  "data": {
+    "version": "e81297ae4f",
+    "built": "20261231",
+    "times": false,
+    "from": null,
+    "to": null,
+    "shapes": "simplified",
+    "routes": 2,
+    "stops": 6,
+    "mapBytes": 842,
+    "bytes": 842,
+    "box": [
+      40.757,
+      -73.9905,
+      43.2125,
+      -70.8084
+    ]
+  }
+}

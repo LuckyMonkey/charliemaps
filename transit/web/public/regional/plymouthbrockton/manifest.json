@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "plymouthbrockton",
+  "name": "Plymouth & Brockton",
+  "short": "P&B",
+  "kind": "intercity",
+  "color": "#c2500f",
+  "covers": "Logan Airport and Boston to Rockland, Plymouth, Hyannis, Falmouth and Woods Hole",
+  "site": "https://www.p-b.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/plymouthbrockton-ma-us/plymouthbrockton-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "2ed297c936",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270401",
+    "shapes": "feed",
+    "routes": 2,
+    "stops": 9,
+    "mapBytes": 18084,
+    "bytes": 19985,
+    "box": [
+      41.52249,
+      -71.05594,
+      42.36582,
+      -70.27985
+    ]
+  }
+}

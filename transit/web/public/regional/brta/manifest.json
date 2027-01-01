@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "brta",
+  "name": "Berkshire Regional Transit Authority",
+  "short": "BRTA",
+  "kind": "local",
+  "color": "#2c7a4b",
+  "covers": "Pittsfield, North Adams, Great Barrington and the Berkshires",
+  "site": "https://berkshirerta.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/berkshire-ma-us/berkshire-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "219ff6558f",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270301",
+    "shapes": "feed",
+    "routes": 16,
+    "stops": 169,
+    "mapBytes": 38148,
+    "bytes": 45699,
+    "box": [
+      42.17418,
+      -73.38092,
+      42.71706,
+      -72.60061
+    ]
+  }
+}

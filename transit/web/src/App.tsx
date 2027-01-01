@@ -22,6 +22,7 @@ import { LandmarkCard, LandmarkIcon, landmarkKind } from './LandmarkCard';
 import { findLandmarks, landmark, landmarkName, landmarkPlace, withLandmarks, type Landmark } from './landmarks';
 import { inkOn } from './ink';
 import { InsideButton } from './plugins/station/inside';
+import { MoreBuses, openMoreBuses } from './regional/MoreBuses';
 
 // How it works (owner, 2026-11-15):
 //  map -> click a line -> the map folds into that line's vertical diagram (stations morph into place)
@@ -281,6 +282,7 @@ export default function App() {
         if (hit.kind === 'station') update({ station: hit.station.id });
         else if (hit.kind === 'landmark') update({ place: hit.mark.id, station: null });
         else if (hit.kind === 'line') openLine(hit.line.id);
+        else if (hit.kind === 'other') hit.open();
         else { setFollowId(hit.vehicle.id); setFollowing(true); update({ station: null }); }
       },
       onHover: (hit, x, y) => setTip(hit ? { hit, x, y } : null),
@@ -406,7 +408,7 @@ export default function App() {
       {mapChoices && !lineOpen && <div className="cm-map-choices" role="dialog" aria-label="Choose a map feature" style={{ left: `clamp(8px, ${mapChoices.x}px, calc(100% - 280px))`, top: `clamp(8px, ${mapChoices.y}px, calc(100% - 220px))` }}>
         <div className="cm-map-choice-head"><b>Choose one</b><button onClick={() => setMapChoices(null)} aria-label="Close choices">×</button></div>
         <div className="cm-choice-grid">{mapChoices.hits.filter((h): h is Extract<NonNullable<Hit>, {kind: 'line'}> => h.kind === 'line').map(h => <LinePill key={h.line.id} line={h.line} alert={alerted[h.line.id]} onClick={() => { setMapChoices(null); openLine(h.line.id); }} />)}</div>
-        {mapChoices.hits.filter(h => h.kind !== 'line').map(h => h.kind === 'station' ? <button className="cm-map-station-choice" key={`s-${h.station.id}`} onClick={() => { setMapChoices(null); update({ station: h.station.id }); }}><span>{h.station.name}</span><span className="cm-map-station-pills">{signPills(h.station.lines.map(i => net.lines[i])).map(p => <span key={p.key} className="cm-map-mini-pill" style={{ background: p.color, color: p.text }}>{p.label}</span>)}</span></button> : h.kind === 'vehicle' ? <button className="cm-map-station-choice" key={`v-${h.vehicle.id}`} onClick={() => { setMapChoices(null); setFollowId(h.vehicle.id); setFollowing(true); update({ station: null }); }}>Vehicle {h.vehicle.label}</button> : null)}
+        {mapChoices.hits.filter(h => h.kind !== 'line').map(h => h.kind === 'station' ? <button className="cm-map-station-choice" key={`s-${h.station.id}`} onClick={() => { setMapChoices(null); update({ station: h.station.id }); }}><span>{h.station.name}</span><span className="cm-map-station-pills">{signPills(h.station.lines.map(i => net.lines[i])).map(p => <span key={p.key} className="cm-map-mini-pill" style={{ background: p.color, color: p.text }}>{p.label}</span>)}</span></button> : h.kind === 'vehicle' ? <button className="cm-map-station-choice" key={`v-${h.vehicle.id}`} onClick={() => { setMapChoices(null); setFollowId(h.vehicle.id); setFollowing(true); update({ station: null }); }}>Vehicle {h.vehicle.label}</button> : h.kind === 'other' ? <button className="cm-map-station-choice" key={`o-${h.id}`} onClick={() => { setMapChoices(null); h.open(); }}><span>{h.name}</span><span className="cm-map-station-pills"><span className="cm-map-mini-pill" style={{ background: h.color, color: h.text }}>{h.pill}</span></span></button> : null)}
       </div>}
       {mapTarget && !line && !station && <div className="cm-maphint" role="status">
         <span className={`cm-place-dot ${mapTarget}`} aria-hidden="true" />
@@ -462,6 +464,7 @@ export default function App() {
           <label><input type="checkbox" checked={mapOptions.labels} onChange={e => setMapOptions(x => ({ ...x, labels: e.target.checked }))} /> Station labels</label>
           <label><input type="checkbox" checked={mapOptions.landmarks !== false} onChange={e => setMapOptions(x => ({ ...x, landmarks: e.target.checked }))} /> Places to visit</label>
           <label><input type="checkbox" checked={mapOptions.detail} onChange={e => setMapOptions(x => ({ ...x, detail: e.target.checked }))} /> Detailed base map</label>
+          <button className="btn small" onClick={() => { setMapOptionsOpen(false); openMoreBuses(); }}>🚌 More buses</button>
           <button className="link" onClick={e => { forgetLearning(); e.currentTarget.textContent = 'Forgotten: it starts learning again from your next trip'; }}>Forget what Charlie Maps learned</button>
           <small className="muted">What it learns (stations you use, where GPS drops) stays on this phone.</small>
           <a className="link cm-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">Map and places © OpenStreetMap contributors</a>
@@ -477,6 +480,7 @@ export default function App() {
       </Status>}
       <FeedWarning />
       <ReturnTrip net={net} />
+      <MoreBuses net={net} />
       {tip && !lineOpen && <Tooltip tip={tip} net={net} />}
     </>}
   </>;
@@ -997,6 +1001,8 @@ function Tooltip({ tip, net }: { tip: { hit: Hit; x: number; y: number }; net: N
     body = <><b>{hit.mark.name}</b> <small>{landmarkKind(hit.mark)}</small></>;
   } else if (hit.kind === 'line') {
     body = <><span className="cm-swatch" style={{ background: hit.line.color }} /> <b>{lineLabel(hit.line)}</b> <small>click to open</small></>;
+  } else if (hit.kind === 'other') {
+    body = <><b>{hit.name}</b> <small>{hit.detail}</small></>;
   } else {
     const v = hit.vehicle;
     const l = net.lineById.get(v.route);

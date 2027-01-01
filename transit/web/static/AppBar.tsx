@@ -26,6 +26,7 @@ export default function AppBar() {
         </ul>
         <h3>Credits</h3>
         <p>Timetables, stops, station layouts, fares and live times: data provided by <a href="https://www.mbta.com/developers" target="_blank" rel="noreferrer">MassDOT and the MBTA</a>, used under the <a href="https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf" target="_blank" rel="noreferrer">MassDOT Developers License Agreement</a>. It may be wrong or out of date.</p>
+        <p>Buses of other companies, when you switch them on in Map options: each company's page in the app names its source and licence. Land beyond Greater Boston: Natural Earth, public domain.</p>
         <p>Land, water and platform positions: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">Open Database License</a>. The simplified shapes are in <a href="./data/basemap.json">basemap.json</a>, under the same licence.</p>
         <p>The 3D station maps are drawn by this app from the MBTA's station data. They are not survey plans: do not use them in an emergency.</p>
         <form method="dialog"><button className="btn primary">Close</button></form>

@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "bostonexpress",
+  "name": "Boston Express",
+  "short": "Boston Express",
+  "kind": "intercity",
+  "color": "#005595",
+  "covers": "Nashua, Tyngsborough, Londonderry and Salem to Boston and Logan Airport",
+  "site": "https://www.bostonexpressbus.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/11782/GTFS.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "No licence stated",
+    "url": "",
+    "credit": "Places from the company's published stop list",
+    "stated": false
+  },
+  "data": {
+    "version": "d7fa373bad",
+    "built": "20261231",
+    "times": false,
+    "from": null,
+    "to": null,
+    "shapes": "feed",
+    "routes": 4,
+    "stops": 6,
+    "mapBytes": 2016,
+    "bytes": 2016,
+    "box": [
+      42.35232,
+      -71.50396,
+      42.91773,
+      -71.01646
+    ]
+  }
+}

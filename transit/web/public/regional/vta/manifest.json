@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "vta",
+  "name": "Martha's Vineyard Transit Authority",
+  "short": "VTA",
+  "kind": "local",
+  "color": "#7a4a12",
+  "covers": "Martha's Vineyard",
+  "site": "https://www.vineyardtransit.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/marthasvineyard-ma-us/marthasvineyard-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "cac73a0838",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270415",
+    "shapes": "feed",
+    "routes": 12,
+    "stops": 82,
+    "mapBytes": 14374,
+    "bytes": 21820,
+    "box": [
+      41.3235,
+      -70.83645,
+      41.48053,
+      -70.51051
+    ]
+  }
+}

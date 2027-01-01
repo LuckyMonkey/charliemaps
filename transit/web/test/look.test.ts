@@ -6,7 +6,7 @@ import { fareLine } from '../src/plugins/fare.ts';
 import { cardNote } from '../src/plugins/livetimes.ts';
 import { ICONS, LANDMARKS, LOGAN, findLandmarks, landmarkName, landmarkPlace, withLandmarks } from '../src/landmarks.ts';
 
-const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+const css = ['../src/styles.css', '../src/regional/regional.css'].map(f => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
 
 test('one scale: no size outside it, except the pictures of a bus stop sign and the in-car screen', () => {
   const stray = css.split('\n').filter(l => /font(-size)?:[^;}]*\d(px|rem)/.test(l))

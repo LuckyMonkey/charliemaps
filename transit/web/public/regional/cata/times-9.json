@@ -1,0 +1,1 @@
+{"format":1,"id":"cata","route":9,"patterns":[{"to":"Beverly Train Station","stops":[0,1,2]},{"to":"Rockport Train Station","stops":[2,1,0]}],"profiles":[[0,10,25],[0,25,10]],"trips":[0,0,335,0,1,0,1030,1]}

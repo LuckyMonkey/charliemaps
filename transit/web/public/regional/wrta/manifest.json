@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "wrta",
+  "name": "Worcester Regional Transit Authority",
+  "short": "WRTA",
+  "kind": "local",
+  "color": "#8c2f39",
+  "covers": "Worcester and nearby towns",
+  "site": "https://therta.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://gtfs.wrta.cadavl.com/WRTA/GTFS/GTFS_WRTA.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "d6d414e783",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270331",
+    "shapes": "feed",
+    "routes": 24,
+    "stops": 1196,
+    "mapBytes": 93391,
+    "bytes": 182150,
+    "box": [
+      42.02749,
+      -72.1007,
+      42.35547,
+      -71.70219
+    ]
+  }
+}

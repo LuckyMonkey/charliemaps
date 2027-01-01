@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "mart",
+  "name": "Montachusett Regional Transit Authority",
+  "short": "MART",
+  "kind": "local",
+  "color": "#2d5c9e",
+  "covers": "Fitchburg, Leominster, Gardner and nearby towns",
+  "site": "https://www.mrta.us/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/montachusett-ma-us/montachusett-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "1789ff16f7",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270601",
+    "shapes": "feed",
+    "routes": 22,
+    "stops": 114,
+    "mapBytes": 56192,
+    "bytes": 71866,
+    "box": [
+      42.26146,
+      -72.31524,
+      42.68396,
+      -71.37539
+    ]
+  }
+}

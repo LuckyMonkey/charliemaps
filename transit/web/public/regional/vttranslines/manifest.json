@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "vttranslines",
+  "name": "Vermont Translines",
+  "short": "VT Translines",
+  "kind": "intercity",
+  "color": "#2f6b2a",
+  "covers": "Burlington, Middlebury, Rutland, Manchester and Bennington to Albany",
+  "site": "https://vttranslines.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/vttranslines-vt-us/vttranslines-vt-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "Vermont GTFS terms and guidelines",
+    "url": "https://vermont-gtfs.org/",
+    "credit": "Data from the Vermont Agency of Transportation's public feeds",
+    "stated": true
+  },
+  "data": {
+    "version": "56435226ad",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270630",
+    "shapes": "feed",
+    "routes": 1,
+    "stops": 13,
+    "mapBytes": 16109,
+    "bytes": 16430,
+    "box": [
+      42.64087,
+      -73.80919,
+      44.595,
+      -72.97668
+    ]
+  }
+}
