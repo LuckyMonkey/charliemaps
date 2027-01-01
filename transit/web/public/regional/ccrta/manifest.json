@@ -18,17 +18,18 @@
     "credit": "Data provided by MassDOT",
     "stated": true
   },
+  "note": "The company has not renewed this file since October 2026: compare with its own page.",
   "data": {
-    "version": "965782d377",
+    "version": "e1711dbfd5",
     "built": "20261231",
     "times": true,
     "from": "20261231",
     "to": "20270122",
     "shapes": "feed",
-    "routes": 8,
+    "routes": 7,
     "stops": 133,
-    "mapBytes": 48842,
-    "bytes": 55811,
+    "mapBytes": 40774,
+    "bytes": 46447,
     "box": [
       41.52303,
       -70.6698,

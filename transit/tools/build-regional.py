@@ -164,7 +164,7 @@ def from_feed(spec, blob, today):
     days = service_days(z, today)
     want = spec.get("agency")
     routes = {r["route_id"]: r for r in rows(z, "routes.txt")
-              if not want or agencies.get(r.get("agency_id", "")) == want}
+              if (not want or agencies.get(r.get("agency_id", "")) == want) and r["route_id"] not in spec.get("leave_out", {})}
     all_routes = len(routes)
     trips = {t["trip_id"]: t for t in rows(z, "trips.txt") if t["route_id"] in routes and t["service_id"] in days}
     if not trips:
