@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:static": "vite build --config vite.static.config.ts && node static/build-data.mjs",
+    "check:static": "tsc -p tsconfig.static.json",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "preview": "vite preview"
   },

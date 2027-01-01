@@ -7,6 +7,7 @@ import type { PlaceRef, PluginContext } from './registry';
 type SavedPlace = { id?: string; lat?: number; lon?: number; label: string };
 export type SavedTrip = { id: string; name: string; from: SavedPlace; to: SavedPlace; arriveBy?: string; days?: number[]; createdAt: string };
 
+const CHANGED = 'cm-trips-changed';
 const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
 /** The signed-in person's saved trips (an empty list when signed out). */
@@ -17,6 +18,8 @@ export function useTrips(signedIn: boolean) {
     getJson<{ trips: SavedTrip[] }>('api/v1/trips').then(d => setList(d.trips ?? [])).catch(() => setList([]));
   }, [signedIn]);
   useEffect(reload, [reload]);
+  // the list is on screen in more than one place: a trip saved in one shows in the others at once
+  useEffect(() => { window.addEventListener(CHANGED, reload); return () => window.removeEventListener(CHANGED, reload); }, [reload]);
   return { list, reload };
 }
 
@@ -42,6 +45,7 @@ export function SaveTrip({ from, to, arrive, onDone }: { from: PlaceRef; to: Pla
         name: name.trim() || `${from.name} → ${to.name}`.slice(0, 60), from: toSaved(from), to: toSaved(to),
         ...(useTime ? { arriveBy } : {}), days,
       });
+      window.dispatchEvent(new Event(CHANGED));
       onDone();
     } catch (e) {
       setError(String((e as Error).message) === '400' ? 'Could not save: check the name (up to 60 characters).' : 'Could not save right now.');

@@ -166,6 +166,9 @@ function parseAlerts(body: any) {
 
 const PARSE: Record<FeedKey, (body: any) => void> = { vehicles: parseVehicles, 'trip-updates': parseTripUpdates, alerts: parseAlerts };
 
+/** Read a feed body that was fetched elsewhere (the static build's browser worker, web/static/live.ts). */
+export function ingest(key: FeedKey, body: unknown) { PARSE[key](body); }
+
 async function poll(key: FeedKey): Promise<void> {
   const { url, everyMs } = FEEDS[key];
   const prior = states.get(key);
