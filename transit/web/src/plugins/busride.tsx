@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mark } from '../Brand';
+import { LOCAL_ONLY } from '../backend';
 import type { RideLeg } from './planner';
 import type { Place, RidePhase } from './ridestate';
 
@@ -40,7 +41,7 @@ export function StopSign({ leg, stop, frequent }: { leg: RideLeg; stop: Place; f
       <strong className="cm-bus-destination" style={{ fontSize: fit(leg.headsign, 14) }}>{leg.headsign}</strong>
     </div>
     <div className="cm-bus-tow"><span>NO STOPPING</span><span>TOW ZONE</span></div>
-    <div className="cm-bus-band"><span>MBTA.COM</span><span className="cm-bus-code"><span>BUS STOP #</span>{/^\d{1,6}$/.test(num) ? num : ''}</span></div>
+    <div className="cm-bus-band"><span>{LOCAL_ONLY ? '' : 'MBTA.COM'}</span><span className="cm-bus-code"><span>BUS STOP #</span>{/^\d{1,6}$/.test(num) ? num : ''}</span></div>
   </div></div>;
 }
 export function BusRide({ leg, stop, phase, frequent, eta }: { leg: RideLeg; stop: Place; phase: RidePhase; frequent: boolean; eta?: string }) {

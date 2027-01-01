@@ -4,6 +4,7 @@
 // (Sutherland Road, ...): a kerb platform with a shelter, a tram pulling in. Which kind comes from the MBTA's own
 // station map: the level of the platform for the line you're about to ride. Drawn in the 420 x 196 street stage.
 import { useEffect, useState } from 'react';
+import { LOCAL_ONLY } from '../../backend';
 import { loadStation } from './data';
 import { sceneKind, type SceneKind } from './scene-kind';
 export { sceneKind, type SceneKind };
@@ -19,7 +20,11 @@ export function useSceneKind(station: string | undefined, route: string, mode: s
   return kind;
 }
 
-const T = ({ x, y, r = 11 }: { x: number; y: number; r?: number }) => <g transform={`translate(${x} ${y})`}>
+/** The sign on the pole. The public static build must not draw the MBTA's mark (MassDOT licence, 4.1): a small train instead. */
+const T = ({ x, y, r = 11 }: { x: number; y: number; r?: number }) => LOCAL_ONLY ? <g transform={`translate(${x} ${y})`}>
+  <rect x={-r} y={-r} width={r * 2} height={r * 2} rx={r * 0.35} fill="#fff" stroke="#1d1d1b" strokeWidth={r * 0.2} />
+  <rect x={-r * 0.5} y={-r * 0.6} width={r} height={r * 1.05} rx={r * 0.25} fill="#1d1d1b" /><rect x={-r * 0.32} y={-r * 0.4} width={r * 0.64} height={r * 0.35} fill="#fff" />
+</g> : <g transform={`translate(${x} ${y})`}>
   <circle r={r} fill="#fff" stroke="#1d1d1b" strokeWidth={r * 0.28} />
   <text y={r * 0.4} textAnchor="middle" fontSize={r * 1.25} fontWeight="800" fontFamily="Arial, sans-serif" fill="#1d1d1b">T</text>
 </g>;

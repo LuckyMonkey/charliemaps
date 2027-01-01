@@ -1,0 +1,49 @@
+# Charlie Maps as plain files on GitHub Pages (transit/docs/STATIC-PAGES.md): fetch the MBTA's timetable, build the
+# site, and put it on the gh-pages branch as one commit. No artifact is stored, so it does not use Actions storage.
+# Started by hand only. To refresh by itself, add under `on:` for example:
+#   schedule: [{ cron: '23 8 * * 1,4' }]   # Monday and Thursday, before the first trains
+name: Charlie Maps on GitHub Pages
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Put the result on the gh-pages branch
+        type: boolean
+        default: false
+concurrency: { group: charlie-maps-pages, cancel-in-progress: false }
+env: { TZ: America/New_York }   # the app's clock; some tests build local times
+permissions: { contents: read }
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - name: Timetable from the MBTA (refuses a feed that is too small or does not cover today)
+        run: python3 transit/tools/refresh-feed.py
+        env:
+          FEED_ROOT: ${{ runner.temp }}/feed
+          GTFS_DIR: ${{ runner.temp }}/gtfs
+      - name: Tests and build
+        working-directory: transit/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build:static
+        env:
+          CM_DATA: ${{ runner.temp }}/feed/current
+      - name: Publish
+        if: inputs.publish
+        working-directory: transit/web/dist-static
+        run: |
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "Charlie Maps, built from ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+        env:
+          TOKEN: ${{ github.token }}

@@ -1,0 +1,11 @@
+/* Only for the static build: its bar and its About box. base.css holds the shared look (tools/make-base-css.mjs). */
+.cm-layout > #appbar-root > .appbar .brand { white-space: nowrap; }
+.cm-layout > #appbar-root > .appbar .cm-bar-search { flex: 1; min-width: 0; }
+.cm-about { width: min(640px, calc(100vw - 24px)); max-height: 86dvh; overflow-y: auto; padding: 0; color: var(--ink); }
+.cm-about > div { padding: 20px 24px 24px; }
+.cm-about h2 { margin: 0 0 8px; }
+.cm-about h3 { margin: 18px 0 4px; font-size: 17px; }
+.cm-about p, .cm-about ul { margin: 0 0 8px; line-height: 1.5; }
+.cm-about form { margin-top: 18px; }
+.cm-about::backdrop { background: rgba(19, 20, 25, .45); }
+@media (max-width: 480px) { .cm-layout > #appbar-root > .appbar .app-name { display: none; } }

@@ -5,9 +5,10 @@ export const feed: Plugin = {
   mount(router) {
     router.get('/feed', (_req, res) => {
       const f = feedInfo();
-      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' })
-        .format(new Date())
-        .replace(/-/g, '');
+      // by parts: the text of a locale's date differs between browsers (ICU 72 changed en-CA)
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date()).map(x => [x.type, x.value]));
+      const today = `${p.year}${p.month}${p.day}`;
       const daysLeft = f.end
         ? Math.round(
             (Date.UTC(+f.end.slice(0, 4), +f.end.slice(4, 6) - 1, +f.end.slice(6)) -

@@ -5,6 +5,7 @@
 // is drawn as "scheduled", a cancelled one disappears, a trip MBTA added comes from its live vehicle only.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BASE, project, type Network } from './data';
+import { request } from './backend';
 
 export type LineDay = {
   route: string; date: string; midnight: number; feed: string;
@@ -33,7 +34,7 @@ export function loadLineDay(route: string, nowS = Date.now() / 1000): Promise<Li
   const key = `${route}|${new Date((nowS - 3 * 3600) * 1000).toDateString()}`; // service days roll over ~3 am
   let p = dayCache.get(key);
   if (!p) {
-    p = fetch(`${BASE}api/v1/lines/${encodeURIComponent(route)}/day`).then(r => (r.ok ? r.json() as Promise<LineDay> : null)).catch(() => null);
+    p = request(`${BASE}api/v1/lines/${encodeURIComponent(route)}/day`).then(r => (r.ok ? r.json() as Promise<LineDay> : null)).catch(() => null);
     p.then(d => { if (!d) dayCache.delete(key); });
     if (dayCache.size > 40) dayCache.delete(dayCache.keys().next().value as string);
     dayCache.set(key, p);
@@ -109,7 +110,7 @@ export function useFocusedLine(net: Network | null, route: string | null) {
     loadLineDay(route).then(d => { if (alive && routeRef.current === route) setDay(d); });
     const poll = () => {
       if (document.visibilityState !== 'visible') return;
-      fetch(`${BASE}api/v1/lines/${encodeURIComponent(route)}/live`)
+      request(`${BASE}api/v1/lines/${encodeURIComponent(route)}/live`)
         .then(r => (r.ok ? r.json() as Promise<LineLive> : null))
         .then(l => { if (alive && l && routeRef.current === route) setLive(l); })
         .catch(() => undefined);
