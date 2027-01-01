@@ -187,14 +187,17 @@ def from_feed(spec, blob, today):
             shapes[p["shape_id"]].append((float(p["shape_pt_sequence"]), float(p["shape_pt_lat"]), float(p["shape_pt_lon"])))
     shapes = {k: [(a, b) for _, a, b in sorted(v)] for k, v in shapes.items()}
 
-    rename, stops, index = spec.get("rename", {}), [], {}
+    rename, stops, index, spots = spec.get("rename", {}), [], {}, {}
 
     def stop(sid):
         if sid not in index:
             p = places[sid]
-            index[sid] = len(stops)
-            name = clean(p["stop_name"])
-            stops.append([rename.get(name, name), round(float(p["stop_lat"]) * 1e5), round(float(p["stop_lon"]) * 1e5)])
+            spot = (round(float(p["stop_lat"]) * 1e5), round(float(p["stop_lon"]) * 1e5))
+            if spot not in spots:     # some feeds list one stop once for every route: a rider sees one stop
+                spots[spot] = len(stops)
+                name = clean(p["stop_name"])
+                stops.append([rename.get(name, name), *spot])
+            index[sid] = spots[spot]
         return index[sid]
 
     by_route = defaultdict(list)

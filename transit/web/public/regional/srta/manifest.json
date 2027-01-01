@@ -19,16 +19,16 @@
     "stated": true
   },
   "data": {
-    "version": "ec3896badf",
+    "version": "138fd736bd",
     "built": "20261231",
     "times": true,
     "from": "20261231",
     "to": "20270313",
     "shapes": "feed",
     "routes": 25,
-    "stops": 1011,
-    "mapBytes": 83158,
-    "bytes": 122653,
+    "stops": 1010,
+    "mapBytes": 83107,
+    "bytes": 122601,
     "box": [
       41.59679,
       -71.21993,

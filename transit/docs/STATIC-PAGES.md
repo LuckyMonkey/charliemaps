@@ -110,8 +110,8 @@ One build the owner can open beside the live site, at `<live site>/dev/`. Not pu
 - `npm run build:test` makes it: the same app, marked "Test", not for search engines.
 - **Saved data:** both versions are on one web address, so a browser gives them one storage. `static/testing.js` runs first
   and puts a prefix on every saved name. The test version can neither read nor change what the live site saved.
-- **Offline copy:** its service worker is registered for its own folder only. The live site's worker covers `dev/` until the
-  test version has its own; neither keeps any files.
+- **Offline copy:** the same file puts the prefix on kept files too, and the build adds it to the top of the test version's
+  workers. The live site's worker covers `dev/` as well, so the build makes it leave every request there alone.
 - To publish: Actions, "Charlie Maps pages", choose the branch to test, target `test`, "publish" on.
 - `tools/publish-pages.sh` replaces only `dev/` for `test`, and everything except `dev/` for `live`. Each refuses a build
   made for the other.

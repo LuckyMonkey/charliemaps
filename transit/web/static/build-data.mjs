@@ -42,6 +42,9 @@ function* walk(dir) {
   }
 }
 
+/** The live site's worker also covers dev/, where the test version lives. It must leave that alone, whatever it keeps. */
+export const LEAVE_TEST = "self.addEventListener('fetch', e => { if (e.request.url.startsWith(self.registration.scope + 'dev/')) e.stopImmediatePropagation(); });\n";
+
 function main() {
   for (const f of ['network.json', 'server.json', 'schedule.json', 'fares.json', 'stations/index.json'])
     if (!existsSync(path.join(feed, f))) throw new Error(`${f} is missing from ${feed}`);
@@ -53,9 +56,13 @@ function main() {
   mkdirSync(out, { recursive: true });
   write('index.json', server);
   for (const f of ['network.json', 'schedule.json', 'fares.json', 'stations']) cpSync(path.join(feed, f), path.join(out, f), { recursive: true });
+  writeFileSync(path.join(site, 'sw.js'), LEAVE_TEST + readFileSync(path.join(site, 'sw.js'), 'utf8'));
   cpSync(path.join(web, 'public/regional'), path.join(site, 'regional'), { recursive: true }); // the bus plugins (docs/REGIONAL.md)
   if (process.env.CM_TEST) { // the test version: its own storage and its own name when put on a home screen
     cpSync(path.join(web, 'static/testing.js'), path.join(site, 'testing.js'));
+    const apart = readFileSync(path.join(web, 'static/testing.js'), 'utf8'), workers = [...walk(site)].filter(f => /^(worker-.*|sw)\.js$/.test(path.basename(f)));
+    if (workers.length < 2) throw new Error('the workers were not found');
+    for (const f of workers) writeFileSync(f, `${apart}${readFileSync(f, 'utf8')}`);
     const file = path.join(site, 'manifest.webmanifest'), app = JSON.parse(readFileSync(file, 'utf8'));
     writeFileSync(file, JSON.stringify({ ...app, name: 'Charlie Maps Test', short_name: 'Charlie Test' }));
   }
