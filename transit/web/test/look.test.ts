@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { inkOn } from '../src/ink.ts';
+import { fareLine } from '../src/plugins/fare.ts';
+import { cardNote } from '../src/plugins/livetimes.ts';
 import { ICONS, LANDMARKS, LOGAN, findLandmarks, landmarkName, landmarkPlace, withLandmarks } from '../src/landmarks.ts';
 
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
@@ -51,4 +53,14 @@ test('a place in a link keeps its name; a terminal is the bus stop at its door',
   assert.equal(landmarkName(landmarkPlace(fenway).id), 'Fenway Park');
   assert.deepEqual(LOGAN.terminals.map(t => t.id), ['A', 'B', 'C', 'E']);
   assert.equal(landmarkPlace(LANDMARKS.find(m => m.terminal === 'A')!).id, '17091');
+});
+test('a trip that costs nothing says Free, and a late one is marked late from the first minute', () => {
+  const f = (card: number | null, cash: number | null) => fareLine({ card, cash, currency: 'USD', parts: [], notes: [] });
+  assert.equal(f(0, 0), 'Free');
+  assert.equal(f(240, 240), '$2.40 with a CharlieCard, contactless or cash');
+  assert.equal(f(170, 200), '$1.70 with a CharlieCard or contactless · $2.00 cash');
+  assert.equal(f(null, null), 'Fare not known');
+  const late = (s: number) => cardNote({ legs: [{ kind: 'ride', dep: 1000 + s, arr: 1600 + s, times: 'live', sched: { dep: 1000, arr: 1600 } }] } as never, 'live', 1000, 1010);
+  assert.deepEqual(late(0), { text: 'Live: on time', kind: 'live' });
+  assert.deepEqual(late(60), { text: 'Live: 1 min late', kind: 'late' });
 });

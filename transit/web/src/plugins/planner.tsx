@@ -30,6 +30,7 @@ import { GO, tripOpened } from './playtest';
 import { LandmarkIcon, landmarkKind } from '../LandmarkCard';
 import { findLandmarks, landmarkPlace } from '../landmarks';
 import { inkOn } from '../ink';
+import { dollars, fareLine, type Fare } from './fare';
 import { age, cardNote, catchUp, keepKnown, lateText, missedChange, rideNow, worthAsking, type TimesFrom } from './livetimes';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
@@ -41,7 +42,7 @@ export type RideLeg = {
 };
 type WalkLeg = { kind: 'walk'; from: Place; to: Place; dep: number; arr: number; seconds: number };
 type Leg = RideLeg | WalkLeg;
-export type Fare = { card: number | null; cash: number | null; currency: 'USD'; parts: { legIndex: number; product: string; amount: number }[]; notes: string[] };
+export type { Fare } from './fare';
 export type Itinerary = { dep: number; arr: number; leaveAt?: number; duration: number; transfers: number; walkS?: number; legs: Leg[]; notes?: string[]; fare?: Fare };
 type LiveLeg = {
   instead: { trip: string; dep: number; arr: number | null; vehicle: string | null } | null; trip: string; status: string;
@@ -61,21 +62,11 @@ export const mins = (s: number) => (s < 3600 ? `${Math.max(1, Math.round(s / 60)
 const nowS = () => Math.floor(Date.now() / 1000);
 const FACILITY = new Set(['ELEVATOR_CLOSURE', 'ESCALATOR_CLOSURE', 'ACCESS_ISSUE', 'FACILITY_ISSUE', 'PARKING_ISSUE', 'PARKING_CLOSURE', 'BIKE_ISSUE', 'STATION_ISSUE']);
 const isBus = (l: RideLeg) => vehicleWord(l) === 'bus';
-const dollars = (c: number) => `$${(c / 100).toFixed(2)}`;
-/** The same line with its price standing out: the first dollar amount is what people look for on a card. */
+/** The fare line with its price standing out: the first dollar amount is what people look for on a card. */
 function fareParts(f?: Fare) {
-  const line = fareLine(f), m = line ? /^\$[\d.]+/.exec(line) : null;
+  const line = fareLine(f), m = line ? /^(\$[\d.]+|Free)/.exec(line) : null;
   return m ? <><b>{m[0]}</b>{line!.slice(m[0].length)}</> : line;
 }
-/** The trip's fare from the MBTA's fare data (the API prices it); nothing at all from an API without fares. */
-function fareLine(f?: Fare) {
-  if (!f) return null;
-  if (f.card === null && f.cash === null) return 'Fare not known';
-  if (f.card !== null && f.cash !== null)
-    return f.card === f.cash ? `${dollars(f.card)} with a CharlieCard, contactless or cash` : `${dollars(f.card)} with a CharlieCard or contactless · ${dollars(f.cash)} cash`;
-  return f.card !== null ? `${dollars(f.card)} with a CharlieCard or contactless` : `${dollars(f.cash!)} cash`;
-}
-
 /** "Leave in 6 min", "Leave now", "Leave at 8:12". */
 export function leaveText(leaveAt: number, now: number, today = true) {
   if (!today) return `Leave at ${clock(leaveAt)}`;
@@ -629,7 +620,7 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
                 {missed === i && <p className="notice warn cm-leg-alert">You may miss this {vehicleWord(leg)}: it leaves before you get there. Go back for other trips.</p>}
                 <div className="cm-live">
                   {!live && <span className="muted">Checking live times…</span>}
-                  {t.live && <span className={`chip${t.late !== null && t.late > 120 ? ' late' : ' live'}`}>{t.late === null ? 'Live: extra trip, not in the timetable' : `Live: ${lateText(t.late)}${Math.abs(t.late) >= 60 ? ` · timetable ${clock(t.dep - t.late)}` : ''}`}</span>}
+                  {t.live && <span className={`chip${t.late !== null && t.late >= 60 ? ' late' : ' live'}`}>{t.late === null ? 'Live: extra trip, not in the timetable' : `Live: ${lateText(t.late)}${Math.abs(t.late) >= 60 ? ` · timetable ${clock(t.dep - t.late)}` : ''}`}</span>}
                   {t.old && lv?.status !== 'passed' && lv?.status !== 'cancelled' && <span className="chip">The last live time. No newer one right now</span>}
                   {lv?.status === 'passed' && <span className="notice warn">This {vehicleWord(leg)} has already left {leg.from.name}.</span>}
                   {lv?.status === 'cancelled' && !lv.instead && <span className="notice bad">This trip is cancelled. Pick another option.</span>}

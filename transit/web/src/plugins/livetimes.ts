@@ -63,7 +63,7 @@ export function cardNote(it: Trip, state: 'checking' | 'live' | 'none' | 'off', 
   if (first.times === 'timetable' || !first.times) return { text: 'Timetable. No live time yet.', kind: 'plain' };
   const late = first.sched ? first.dep - first.sched.dep : null;
   const old = asOf && now - asOf >= 120 ? `, ${age(asOf, now)}` : '';
-  return { text: `Live: ${first.times === 'added' ? 'extra trip' : lateText(late)}${old}`, kind: late !== null && late > 120 ? 'late' : 'live' };
+  return { text: `Live: ${first.times === 'added' ? 'extra trip' : lateText(late)}${old}`, kind: late !== null && late >= 60 ? 'late' : 'live' };
 }
 
 /** The first change that no longer works with live times: the ride before gets in after the next one leaves. */

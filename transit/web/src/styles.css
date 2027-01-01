@@ -93,7 +93,6 @@ html .cm-card:focus-visible { box-shadow: var(--focus); }
 .cm-trip-leave { font-size: var(--t3); margin: var(--s1) 0; }
 .cm-trip-leave b { color: #0b5d4b; font-size: var(--t3); }
 .cm-legs li.shuttle { border-left-style: dashed; }
-.cm-legs .chip.late { background: #fde2d2; color: #6b2100; }
 .cm-leg-body { display: grid; gap: 2px; min-width: 0; }
 /* Go */
 .cm-go { position: fixed; z-index: 30; inset: 0; background: #0f2f29; color: #fff; display: grid; align-content: start; gap: var(--s2);
@@ -1016,3 +1015,7 @@ html body.cm .cm-panel .link, html body.cm .cm-maphint .link { color: #157a67; }
   .cm-grip::after { --hit: 1; content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap); transform: translateY(-50%); }
   html body.cm .fsearch.cm-fsearch > .fsearch-list { position: fixed; top: calc(env(safe-area-inset-top) + 62px); left: var(--s2); right: var(--s2); width: auto; min-width: 0; }
 }
+/* Live times: a label as wide as its words. On time is green with a round dot; late is orange with a square one, so color is not the only sign. */
+.cm-card > .chip { justify-self: start; max-width: 100%; box-sizing: border-box; }
+body.cm :is(.cm-card, .cm-live) .chip.late { background: #fde2d2; color: #6b2100; border: 1px solid #c2570c; }
+body.cm :is(.cm-card, .cm-live) .chip.late::before { content: ""; flex: none; width: 8px; height: 8px; background: #c2570c; }
