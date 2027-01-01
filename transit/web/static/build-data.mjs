@@ -53,7 +53,7 @@ function main() {
   delete server.stopName; // the page never asks for it
   mkdirSync(out, { recursive: true });
   write('index.json', server);
-  for (const f of ['network.json', 'fares.json', 'stations']) cpSync(path.join(feed, f), path.join(out, f), { recursive: true });
+  for (const f of ['network.json', 'fares.json', 'stations']) cpSync(path.join(feed, f), path.join(out, f), { recursive: true, filter: from => path.basename(from) !== '.builder' });  // .builder: refresh-feed.py's own note
   cpSync(path.resolve(web, '../data/basemap.json'), path.join(out, 'basemap.json'));
   const raw = read('schedule.json');
   const starts = tripStarts(raw);

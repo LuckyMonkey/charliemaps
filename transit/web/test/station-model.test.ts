@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildModel, faceShown, hull, ISO, placeNodes, pointAlong, project, walkFractions } from '../src/plugins/station/model.ts';
+import { frame, layPlates, PHONE_STAGE } from '../src/plugins/station/plates.ts';
 import { findPlatform, shortestWalk, type StationData } from '../src/plugins/station/route.ts';
 // State (the MBTA's own levels and pathways): Orange Line platforms on two floors, the Blue Line, seven entrances.
 const state: StationData = JSON.parse(readFileSync(new URL('./fixtures/place-state.json', import.meta.url), 'utf8'));
@@ -82,4 +83,16 @@ test('three primitives: Malden Center is a viaduct with piers and canopies; Long
   for (const k of ['deck', 'pier', 'canopy', 'road']) assert.ok(!ks.has(k), `State has no ${k}`);
   // the deck stays a deck: under 20 m drawn, whatever the station's width
   assert.ok(Math.max(...buildModel(malden).faces.filter(f => f.kind === 'deck').flatMap(f => f.pts.map(p => p[1]))) < 20);
+});
+
+test('a phone shows the walk: both ends are on the screen with their names, and no two names touch', () => {
+  const m = buildModel(state), [W, H] = PHONE_STAGE;
+  const from = findPlatform(state, 'place-state', 'Orange Line', 'Forest Hills'), to = findPlatform(state, 'place-state', 'Blue Line', 'Bowdoin');
+  const path = shortestWalk(state, from, to)!, walk = [from, ...path.map(k => state.edges[k][1])], f = frame(m, W, H, walk.map(i => m.pos[i])), whole = frame(m, W, H);
+  assert.ok(f.scale >= whole.scale, 'the walk is never drawn smaller than the whole station');
+  const P = (p: [number, number, number]) => { const q = project(p, ISO, m.center); return [W / 2 + f.ox + q[0] * f.scale, H / 2 + f.oy + q[1] * f.scale, q[2]] as const; };
+  for (const i of walk) { const [x, y] = P(m.pos[i]); assert.ok(x > 0 && x < W && y > 0 && y < H, `node ${i} at ${x},${y}`); }
+  const { shown, hidden } = layPlates(m, P, 1, from, to, W, H, new Set(walk), false);
+  for (const name of ['Orange Line → Forest Hills', 'Blue Line → Bowdoin']) { assert.ok(shown.some(s => s.text === name && s.cls === 'sign on'), name); assert.ok(!hidden.some(s => s.text === name)); }
+  for (const a of shown) { assert.ok(a.x >= 0 && a.x + a.w <= W && a.y >= 0 && a.y + a.h <= H); for (const b of shown) if (a !== b) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.text} / ${b.text}`); }
 });
