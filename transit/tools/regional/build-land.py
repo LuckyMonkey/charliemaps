@@ -12,7 +12,7 @@ import sys
 
 LAT0, LON0 = 42.3555, -71.0605                          # the projection of network.json and basemap.json
 KX, KY = 111_320.0 * math.cos(math.radians(LAT0)), 110_574.0
-W, S, E, N = -75.6, 40.2, -66.3, 47.9                   # everything a plugin reaches, and room around it
+W, S, E, N = -81.0, 37.5, -63.0, 50.0                   # everything a plugin reaches, and room around it
 INSIDE = (-71.94, 41.56, -70.16, 42.94)                 # the detailed map's own box (build-basemap.py)
 
 
@@ -98,8 +98,8 @@ land, lakes, states, countries, out = sys.argv[1:6]
 x0, y0 = project(INSIDE[0], INSIDE[3])
 x1, y1 = project(INSIDE[2], INSIDE[1])
 data = {"credit": "Natural Earth, public domain", "inside": [round(v) for v in (x0, y0, x1, y1)],
-        "land": list(rings(land, 220, 2e6)), "water": list(rings(lakes, 220, 1.5e7)),
-        "borders": list(lines(states, 300)) + list(lines(countries, 300))}
+        "land": list(rings(land, 350, 4e6)), "water": list(rings(lakes, 350, 6e7)),
+        "borders": list(lines(states, 400)) + list(lines(countries, 400))}
 with open(out, "w") as f:
     json.dump(data, f, separators=(",", ":"))
 print({k: len(v) for k, v in data.items()}, sum(len(r) for r in data["land"]) // 2, "land points")

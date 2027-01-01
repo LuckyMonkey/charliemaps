@@ -22,6 +22,14 @@ export function coverage(m: Manifest, date: string): Coverage {
   return date > m.data.to ? 'ended' : date < m.data.from ? 'early' : 'ok';
 }
 
+/** A public holiday in Massachusetts. Some companies' files leave holidays out, and then show an ordinary day. */
+export function holiday(date: string): boolean {
+  const md = date.slice(4), d = +date.slice(6), m = +date.slice(4, 6), monday = new Date(utc(date)).getUTCDay() === 1, nth = Math.ceil(d / 7);
+  if (['0101', '0619', '0704', '1111', '1225'].includes(md)) return true;
+  if (m === 11 && new Date(utc(date)).getUTCDay() === 4) return nth === 4;
+  return monday && ((nth === 3 && [1, 2, 4].includes(m)) || (m === 5 && d > 24) || (m === 9 && nth === 1) || (m === 10 && nth === 2));
+}
+
 const runs = (map: PluginMap, service: number, date: string) => !!map.from && map.services[service]?.[between(map.from, date)] === '1';
 
 export type Departure = { route: number; to: string; minute: number };

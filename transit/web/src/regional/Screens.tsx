@@ -5,7 +5,7 @@ import { BASE, decode, project, type Network } from '../data';
 import { setOverlay } from '../mapOverlay';
 import type { FarLand } from '../staticLayer';
 import type { MapView } from '../MapView';
-import { addDays, bostonNow, clockOf, coverage, departures, longDate, weekDate } from './times';
+import { addDays, bostonNow, clockOf, coverage, departures, holiday, longDate, weekDate } from './times';
 import { busLayer, ink, routeLabel, type Focus } from './layer';
 import { BusPlugins, sentence, type Loaded } from './store';
 import type { Manifest, Times } from './format';
@@ -143,14 +143,14 @@ function Row({ m, today, onOpen }: { m: Manifest; today: string; onOpen: () => v
 function Ended({ m, today }: { m: Manifest; today: string }) {
   const c = coverage(m, today);
   if (c === 'ended') return <p className="cm-rb-warn" role="status">This timetable ended on {longDate(m.data.to!)}. Old times are not shown. <a href={m.site} target="_blank" rel="noreferrer">See {m.short}'s own page</a></p>;
-  if (c === 'none') return <p className="cm-rb-warn" role="status">There is no open timetable for {m.short}, so no times are shown here. <a href={m.site} target="_blank" rel="noreferrer">See {m.short}'s own page</a></p>;
-  return null;
+  if (c === 'none') return <p className="cm-rb-warn" role="status">There is no open timetable for {m.short}, so no times are shown here. <a href={m.site} target="_blank" rel="noreferrer">See {m.short}'s own page</a>{m.note ? ` ${m.note}` : ''}</p>;
+  return m.note ? <p className="cm-rb-warn">{m.note}</p> : null;
 }
 function Credit({ m }: { m: Manifest }) {
   return <p className="cm-rb-credit">
     {m.licence.credit}{m.licence.stated ? <>, used under the <a href={m.licence.url} target="_blank" rel="noreferrer">{m.licence.name}</a></> : null}. <a href={m.source.url} target="_blank" rel="noreferrer">Source</a>, checked {longDate(m.source.checked)}.
     {m.data.shapes === 'simplified' && ' The lines on the map are simplified: they join the stops and do not follow every road.'}
-    {m.note ? ` ${m.note}` : ''} Not an official product of {m.name}. It may be wrong: check before you travel.
+    {' '}Not an official product of {m.name}. It may be wrong: check before you travel.
   </p>;
 }
 const Pill = ({ p, route }: { p: Loaded; route: number }) => { const r = p.map.routes[route]; return <span className="cm-rb-pill" style={{ background: r.color, color: ink(r.color) }}>{r.short || r.name}</span>; };
@@ -217,6 +217,7 @@ function StopCard({ p, stop, onRoute, onBack, onClose }: { p: Loaded; stop: numb
     <div className="cm-rb-tools">{routes.map(i => useful
       ? <button key={i} className={`cm-rb-filter${only === i ? ' on' : ''}`} aria-pressed={only === i} onClick={() => setOnly(only === i ? null : i)} title={routeLabel(map.routes[i])}><Pill p={p} route={i} /></button>
       : <button key={i} className="cm-rb-chip" onClick={() => onRoute(i)}>{routeLabel(map.routes[i])}</button>)}</div>
+    {useful && state === 'ok' && holiday(date) && <p className="cm-rb-warn" role="status">This is a holiday. Fewer buses may run than this timetable says, or none. <a href={m.site} target="_blank" rel="noreferrer">See {m.short}'s own page</a></p>}
     {useful && !got && <p className="cm-rb-intro" role="status">Loading the times…</p>}
     {got && got.missing.length > 0 && <p className="cm-rb-warn" role="alert">The times of {got.missing.map(i => routeLabel(map.routes[i])).join(', ')} could not be loaded. <button className="link" onClick={() => setRound(r => r + 1)}>Try again</button></p>}
     {got && state === 'ok' && rows.length > 0 && <ol className="cm-rb-times">{rows.map((d, i) => <li key={i} className={date === now.date && d.minute < now.minute ? 'gone' : ''}>

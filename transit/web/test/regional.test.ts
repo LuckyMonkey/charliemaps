@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BadPlugin, readIndex, readManifest, readMap, readTimes } from '../src/regional/format.ts';
 import { BusPlugins, KEY, savedIds } from '../src/regional/store.ts';
-import { addDays, bostonNow, clockOf, coverage, departures } from '../src/regional/times.ts';
+import { addDays, bostonNow, clockOf, coverage, departures, holiday } from '../src/regional/times.ts';
 import { overlay, setOverlay, watchOverlay } from '../src/mapOverlay.ts';
 
 const manifest = (id = 'bat', data: object = {}, rest: object = {}) => ({
@@ -173,6 +173,11 @@ test('days and clocks are Boston’s', () => {
   assert.equal(addDays('20261231', 1), '20270101');
   assert.equal(addDays('20270315', -1), '20270314');
   assert.deepEqual([0, 720, 1439, 1445].map(clockOf), ['12:00 AM', '12:00 PM', '11:59 PM', '12:05 AM']);
+});
+
+test('holidays are known, so the app can warn about them', () => {
+  const in2027 = Array.from({ length: 365 }, (_, i) => addDays('20270101', i)).filter(holiday);
+  assert.deepEqual(in2027, ['20270101', '20270118', '20270215', '20270419', '20270531', '20270619', '20270704', '20270906', '20271011', '20271111', '20271125', '20271225']);
 });
 
 test('the map hears about the extra layer and can stop listening', () => {
