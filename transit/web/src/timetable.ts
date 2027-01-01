@@ -5,6 +5,7 @@
 // is drawn as "scheduled", a cancelled one disappears, a trip MBTA added comes from its live vehicle only.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BASE, project, type Network } from './data';
+import { request } from './backend';
 
 export type LineDay = {
   route: string; date: string; midnight: number; feed: string;
@@ -33,7 +34,7 @@ export function loadLineDay(route: string, nowS = Date.now() / 1000): Promise<Li
   const key = `${route}|${new Date((nowS - 3 * 3600) * 1000).toDateString()}`; // service days roll over ~3 am
   let p = dayCache.get(key);
   if (!p) {
-    p = fetch(`${BASE}api/v1/lines/${encodeURIComponent(route)}/day`).then(r => (r.ok ? r.json() as Promise<LineDay> : null)).catch(() => null);
+    p = request(`${BASE}api/v1/lines/${encodeURIComponent(route)}/day`).then(r => (r.ok ? r.json() as Promise<LineDay> : null)).catch(() => null);
     p.then(d => { if (!d) dayCache.delete(key); });
     if (dayCache.size > 40) dayCache.delete(dayCache.keys().next().value as string);
     dayCache.set(key, p);
@@ -41,11 +42,14 @@ export function loadLineDay(route: string, nowS = Date.now() / 1000): Promise<Li
   return p;
 }
 
-/** Scheduled time (epoch s) of a trip at a station, or null if it does not call there. */
-function scheduledAt(day: LineDay, t: LineDay['trips'][number], station: string): number | null {
-  const stops = day.patterns[t[1]];
-  const k = stops.findIndex(si => day.stations[si] === station);
-  return k < 0 ? null : day.midnight + t[3] + day.profiles[t[2]][k];
+/** Scheduled time (epoch s) of a trip at a station, or null if it does not call there; of two calls (a loop) the one nearest `near`. */
+function scheduledAt(day: LineDay, t: LineDay['trips'][number], station: string, near: number): number | null {
+  let best: number | null = null;
+  day.patterns[t[1]].forEach((si, k) => {
+    const at = day.midnight + t[3] + day.profiles[t[2]][k];
+    if (day.stations[si] === station && (best === null || Math.abs(at - near) < Math.abs(best - near))) best = at;
+  });
+  return best;
 }
 
 /** Where every trip of the day is at nowS: scheduled, shifted by its live delay, or (added trips) from GPS. */
@@ -60,8 +64,8 @@ export function runningVehicles(net: Network, day: LineDay, nowS: number, live: 
     if (lt?.cancelled) continue;
     let delay: number | null = null;
     if (lt && lt.next.length) {
-      const s = scheduledAt(day, t, lt.next[0].station);
-      if (s !== null) delay = lt.next[0].time - s;
+      const s = scheduledAt(day, t, lt.next[0].station, lt.next[0].time);
+      if (s !== null && Math.abs(lt.next[0].time - s) < 3 * 3600) delay = lt.next[0].time - s;
     }
     const start = day.midnight + t[3] + (delay ?? 0);
     const prof = day.profiles[t[2]];
@@ -109,7 +113,7 @@ export function useFocusedLine(net: Network | null, route: string | null) {
     loadLineDay(route).then(d => { if (alive && routeRef.current === route) setDay(d); });
     const poll = () => {
       if (document.visibilityState !== 'visible') return;
-      fetch(`${BASE}api/v1/lines/${encodeURIComponent(route)}/live`)
+      request(`${BASE}api/v1/lines/${encodeURIComponent(route)}/live`)
         .then(r => (r.ok ? r.json() as Promise<LineLive> : null))
         .then(l => { if (alive && l && routeRef.current === route) setLive(l); })
         .catch(() => undefined);

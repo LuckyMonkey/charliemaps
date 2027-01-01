@@ -1,0 +1,37 @@
+// `npm run build:static`: Charlie Maps as plain files for GitHub Pages (docs/STATIC-PAGES.md). The normal build does not
+// read this file. Four of the app's modules are swapped, and the API's own source runs in a worker.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
+import react from '@vitejs/plugin-react';
+
+const web = path.dirname(fileURLToPath(import.meta.url));
+const at = (p: string) => path.join(web, p);
+const SWAP: Record<string, string> = {
+  [at('src/backend.ts')]: at('static/backend.ts'),
+  [at('src/AppBar.tsx')]: at('static/AppBar.tsx'),
+  [at('src/plugins/playtest.ts')]: at('static/playtest.ts'),
+  [path.resolve(web, '../api/src/feed.ts')]: at('static/feed.ts'),
+};
+
+function swap(): Plugin {
+  return {
+    name: 'charlie-static', enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (importer?.includes('/api/src/') && /^node:(fs|path|events)$/.test(source)) return at('static/node.ts');
+      if (!source.startsWith('.')) return null;
+      const found = await this.resolve(source, importer, { ...options, skipSelf: true });
+      return found && SWAP[found.id] ? SWAP[found.id] : null;
+    },
+  };
+}
+
+export default defineConfig({
+  root: at('static'),
+  base: './',
+  publicDir: at('static/public'),
+  define: { 'process.env': '{}' },
+  plugins: [swap(), react()],
+  worker: { format: 'es', plugins: () => [swap()] },
+  build: { outDir: at('dist-static'), emptyOutDir: true },
+});

@@ -2,7 +2,8 @@ import { explicitTripLink, loadSession, saveSession } from './trip-session';
 import { smoothClock, countdown, confirmDelay, type SmoothClock, type ConfirmedDelay } from './calm-time';
 import { LineChoices } from '../lineChoices';
 // The planner: From and To, when, then trip cards ("Leave in 6 min") and the chosen trip step by step.
-// Plans come from the timetable (api/v1/plan); only an opened trip asks for live times (api/v1/plan/live).
+// Plans come from the timetable first (api/v1/plan), then again with the MBTA's predictions worked in (live=1). An opened trip
+// checks its own rides (api/v1/plan/live). Every time says which of the two it is (livetimes.ts, docs/TIMING.md).
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { stationIndex } from './station/data';
 import { project, type Line, type Network } from '../data';
@@ -29,12 +30,14 @@ import { GO, tripOpened } from './playtest';
 import { LandmarkIcon, landmarkKind } from '../LandmarkCard';
 import { findLandmarks, landmarkPlace } from '../landmarks';
 import { inkOn } from '../ink';
+import { age, cardNote, catchUp, keepKnown, lateText, missedChange, rideNow, worthAsking, type TimesFrom } from './livetimes';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
 type Place = { id: string; name: string; lat: number; lon: number };
 export type RideLeg = {
   kind: 'ride'; route: string; routeName: string; short: string; mode: string; color: string; text: string; trip: string;
   headsign: string; from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes?: number[]; shuttle?: boolean; replaces?: string;
+  sched?: { dep: number; arr: number }; times?: TimesFrom;
 };
 type WalkLeg = { kind: 'walk'; from: Place; to: Place; dep: number; arr: number; seconds: number };
 type Leg = RideLeg | WalkLeg;
@@ -131,29 +134,41 @@ export function planUrl(a: PlaceRef, b: PlaceRef, when: When, count = 4) {
   return `api/v1/plan?${q}`;
 }
 
-function usePlan(a: PlaceRef | null, b: PlaceRef | null, when: When) {
-  const [state, setState] = useState<{ its: Itinerary[]; error: string | null; loading: boolean }>({ its: [], error: null, loading: false });
+type Answer = { itineraries?: Itinerary[]; error?: string; source?: string; asOf?: number | null };
+type PlanState = { its: Itinerary[]; error: string | null; loading: boolean; live: 'checking' | 'live' | 'none' | 'off'; asOf: number | null };
+const NO_PLAN: PlanState = { its: [], error: null, loading: false, live: 'off', asOf: null };
+/** `watching`: the list of trips is on screen, so its live times are asked again every minute. */
+function usePlan(a: PlaceRef | null, b: PlaceRef | null, when: When, watching: boolean) {
+  const [state, setState] = useState<PlanState>(NO_PLAN);
   const [tick, setTick] = useState(0);
-  // "Leave now" plans go stale: plan again every two minutes while open.
-  useEffect(() => {
-    if (when.mode !== 'now') return;
-    const t = window.setInterval(() => setTick(x => x + 1), 120_000);
-    return () => clearInterval(t);
-  }, [when.mode]);
   // The question itself decides when to plan again: places, time AND day. (A list of single fields once forgot the day, and
   // showed Thursday's trips under "Saturday": found in a playtest, 2026-12-31.)
   const asked = a && b ? planUrl(a, b, when) : null;
+  const at = Number(new URLSearchParams(asked?.split('?')[1]).get('at')) || null;
+  // Trips leaving soon go stale: ask again every minute while someone looks, and at once when they come back.
+  useEffect(() => {
+    if (!watching || !asked || (at && !worthAsking(at, nowS()))) return;
+    const again = () => { if (document.visibilityState === 'visible') setTick(x => x + 1); };
+    const t = window.setInterval(again, 60_000);
+    document.addEventListener('visibilitychange', again);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', again); };
+  }, [watching, asked, at]);
   const answered = useRef<string | null>(null);
   useEffect(() => {
-    if (!asked) { answered.current = null; setState({ its: [], error: null, loading: false }); return; }
+    if (!asked) { answered.current = null; setState(NO_PLAN); return; }
     const ctl = new AbortController();
-    const same = answered.current === asked;   // the same question again ("leave now", two minutes later) keeps its trips meanwhile
-    setState(s => ({ its: same ? s.its : [], loading: true, error: null }));
+    const same = answered.current === asked;   // the same question again ("leave now", a minute later) keeps its trips meanwhile
+    const live = !at || worthAsking(at, nowS());
+    if (!same) setState({ ...NO_PLAN, loading: true });
+    const ask = (url: string) => getJson<Answer>(url, { signal: ctl.signal });
+    const show = (d: Answer, now: PlanState['live']) => { if (!ctl.signal.aborted) { answered.current = asked; setState({ its: d.itineraries ?? [], error: d.error ?? null, loading: false, live: now, asOf: d.asOf ?? null }); } };
     // a phone's time wheel changes the time at every notch: wait until it rests
-    const t = window.setTimeout(() => {
-      getJson<{ itineraries?: Itinerary[]; error?: string }>(asked, { signal: ctl.signal })
-        .then(d => { if (!ctl.signal.aborted) { answered.current = asked; setState({ its: d.itineraries ?? [], error: d.error ?? null, loading: false }); } })
-        .catch(e => { if (!ctl.signal.aborted) setState({ its: [], error: String(e.message || e), loading: false }); });
+    const t = window.setTimeout(async () => {
+      try { if (!same) show(await ask(asked), live ? 'checking' : 'off'); }
+      catch (e) { if (!ctl.signal.aborted) setState({ ...NO_PLAN, error: String((e as Error).message || e) }); return; }
+      if (!live) return;
+      try { const d = await ask(`${asked}&live=1`); show(d, d.source === 'live' ? 'live' : 'none'); }
+      catch { if (!ctl.signal.aborted) setState(s => ({ ...s, live: s.live === 'live' ? 'live' : 'none' })); }
     }, when.mode === 'now' ? 0 : 350);
     return () => { ctl.abort(); clearTimeout(t); };
   }, [asked, tick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -173,7 +188,7 @@ export function Planner(ctx: PluginContext) {
   const [go, setGo] = useState(() => initial ? initial.screen === 'go' : !new URLSearchParams(location.search).has('a') && !new URLSearchParams(location.search).has('b') && !!loadActiveTrip(nowS()));
   const [showActiveSteps, setShowActiveSteps] = useState(initial?.screen === 'steps' && !!initial.active && !initial.itinerary);
   const [picking, setPicking] = useState<'a' | 'b' | null>(null);
-  const plan = usePlan(sel.a, sel.b, when);
+  const plan = usePlan(sel.a, sel.b, when, !chosen && !picking && !(active && (go || showActiveSteps)));
   const now = useNow(15_000);
   const trips = useTrips(me?.signedIn ?? false);
   const selection = useRef([sel.a?.id, sel.b?.id, when.mode, when.time, when.date].join('|'));
@@ -255,13 +270,13 @@ export function Planner(ctx: PluginContext) {
       {sel.a && sel.b && <>
         {plan.loading && !plan.its.length && <p className="muted">Planning…</p>}
         {!plan.loading && plan.error && <p className="notice warn">{plan.error === 'unknown_place' || plan.error === '404'
-          ? 'One of the places is not in the timetable.' : 'No trip found. Try another time.'}</p>}
+          ? 'One of the places is not in the timetable, or there is no timetable for that day yet.' : plan.error === '503' ? 'The timetable could not load. Check your connection and try again.' : 'No trip found. Try another time.'}</p>}
         {!plan.loading && !plan.error && !plan.its.length && <p className="notice warn">No trip in the next few hours.</p>}
         {sharedNote && it === null && <p className="notice warn">{sharedNote}</p>}
         {it === null && <>
           {when.mode !== 'now' && <h3 className="cm-plan-day">{dayLabel(when.date || dateFor(plan.its[0]?.dep ?? now))}</h3>}
           <ol className="cm-cards">
-          {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} today={when.mode === 'now' || (when.date || dateFor(o.dep)) === dateFor(now)} onOpen={() => { setChosen(o); window.parent.postMessage(tripOpened(when, now), GO); }} /></li>)}
+          {plan.its.map((o, i) => <li key={`${o.dep}-${o.arr}-${i}`}><ItineraryCard net={net} it={o} now={now} today={when.mode === 'now' || (when.date || dateFor(o.dep)) === dateFor(now)} live={plan.live} asOf={plan.asOf} onOpen={() => { setChosen(o); window.parent.postMessage(tripOpened(when, now), GO); }} /></li>)}
           </ol>
         </>}
         {it && <TripSteps net={net} it={it} me={me} from={sel.a} to={sel.b} share liveAllowed={when.mode === 'now' || (when.date || dateFor(it.dep)) === dateFor(now)} onBack={() => setChosen(null)} onGo={() => { const next: ActiveTrip = { version: 1, itinerary: it, from: sel.a!, to: sel.b!, startedAt: nowS() }; recordStart(it, sel.a!, sel.b!, nowS()); try { if (!active || rideKey(active.itinerary) !== rideKey(it)) localStorage.removeItem(rideKey(it)); /* same trip you are on: keep where you are */ } catch { /* unavailable */ } saveActiveTrip(next); setActive(next); setChosen(null); setShowActiveSteps(false); setGo(true); }} onSaved={trips.reload} />}
@@ -512,9 +527,10 @@ function LegChip({ leg }: { leg: Leg }) {
   return <span className={`cm-chip${bus ? ' bus' : ''}`} style={bus ? undefined : { background: leg.color, color: inkOn(leg.color) }}>{bus ? '🚌 ' : ''}{name}</span>;
 }
 
-function ItineraryCard({ it, now, today, onOpen }: { net: Network; it: Itinerary; now: number; today: boolean; onOpen: () => void }) {
-  const leave = it.leaveAt ?? it.dep;
+function ItineraryCard({ it, now, today, live, asOf, onOpen }: { net: Network; it: Itinerary; now: number; today: boolean; live: PlanState['live']; asOf: number | null; onOpen: () => void }) {
+  const live0 = it.leaveAt ?? it.dep, leave = live0 - catchUp(it, null, now, live0);
   const shuttle = it.legs.find((l): l is RideLeg => l.kind === 'ride' && !!l.shuttle);
+  const note = cardNote(it, live, asOf, now);
   return (
     <button className="cm-card" onClick={onOpen}>
       <span className="cm-card-top">
@@ -522,6 +538,7 @@ function ItineraryCard({ it, now, today, onOpen }: { net: Network; it: Itinerary
         <span className="cm-dur">{mins(it.duration)}</span>
       </span>
       <span className="cm-card-times">{clock(it.dep)} – {clock(it.arr)}{it.transfers ? ` · ${it.transfers} change${it.transfers > 1 ? 's' : ''}` : ' · direct'}</span>
+      {note && <span className={note.kind === 'warn' ? 'cm-card-note' : `chip${note.kind === 'plain' ? '' : ` ${note.kind}`}`}>{note.text}</span>}
       {it.fare && <span className="cm-card-fare">{fareParts(it.fare)}</span>}
       <span className="cm-card-legs">{it.legs.map((l, i) => <LegChip key={i} leg={l} />)}</span>
       {shuttle && <span className="cm-card-note">🚧 Shuttle bus{shuttle.replaces ? ` replaces the ${shuttle.replaces}` : ''}</span>}
@@ -541,16 +558,15 @@ function useLive(it: Itinerary | null, enabled = true) {
     let alive = true;
     const check = () => {
       if (document.visibilityState !== 'visible') return;
-      getJson<Live>(`api/v1/plan/live?legs=${encodeURIComponent(q)}&leaveAt=${encodeURIComponent(it?.leaveAt ?? it?.dep ?? 0)}`).then(d => { if (alive) setLive(d); }).catch(() => undefined);
+      getJson<Live>(`api/v1/plan/live?legs=${encodeURIComponent(q)}&leaveAt=${encodeURIComponent(it?.leaveAt ?? it?.dep ?? 0)}`).then(d => { if (alive) setLive(old => keepKnown(old, d, nowS())); }).catch(() => undefined);
     };
     check();
+    document.addEventListener('visibilitychange', check);
     const t = window.setInterval(check, 30_000);
-    return () => { alive = false; clearInterval(t); };
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', check); };
   }, [it, enabled]);
   return live;
 }
-
-const delta = (s: number | null) => (s === null ? null : Math.abs(s) < 60 ? 'on time' : s > 0 ? `${Math.round(s / 60)} min late` : `${Math.round(-s / 60)} min early`);
 
 /** Share a trip: the phone's share sheet, or copy the link. The link never carries your position (see share.ts). */
 function ShareButton({ it, from, to, className }: { it: Itinerary; from: PlaceRef | null; to: PlaceRef | null; className: string }) {
@@ -572,7 +588,10 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
   const [saving, setSaving] = useState(false);
   const stations = useStationIndex();
   let rideNo = -1;
-  const leave = (it.leaveAt ?? it.dep) + (live?.legs[0]?.depDelta ?? 0);
+  const rides = it.legs.filter((l): l is RideLeg => l.kind === 'ride');
+  const last = rides.length - 1, missed = missedChange(it, live);
+  const asked = (it.leaveAt ?? it.dep) + (live?.legs[0]?.depDelta ?? 0), early = catchUp(it, live, now, asked), leave = asked - early;
+  const arrive = it.arr + (last >= 0 ? rideNow(rides[last], live?.legs[last]).arr - rides[last].arr : 0);
   return (
     <div className="cm-trip">
       <div className="cm-trip-head">
@@ -583,7 +602,7 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
           {liveAllowed && <button className="btn small primary" onClick={onGo}>Go</button>}
         </span>
       </div>
-      <p className="cm-trip-leave"><b>{leaveText(leave, now, liveAllowed)}</b> · Leave {clock(leave)}{it.legs.some(l => l.kind === 'ride') ? ' · 2 min to spare at the stop' : ''} · arrive {clock(it.arr)} · {mins(it.duration)}</p>
+      <p className="cm-trip-leave"><b>{leaveText(leave, now, liveAllowed)}</b> · Leave {clock(leave)}{it.legs.some(l => l.kind === 'ride') ? ` · ${2 + Math.round(early / 60)} min to spare at the stop${early >= 60 ? ', because a late ride can catch up' : ''}` : ''} · arrive {clock(arrive)} · {mins(it.duration)}</p>
       {it.fare && <p className="cm-trip-fare"><b>{fareLine(it.fare)}</b></p>}
       {saving && from && to && <SaveTrip from={from} to={to} arrive={it.arr} onDone={() => { setSaving(false); onSaved(); }} />}
       <ol className="cm-legs">
@@ -596,25 +615,28 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
           const after = nextRide(it.legs, i);
           const change = after && !isBus(leg) && !isBus(after) && stations.has(leg.to.id) ? <ChangeRow from={leg} to={after} /> : null;
           const lv = live?.legs[rideNo];
-          const late = lv ? delta(lv.depDelta) : null;
+          const t = rideNow(leg, lv);
           const bus = isBus(leg);
           return (
             <Fragment key={i}>
             <li className={`ride${leg.shuttle ? ' shuttle' : ''}`} style={{ '--line': bus ? '#FFC72C' : leg.color } as CSSProperties}>
               <span className="cm-leg-ico"><LegChip leg={leg} /></span>
               <div className="cm-leg-body">
-                <div><b>{clock(leg.dep)}</b> board at {leg.from.name}</div>
+                <div><b>{clock(t.dep)}</b> board at {leg.from.name}</div>
                 <div className="muted">{leg.shuttle ? `Shuttle bus${leg.replaces ? ` (replaces the ${leg.replaces})` : ''}` : leg.routeName}
                   {' '}towards {leg.headsign || '—'} · {leg.stops.length - 1} stop{leg.stops.length > 2 ? 's' : ''}</div>
-                <div><b>{clock(leg.arr)}</b> get off at {leg.to.name}</div>
+                <div><b>{clock(t.arr)}</b> get off at {leg.to.name}</div>
+                {missed === i && <p className="notice warn cm-leg-alert">You may miss this {vehicleWord(leg)}: it leaves before you get there. Go back for other trips.</p>}
                 <div className="cm-live">
                   {!live && <span className="muted">Checking live times…</span>}
-                  {lv?.status === 'predicted' && <span className={`chip${lv.depDelta !== null && lv.depDelta > 120 ? ' late' : ' live'}`}>{late ?? 'live'}{lv.depPredicted ? ` · leaves ${clock(lv.depPredicted)}` : ''}</span>}
+                  {t.live && <span className={`chip${t.late !== null && t.late > 120 ? ' late' : ' live'}`}>{t.late === null ? 'Live: extra trip, not in the timetable' : `Live: ${lateText(t.late)}${Math.abs(t.late) >= 60 ? ` · timetable ${clock(t.dep - t.late)}` : ''}`}</span>}
+                  {t.old && lv?.status !== 'passed' && lv?.status !== 'cancelled' && <span className="chip">The last live time. No newer one right now</span>}
+                  {lv?.status === 'passed' && <span className="notice warn">This {vehicleWord(leg)} has already left {leg.from.name}.</span>}
                   {lv?.status === 'cancelled' && !lv.instead && <span className="notice bad">This trip is cancelled. Pick another option.</span>}
                   {lv?.instead && <span className="chip live">{lv.status === 'cancelled' ? 'Replaced: ' : 'Live: '}next one leaves {clock(lv.instead.dep)}{lv.instead.arr ? `, arrives ${clock(lv.instead.arr)}` : ''}</span>}
                   {lv?.status === 'skipped' && <span className="notice warn">This stop is skipped on this trip.</span>}
-                  {lv?.status === 'no_prediction' && !lv.instead && <span className="chip">{leg.shuttle ? 'Shuttles run from the timetable' : 'No live data yet (scheduled)'}</span>}
-                  {lv?.status === 'unavailable' && <span className="chip">Live times unavailable</span>}
+                  {lv?.status === 'no_prediction' && !t.old && !lv.instead && <span className="chip">{leg.shuttle ? 'Shuttles run from the timetable' : leg.times === 'unseen' ? 'Timetable only. The MBTA does not see this one, so it may not come' : 'Timetable. No live time yet'}</span>}
+                  {lv?.status === 'unavailable' && !t.old && <span className="chip">Timetable only. No live times right now</span>}
                   {lv?.vehicle && <span className="muted"> · #{lv.vehicle.label}{lv.vehicle.station ? ` near ${net.stationById.get(lv.vehicle.station)?.name ?? ''}` : ''}</span>}
                   {lv?.alerts.filter(x => !FACILITY.has(x.effect)).slice(0, 1).map(x => <p key={x.id} className="notice warn cm-leg-alert">{x.header}</p>)}
                 </div>
@@ -632,7 +654,7 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
       {!!it.fare?.notes.length && <p className="cm-fare-note muted">{it.fare.notes[0]}</p>}
       {it.fare && it.fare.card === null && it.fare.cash !== null && <p className="cm-fare-note muted">No CharlieCard price for this trip in the MBTA's data (the Commuter Rail takes tickets, mTicket and cash).</p>}
       {it.fare && <p className="cm-fare-note muted">Reduced fares (TAP, seniors, students, youth) are not in the MBTA's data: see <a href="https://www.mbta.com/fares" target="_blank" rel="noreferrer">mbta.com/fares</a>.</p>}
-      <p className="cm-source muted">The plan is MBTA's published timetable{live?.asOf ? `; live check ${clock(live.asOf)}` : ''}.</p>
+      <p className="cm-source muted">{live?.live && live.asOf ? `Live times from the MBTA, ${age(live.asOf, now)}. ` : ''}Times without "Live" are from the published timetable.</p>
       <div className="k-foot"><button className="k-back" onClick={onBack}>Go back</button></div>
     </div>
   );
@@ -669,6 +691,9 @@ function ChangeRow({ from, to }: { from: RideLeg; to: RideLeg }) {
   );
 }
 
+/** Nothing heard about this ride yet: the first prediction counts at once (count -1). */
+const NO_DELAY: ConfirmedDelay = { value: 0, candidate: null, count: -1 };
+
 /** Go: a big countdown to leaving, then to each next step, readable at arm's length. */
 export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: { net: Network; it: Itinerary; from?: PlaceRef; to?: PlaceRef; onBack: (arrived: boolean) => void; onCancel: () => void; onExpire: () => void; demo?: { state: RideState; stopIndex?: number; phase?: 'next-stop' | 'approaching' | 'this-is'; walkPhase?: 'almost' | 'at' } }) {
   useEffect(() => {
@@ -693,12 +718,12 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
   const leg = it.legs[ride.leg]?.kind === 'ride' ? it.legs[ride.leg] as RideLeg : null;
   const nextWalkingRide = it.legs.slice(ride.leg + 1).find((l): l is RideLeg => l.kind === 'ride') ?? null;
   const liveLeg = leg ? live?.legs[rideNo(ride.leg)] : undefined;
-  const [confirmed, setConfirmed] = useState<ConfirmedDelay>({ value: 0, candidate: null, count: 0 });
-  useEffect(() => { setConfirmed({ value: 0, candidate: null, count: 0 }); }, [ride.leg]);
-  useEffect(() => { if (live) setConfirmed(s => confirmDelay(s, liveLeg?.depDelta ?? 0)); }, [live, ride.leg]);
-  const [confirmedArrival, setConfirmedArrival] = useState<ConfirmedDelay>({ value: 0, candidate: null, count: 0 });
-  useEffect(() => { setConfirmedArrival({ value: 0, candidate: null, count: 0 }); }, [ride.leg]);
-  useEffect(() => { if (live) setConfirmedArrival(s => confirmDelay(s, liveLeg?.arrDelta ?? liveLeg?.depDelta ?? 0)); }, [live, ride.leg]);
+  const [confirmed, setConfirmed] = useState<ConfirmedDelay>(NO_DELAY);
+  useEffect(() => { setConfirmed(NO_DELAY); }, [ride.leg]);
+  useEffect(() => { const d = liveLeg?.depDelta; if (d !== null && d !== undefined) setConfirmed(s => confirmDelay(s, d, s.count === -1)); }, [live, ride.leg]);
+  const [confirmedArrival, setConfirmedArrival] = useState<ConfirmedDelay>(NO_DELAY);
+  useEffect(() => { setConfirmedArrival(NO_DELAY); }, [ride.leg]);
+  useEffect(() => { const d = liveLeg?.arrDelta ?? liveLeg?.depDelta; if (d !== null && d !== undefined) setConfirmedArrival(s => confirmDelay(s, d, s.count === -1)); }, [live, ride.leg]);
   const delay = confirmed.value;
   const [routeVehicles, setRouteVehicles] = useState<NonNullable<TrainReport>[]>([]);
   useEffect(() => {
@@ -740,7 +765,7 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
   // arrival counted from where you really are (GPS, your train, or the schedule from the last sure place), not the planned departure
   const arrAt = leg && ride.position ? estimatedDestinationAt(leg, ride.position) : (leg?.arr ?? it.arr) + confirmedArrival.value;
   const depAt = (leg?.dep ?? it.dep) + delay;
-  const leave = (it.leaveAt ?? it.dep) + (rideNo(ride.leg) === 0 ? delay : 0);
+  const asked = (it.leaveAt ?? it.dep) + (rideNo(ride.leg) === 0 ? delay : 0), leave = asked - (rideNo(ride.leg) === 0 ? catchUp(it, live, now, asked) : 0);
   const name = leg ? (leg.shuttle ? 'Shuttle bus' : leg.short || leg.routeName) : '';
   let label: string, target: number | null;
   switch (ride.state) {
@@ -758,6 +783,8 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
   const left = smooth.current ? Math.max(0, smooth.current.clock.shown - now) : null;
   const eta = ride.state === 'aboard' && leg && ride.position ? arrAt + (it.arr - leg.arr) : it.arr + confirmedArrival.value;
   const etaText = `Arrive ${clock(eta)}`;
+  const source = !leg || ride.state === 'aboard' || ride.state === 'arrived' ? '' : confirmed.count === -1 && leg.times !== 'live' && leg.times !== 'added' ? 'timetable time'
+    : `live time${live?.asOf ? `, ${age(live.asOf, now)}` : ''}`;
   const grace = shouldAskRideCheck(ride, now);
   const steps = it.legs.map((l, i) => ({
     at: l.dep + (l.kind === 'ride' ? (live?.legs[rideNo(i)]?.depDelta ?? 0) : 0),
@@ -774,7 +801,7 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
         <p className="cm-go-label">{label}</p>
         {left !== null && <p className="cm-go-count" aria-live={getOffNext ? 'assertive' : 'off'}>{countdown(left)}</p>}
       </div>
-      <p className="cm-go-eta">{phase ? `${phase.sure ? '' : 'Possibly aboard · '}${phase.source === 'gps' ? 'by GPS' : phase.source === 'train' ? 'vehicle report' : 'estimated'} · ${Math.max(0, lastStop - (ride.position?.index ?? phase.stopIndex))} stops · ` : ''}{etaText.toLowerCase()}</p>
+      <p className="cm-go-eta">{phase ? `${phase.sure ? '' : 'Possibly aboard · '}${phase.source === 'gps' ? 'by GPS' : phase.source === 'train' ? 'vehicle report' : 'estimated'} · ${Math.max(0, lastStop - (ride.position?.index ?? phase.stopIndex))} stops · ` : ''}{source && `${source} · `}{etaText.toLowerCase()}</p>
       {(ride.state === 'waiting' || ride.state === 'walking' || ride.state === 'changing' || ride.state === 'missed') && leg && (
         <div className="cm-ride-actions"><button className="btn primary" onClick={() => keep(act(ride, 'on', now))}>{ride.state === 'missed' ? 'I’m on it after all' : `I’m on this ${vehicleWord(leg)}`}</button></div>
       )}
@@ -789,9 +816,9 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
           <b>{clock(s.at)}</b> {s.text}
           {pick === i && s.state !== 'next' && <button className="btn cm-step-start" onClick={e => { e.stopPropagation(); keep(jumpTo(ride, i, now)); setPick(null); }}>Start from here</button>}
         </li>)}
-        <li className={ride.state === 'arrived' ? 'next' : ''}><b>{clock(it.arr)}</b> Arrive</li>
+        <li className={ride.state === 'arrived' ? 'next' : ''}><b>{clock(ride.state === 'arrived' ? it.arr : eta)}</b> Arrive</li>
       </ol>
-      <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>{ride.state === 'arrived' ? 'Done' : 'Map'}</button>{from && to && <ShareButton it={it} from={from} to={to} className="k-back" />}{!demo && <TripDing it={it} leave={(it.leaveAt ?? it.dep) + (live?.legs[0]?.depDelta ?? 0)} tripKey={tripKey} />}<button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
+      <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>{ride.state === 'arrived' ? 'Done' : 'Map'}</button>{from && to && <ShareButton it={it} from={from} to={to} className="k-back" />}{!demo && <TripDing it={it} leave={leave} tripKey={tripKey} />}<button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
     </div>
   );
 }
@@ -815,12 +842,12 @@ function CommuteCard({ trip, now, onOpen }: { trip: SavedTrip; now: number; onOp
   const [it, setIt] = useState<Itinerary | null | undefined>(undefined);
   useEffect(() => {
     const when: When = trip.arriveBy && atFor(dateFor(nowS()), trip.arriveBy) > nowS() ? { mode: 'arrive', time: trip.arriveBy, date: '' } : { mode: 'now', time: '', date: '' };
-    getJson<{ itineraries?: Itinerary[] }>(planUrl(placeOf(trip.from), placeOf(trip.to), when, 1))
+    getJson<Answer>(`${planUrl(placeOf(trip.from), placeOf(trip.to), when, 1)}${when.mode === 'now' || worthAsking(atFor('', when.time), nowS()) ? '&live=1' : ''}`)
       .then(d => setIt(d.itineraries?.[0] ?? null)).catch(() => setIt(null));
   }, [trip.id, Math.floor(now / 300)]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <button className="cm-card cm-commute" onClick={onOpen}>
-      <span className="cm-card-top"><b>{trip.name}</b>{it && <span className="cm-leave">{leaveText(it.leaveAt ?? it.dep, now)}</span>}</span>
+      <span className="cm-card-top"><b>{trip.name}</b>{it && <span className="cm-leave">{leaveText((it.leaveAt ?? it.dep) - catchUp(it, null, now, it.leaveAt ?? it.dep), now)}</span>}</span>
       <span className="cm-card-times">{trip.from.label} → {trip.to.label}{trip.arriveBy ? ` · arrive by ${trip.arriveBy}` : ''}</span>
       {it && <span className="cm-card-legs">{it.legs.map((l, i) => <LegChip key={i} leg={l} />)}</span>}
       {it === null && <span className="muted">No trip found right now.</span>}

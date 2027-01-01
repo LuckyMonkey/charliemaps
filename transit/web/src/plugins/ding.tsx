@@ -3,11 +3,12 @@ import { tripAlerts } from './alerts';
 import { loadActiveTrip } from './activetrip';
 import { cancelPush, chime, disableDing, dingWanted, enableDing, planPush, pushSupported, type DingState } from './notify';
 import type { Itinerary } from './planner';
+import { NOTE_ICON } from '../backend';
 
-const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 function localNote(title: string, body: string, tag: string) {
   if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
-  navigator.serviceWorker?.ready.then(r => r.showNotification(title, { body, tag, icon: 'https://go.fridge.run/assets/touch/transit-192.png' })).catch(() => {});
+  navigator.serviceWorker?.ready.then(r => r.showNotification(title, { body, tag, icon: NOTE_ICON })).catch(() => {});
 }
 
 /** The Go screen's "Ding me" button: plans this trip's alerts (leave in 5, time to go, get off soon) and rings them. */

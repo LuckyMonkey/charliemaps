@@ -7,6 +7,7 @@
 // predictions never overwrite the schedule, nothing is guessed.
 import { EventEmitter } from 'node:events';
 import { serverIndex } from './schedule.js';
+import { SAME_TRIP_S, type LiveCall, type Overlay } from './overlay.js';
 
 type FeedKey = 'vehicles' | 'trip-updates' | 'alerts';
 type FeedState = {
@@ -43,8 +44,9 @@ const failures = new Map<FeedKey, number>();
 let vehicles: Vehicle[] = [];
 let vehiclesTime = 0;
 let arrivalsByStation = new Map<string, Arrival[]>();
-/** trip id -> station id -> predicted time (s) and status; for checking a planned trip later. */
-let tripPredictions = new Map<string, { cancelled: boolean; vehicle: string | null; route: string; to: string; stops: Map<string, { time: number; status: string }>; order: { station: string; time: number; status: string }[] }>();
+type Predicted = { cancelled: boolean; vehicle: string | null; route: string; dir: number | null; to: string; calls: LiveCall[]; order: { station: string; time: number; status: string }[] };
+/** trip id -> its predicted calls in order; for checking a planned trip later and for planning with live times. */
+let tripPredictions = new Map<string, Predicted>();
 let tripTime = 0;
 let alerts: Alert[] = [];
 let alertsTime = 0;
@@ -102,16 +104,16 @@ function parseTripUpdates(body: any) {
       || idx?.directionDestination[`${route}|${dir}`] || '';
     const cancelled = trip.schedule_relationship === 'CANCELED';
     const updates: any[] = tu.stop_time_update ?? [];
-    const tstops = new Map<string, { time: number; status: string }>();
+    const calls: LiveCall[] = [];
     const order: { station: string; time: number; status: string }[] = [];
-    trips.set(String(trip.trip_id ?? ''), { cancelled, vehicle: tu.vehicle?.label ?? null, route, to, stops: tstops, order });
+    trips.set(String(trip.trip_id ?? ''), { cancelled, vehicle: tu.vehicle?.label ?? null, route, dir, to, calls, order });
     for (const u of updates) {
       const st = stationOf(u.stop_id);
       const t = Number((u.departure ?? u.arrival)?.time);
       const ta = Number((u.arrival ?? u.departure)?.time);
       if (st && (ta || t)) order.push({ station: st, time: ta || t, status: u.schedule_relationship === 'SKIPPED' ? 'skipped' : 'predicted' });
-      if (st) tstops.set(st, { time: t || ta || 0, status: u.schedule_relationship === 'SKIPPED' ? 'skipped' : 'predicted' });
-      if (st && ta) tstops.set(`${st}#arr`, { time: ta, status: u.schedule_relationship === 'SKIPPED' ? 'skipped' : 'predicted' });
+      const skipped = u.schedule_relationship === 'SKIPPED' || u.schedule_relationship === 'CANCELLED';
+      if (st && (t || ta || skipped)) calls.push({ station: st, arr: ta || t || null, dep: t || ta || null, ...(skipped ? { skipped } : {}) });
     }
     updates.forEach((u, i) => {
       const last = i === updates.length - 1;
@@ -166,6 +168,9 @@ function parseAlerts(body: any) {
 
 const PARSE: Record<FeedKey, (body: any) => void> = { vehicles: parseVehicles, 'trip-updates': parseTripUpdates, alerts: parseAlerts };
 
+/** Read a feed body that was fetched elsewhere (the static build's browser worker, web/static/live.ts). */
+export function ingest(key: FeedKey, body: unknown) { PARSE[key](body); }
+
 async function poll(key: FeedKey): Promise<void> {
   const { url, everyMs } = FEEDS[key];
   const prior = states.get(key);
@@ -213,16 +218,18 @@ function touch(...keys: FeedKey[]) {
 }
 
 /**
- * Want feeds. The cache is shared by everyone: whatever we already hold (up to WARM_MS old) is answered at once,
- * with its as-of time, while a refresh runs in the background for the next ask. Only an empty cache waits
- * (up to waitMs) for MBTA.
+ * Want feeds. The cache is shared by everyone: whatever we already hold (up to maxAgeMs old) is answered at once,
+ * with its as-of time, while a refresh runs in the background for the next ask. Only an older or empty cache waits
+ * (up to waitMs) for MBTA. Anything that tells a rider when to leave asks for DEPARTURES_MS: an hour-old answer once
+ * left the first look at a trip without live times.
  */
 const WARM_MS = Number(process.env.MBTA_WARM_MS) || 3_600_000;
-export async function want(keys: FeedKey[], waitMs = 6000) {
+export const DEPARTURES_MS = 60_000;
+export async function want(keys: FeedKey[], waitMs = 6000, maxAgeMs = WARM_MS) {
   touch(...keys);
   const pending = keys.filter(k => {
     const at = states.get(k)?.fetchedAt;
-    return !at || Date.now() - Date.parse(at) > WARM_MS;
+    return !at || Date.now() - Date.parse(at) > maxAgeMs;
   }).map(k => inflight.get(k)).filter((p): p is Promise<void> => !!p);
   if (pending.length) await Promise.race([Promise.all(pending), new Promise(r => setTimeout(r, waitMs))]);
 }
@@ -294,6 +301,33 @@ export function alertedRoutes() {
   return out;
 }
 
+/** The prediction for a trip at a station; of two calls there (a loop), the one nearest the time we expect. */
+function callAt(p: Predicted | undefined, station: string, near: number, which: 'arr' | 'dep'): LiveCall | undefined {
+  let best: LiveCall | undefined, gap = Infinity;
+  for (const c of p?.calls ?? []) {
+    if (c.station !== station) continue;
+    const t = c[which] ?? c.dep ?? c.arr, d = t === null || !near ? 0 : Math.abs(t - near);
+    if (d < gap) { gap = d; best = c; }
+  }
+  return gap > SAME_TRIP_S ? undefined : best; // the same trip on another day
+}
+
+/** Everything the MBTA predicts now, for a plan with live times (planner.ts lays it over the timetable). */
+let overlayMemo: { stamp: string; value: Overlay } | null = null;
+export function overlay(routes?: string[], stations?: string[]): Overlay {
+  touch('trip-updates');
+  const stamp = `${tripTime}|${routes?.join() ?? '*'}|${stations?.join() ?? '*'}`, live = fresh(tripTime);
+  if (overlayMemo && overlayMemo.stamp === stamp && overlayMemo.value.live === live) return overlayMemo.value;
+  const only = routes && new Set(routes);
+  const value: Overlay = {
+    asOf: tripTime || null, live, ...(routes ? { routes } : {}), ...(stations ? { stations } : {}),
+    trips: !live ? [] : [...tripPredictions].filter(([, p]) => !only || only.has(p.route))
+      .map(([trip, p]) => ({ trip, route: p.route, dir: p.dir, to: p.to, cancelled: p.cancelled, vehicle: p.vehicle, calls: p.calls })),
+  };
+  overlayMemo = { stamp, value };
+  return value;
+}
+
 /**
  * Realtime check of a planned journey: for each ride leg (trip, board station, alight station, scheduled times)
  * the MBTA prediction, if any. delta = predicted - scheduled (s). No prediction is "no data", never "on time".
@@ -302,33 +336,35 @@ export function legDeltas(legs: { trip: string; from: string; to: string; dep: n
   touch('trip-updates', 'vehicles', 'alerts');
   const live = fresh(tripTime);
   return {
-    asOf: tripTime || null, live,
+    asOf: tripTime || null, live, ageS: tripTime ? nowS() - tripTime : null,
     legs: legs.map(l => {
-      const p = tripPredictions.get(l.trip);
+      const p = live ? tripPredictions.get(l.trip) : undefined; // old predictions are not shown as live ones
       const v = vehicles.find(x => x.trip === l.trip) ?? null;
-      const dep = p?.stops.get(l.from);
-      const arr = p?.stops.get(`${l.to}#arr`) ?? p?.stops.get(l.to);
-      const status = !live ? 'unavailable' : p?.cancelled ? 'cancelled' : dep?.status === 'skipped' ? 'skipped' : (dep || arr) ? 'predicted' : 'no_prediction';
+      const depCall = callAt(p, l.from, l.dep, 'dep'), arrCall = callAt(p, l.to, l.arr, 'arr');
+      const dep = depCall && !depCall.skipped ? depCall.dep : null, arr = arrCall && !arrCall.skipped ? arrCall.arr : null;
+      // The MBTA drops a stop from its predictions once the vehicle has passed it.
+      const passed = !!p && !depCall && !!arrCall;
+      const status = !live ? 'unavailable' : p?.cancelled ? 'cancelled' : depCall?.skipped || arrCall?.skipped ? 'skipped'
+        : dep !== null ? 'predicted' : passed ? 'passed' : 'no_prediction';
       // The planned trip has no live data or is cancelled (MBTA often swaps scheduled subway trips for
       // ADDED ones): offer the next predicted vehicle of the same route from the same stop that also
       // calls at the leg's destination.
       let instead: { trip: string; dep: number; arr: number | null; vehicle: string | null } | null = null;
-      if (live && status !== 'predicted') {
+      if (live && (status !== 'predicted' || dep! < nowS() - 60)) {
         const now = nowS();
         for (const a of arrivalsByStation.get(l.from) ?? []) {
           if (a.route !== l.route || a.time < now || a.status !== 'predicted' || a.trip === l.trip) continue;
-          const tp = tripPredictions.get(a.trip);
-          const end = tp?.stops.get(`${l.to}#arr`) ?? tp?.stops.get(l.to);
-          if (!end || end.time <= a.time) continue;
-          instead = { trip: a.trip, dep: a.time, arr: end.time, vehicle: a.vehicle };
+          const end = tripPredictions.get(a.trip)?.calls.find(c => c.station === l.to && !c.skipped && (c.arr ?? 0) > a.time);
+          if (!end) continue;
+          instead = { trip: a.trip, dep: a.time, arr: end.arr, vehicle: a.vehicle };
           break;
         }
       }
       return {
         instead,
         trip: l.trip, status,
-        depPredicted: dep?.time ?? null, arrPredicted: arr?.time ?? null,
-        depDelta: dep?.time ? dep.time - l.dep : null, arrDelta: arr?.time ? arr.time - l.arr : null,
+        depPredicted: dep, arrPredicted: arr,
+        depDelta: dep !== null ? dep - l.dep : null, arrDelta: arr !== null ? arr - l.arr : null,
         vehicle: v ? { label: v.label, lat: v.lat, lon: v.lon, status: v.status, station: v.station, ts: v.ts } : null,
         alerts: alerts.filter(a => a.routes.includes(l.route) && (a.stations.length === 0 || a.stations.includes(l.from) || a.stations.includes(l.to)))
           .slice(0, 3).map(a => ({ id: a.id, header: a.header, severity: a.severity, effect: a.effect })),

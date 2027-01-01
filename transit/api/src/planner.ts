@@ -1,15 +1,16 @@
 import { bufferedLeaveAt } from './walk-buffer.js';
 // Journey planner: earliest arrival over the published timetable (Connection Scan Algorithm),
-// at station level, with transfer slack and footpaths. Schedule only: realtime deltas are a
-// separate, later call (/api/plan/live), so a plan never silently mixes predictions into the
-// timetable (docs/ARCHITECTURE.md rule 3 and 8). Data: schedule.json (tools/build-schedule.py),
-// an in-memory derived index; GTFS remains the source.
+// at station level, with transfer slack and footpaths. A plan is the timetable alone, or (`live`) the timetable with the
+// MBTA's predictions laid over it (overlay.ts): then every ride says which of the two its times come from and what the
+// timetable had, so predictions are never mixed in silently (docs/TIMING.md). Data: schedule.json
+// (tools/build-schedule.py), an in-memory derived index; GTFS remains the source.
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { feedDir, onFeedChange } from './feed.js';
 import { stopOffsets } from './stop-times.js';
+import { sameWay, shiftTrip, type Call, type LiveTrip, type Overlay } from './overlay.js';
 
-type Raw = {
+export type Raw = {
   stations: [string, string, number, number, number, number][];
   routes: Record<string, [string, string, string, string, string, string]>;
   services: Record<string, [string, string, string, string[], string[]]>;
@@ -50,9 +51,11 @@ function loadFares(): Fares | null {
 }
 
 function load() {
-  if (raw) return raw;
-  const file = path.join(feedDir(), 'schedule.json');
-  raw = JSON.parse(readFileSync(file, 'utf8')) as Raw;
+  return raw ?? useTimetable(JSON.parse(readFileSync(path.join(feedDir(), 'schedule.json'), 'utf8')) as Raw);
+}
+/** Plan from this timetable. The static build gives the days it has downloaded, and calls again when it has more. */
+export function useTimetable(next: Raw): Raw {
+  raw = next; cached = null; dayTrips = null; patched = null;
   stationIndex = new Map(raw.stations.map((s, i) => [s[0], i]));
   tripTimeStart = new Int32Array(raw.trips.id.length + 1);
   let o = 0;
@@ -74,18 +77,25 @@ export function plannerReady() {
 // ---- service days -------------------------------------------------------------------------------
 type Day = { date: string; midnight: number; weekday: number };
 
-/** The local date, its midnight (epoch s; GTFS "noon minus 12h") and weekday 0=Mon, for an instant. */
-function localDay(epochS: number, shiftDays = 0): Day {
-  const d = new Date((epochS + shiftDays * 86400) * 1000);
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-  }).formatToParts(d).map(p => [p.type, p.value]));
-  const date = `${parts.year}${parts.month}${parts.day}`;
-  const secOfDay = Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second);
-  // noon minus 12 h, so DST days still line up with GTFS times
-  const noon = epochS + shiftDays * 86400 - secOfDay + 12 * 3600;
-  const weekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(parts.weekday);
-  return { date, midnight: noon - 12 * 3600, weekday };
+const wall = new Intl.DateTimeFormat('en-US', {
+  timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const wallParts = (epochS: number) => Object.fromEntries(wall.formatToParts(new Date(epochS * 1000)).map(p => [p.type, p.value]));
+
+/** Boston's date at an instant (or some days from it), its GTFS midnight ("noon minus 12 h", epoch s) and weekday 0=Mon. */
+export function localDay(epochS: number, shiftDays = 0): Day {
+  const p = wallParts(epochS);
+  const noonUtc = new Date(Date.UTC(+p.year, +p.month - 1, +p.day + shiftDays, 17)); // noon in winter, 1 pm in summer
+  const date = noonUtc.toISOString().slice(0, 10).replace(/-/g, '');
+  const at = noonUtc.getTime() / 1000;
+  const noon = at - (Number(wallParts(at).hour) - 12) * 3600;
+  return { date, midnight: noon - 12 * 3600, weekday: (noonUtc.getUTCDay() + 6) % 7 };
+}
+
+/** Whether a timetable from `start` to `end` (YYYYMMDD) covers this moment: also the small hours after its last day. */
+export function inSeason(at: number, start: string, end: string) {
+  const day = localDay(at);
+  return (!start || day.date >= start) && (!end || (at - day.midnight < 4 * 3600 ? localDay(at, -1) : day).date <= end);
 }
 
 function activeServices(day: Day): Set<string> {
@@ -100,23 +110,29 @@ function activeServices(day: Day): Set<string> {
 }
 
 // ---- connections for a service day (cached) ---------------------------------------------------------
-type Conns = { day: Day; dep: Int32Array; arr: Int32Array; from: Int32Array; to: Int32Array; trip: Int32Array; seq: Int16Array; n: number };
+type Conns = { day: Day; dep: Int32Array; arr: Int32Array; from: Int32Array; to: Int32Array; trip: Int32Array; seq: Int16Array; n: number; live?: Patch };
 let cached: Conns | null = null;
+
+/** The service days whose trips can be on the road on a day: its own, last night's late trips, and tomorrow's first ones. */
+function runsOn(day: Day) {
+  const noon = day.midnight + 12 * 3600, before = localDay(noon, -1), after = localDay(noon, 1);
+  return [
+    { services: activeServices(day), shift: 0, runs: () => true },
+    { services: activeServices(before), shift: before.midnight - day.midnight, runs: (start: number) => start >= 20 * 3600 },
+    { services: activeServices(after), shift: after.midnight - day.midnight, runs: (start: number) => start < 8 * 3600 },
+  ];
+}
 
 function connectionsFor(day: Day): Conns {
   if (cached && cached.day.date === day.date) return cached;
   const r = load();
-  const today = activeServices(day);
-  const yesterday = activeServices(localDay(day.midnight + 12 * 3600, -1));
+  const days = runsOn(day);
   const list: number[] = []; // flat: dep, arr, from, to, trip, seq
   const T = r.trips;
   for (let t = 0; t < T.id.length; t++) {
-    const onToday = today.has(T.service[t]);
-    const onYesterday = yesterday.has(T.service[t]) && T.start[t] >= 20 * 3600;
-    if (!onToday && !onYesterday) continue;
     const stops = r.patterns[T.pattern[t]];
-    for (const shift of [onToday ? 0 : null, onYesterday ? -86400 : null]) {
-      if (shift === null) continue;
+    for (const { services, shift, runs } of days) {
+      if (!services.has(T.service[t]) || !runs(T.start[t])) continue;
       let time = T.start[t] + shift;
       for (let k = 0; k + 1 < stops.length; k++) {
         const next = time + r.times[tripTimeStart[t] + k];
@@ -125,6 +141,13 @@ function connectionsFor(day: Day): Conns {
       }
     }
   }
+  const c = sortedConns(day, list);
+  cached = c;
+  return c;
+}
+
+/** Connections in order of departure, from a flat list of dep, arr, from, to, trip, seq. */
+function sortedConns(day: Day, list: number[]): Conns {
   const n = list.length / 6;
   const order = new Int32Array(n);
   for (let i = 0; i < n; i++) order[i] = i;
@@ -136,16 +159,142 @@ function connectionsFor(day: Day): Conns {
     const o = order[i] * 6;
     c.dep[i] = list[o]; c.arr[i] = list[o + 1]; c.from[i] = list[o + 2]; c.to[i] = list[o + 3]; c.trip[i] = list[o + 4]; c.seq[i] = list[o + 5];
   }
-  cached = c;
   return c;
+}
+
+// ---- the same day with live times ---------------------------------------------------------------------
+/** A trip whose times come from the MBTA. `t` is its timetable index, or -1 for a trip that is not in the timetable. */
+type LiveRun = { t: number; live: LiveTrip; stops: number[]; calls: Call[] };
+type Patch = { runs: LiveRun[]; base: number; unseen: Set<number> };
+let patched: { base: Conns; overlay: Overlay; start: number; conns: Conns } | null = null;
+const PATCH_HOURS = MAX_HOURS + 3;
+
+const stationsOf = (t: number) => { const r = load(); return r.patterns[r.trips.pattern[t]].map(i => r.stations[i][0]); };
+function timesOf(t: number, from: number): number[] {
+  const r = load(), n = r.patterns[r.trips.pattern[t]].length, out = [from + r.trips.start[t]];
+  for (let k = 0; k + 1 < n; k++) out.push(out[k] + r.times[tripTimeStart[t] + k]);
+  return out;
+}
+
+/** The overlay's trips against one day's timetable: which are moved or gone, which are new, which nobody has seen. */
+function liveRuns(day: Day, overlay: Overlay) {
+  const r = load(), days = runsOn(day), asked = overlay.stations && new Set(overlay.stations);
+  const gone = new Set<number>(), runs: LiveRun[] = [];
+  // Where each predicted trip is next, and the way it goes (an added trip seen at one stop goes the way its direction goes).
+  const ways = new Map<string, { at: string; time: number; way: string[] }[]>(), wayOf = new Map<string, string[]>();
+  for (const x of overlay.trips) { const t = tripIndex.get(x.trip); if (t !== undefined) wayOf.set(`${x.route}|${x.dir}`, stationsOf(t)); }
+  for (const trip of overlay.trips) {
+    const calls = trip.calls.filter(c => c.skipped || (c.dep ?? c.arr) !== null);
+    const t = tripIndex.get(trip.trip), ahead = calls.find(c => (c.dep ?? c.arr ?? 0) >= (overlay.asOf ?? 0) - 120);
+    if (ahead && !trip.cancelled) {
+      const way = t !== undefined ? stationsOf(t) : calls.length > 1 ? calls.map(c => c.station) : wayOf.get(`${trip.route}|${trip.dir}`);
+      if (way) (ways.get(trip.route) ?? ways.set(trip.route, []).get(trip.route)!).push({ at: ahead.station, time: (ahead.dep ?? ahead.arr)!, way });
+    }
+    if (t === undefined) {
+      if (trip.cancelled) continue;
+      const kept = calls.filter(c => !c.skipped && stationIndex.has(c.station));
+      if (kept.length < 2) continue;
+      let floor = 0;
+      runs.push({ t: -1, live: trip, stops: kept.map(c => stationIndex.get(c.station)!), calls: kept.map((c, at) => {
+        const dep = Math.max((c.dep ?? c.arr)!, floor), arr = Math.max(Math.min(c.arr ?? dep, dep), floor); floor = dep;
+        return { at, arr, dep, sched: null, known: true };
+      }) });
+      continue;
+    }
+    if (trip.cancelled) { gone.add(t); continue; }
+    for (const { services, shift, runs: runsToday } of days) {
+      if (!services.has(r.trips.service[t]) || !runsToday(r.trips.start[t])) continue;
+      const moved = shiftTrip(stationsOf(t), timesOf(t, day.midnight + shift), calls, asked);
+      if (!moved) continue;
+      gone.add(t);
+      runs.push({ t, live: trip, stops: r.patterns[r.trips.pattern[t]], calls: moved });
+      break;
+    }
+  }
+  // Timetable trips the live data should show and does not. The MBTA tracks every bus that is out or due within about half an
+  // hour, and replaces scheduled trains with its own entries. A train missing from the data is not offered; a bus is, marked.
+  const unseen = new Set<number>();
+  const now = overlay.asOf ?? 0;
+  const seen = new Set(overlay.trips.map(x => x.trip));
+  for (const t of todaysTrips(day, overlay.routes)) {
+    if (seen.has(r.trips.id[t.t])) continue;
+    const route = r.trips.route[t.t], list = ways.get(route);
+    if (!list) continue;
+    const start = day.midnight + t.shift + r.trips.start[t.t];
+    if (start > now + 2 * 3600 || start < now - 3 * 3600) continue;
+    const mine = stationsOf(t.t), times = timesOf(t.t, day.midnight + t.shift);
+    if (times[times.length - 1] < now) continue;
+    const same = list.filter(w => sameWay(w.way, mine));
+    const covered = start <= now + 10 * 60 || same.some(w => { const k = mine.indexOf(w.at); return k >= 0 && times[k] <= w.time; });
+    if (!covered) continue;
+    if (['subway', 'mattapan'].includes(r.routes[route]?.[2])) { if (same.length) gone.add(t.t); } else unseen.add(t.t);
+  }
+  return { gone, runs, unseen };
+}
+let dayTrips: { date: string; byRoute: Map<string, { t: number; shift: number }[]> } | null = null;
+function todaysTrips(day: Day, routes?: string[]) {
+  const T = load().trips;
+  if (dayTrips?.date !== day.date) {
+    const byRoute = new Map<string, { t: number; shift: number }[]>(), days = runsOn(day);
+    for (let t = 0; t < T.id.length; t++) for (const d of days) if (d.services.has(T.service[t]) && d.runs(T.start[t])) {
+      (byRoute.get(T.route[t]) ?? byRoute.set(T.route[t], []).get(T.route[t])!).push({ t, shift: d.shift });
+    }
+    dayTrips = { date: day.date, byRoute };
+  }
+  return (routes ?? [...dayTrips.byRoute.keys()]).flatMap(x => dayTrips!.byRoute.get(x) ?? []);
+}
+onFeedChange(() => { dayTrips = null; patched = null; });
+
+/** The day's connections from `start` (epoch s) on, with the overlay's trips moved, removed and added. */
+function withLive(c: Conns, overlay: Overlay | undefined, start: number): Conns {
+  if (!overlay?.live || !overlay.trips.length) return c;
+  const now = overlay.asOf ?? start;
+  if (start > now + 3 * 3600) return c; // too far ahead for live data to say anything
+  const from = Math.min(start, now) - c.day.midnight;
+  if (patched && patched.base === c && patched.overlay === overlay && from >= patched.start) return patched.conns;
+  const { gone, runs, unseen } = liveRuns(c.day, overlay);
+  const base = load().trips.id.length, until = from + PATCH_HOURS * 3600, list: number[] = [];
+  runs.forEach((run, i) => {
+    for (let k = 0; k + 1 < run.calls.length; k++) {
+      const a = run.calls[k], b = run.calls[k + 1];
+      if (a.dep - c.day.midnight >= from) list.push(a.dep - c.day.midnight, b.arr - c.day.midnight, run.stops[a.at], run.stops[b.at], base + i, k);
+    }
+  });
+  const extra = sortedConns(c.day, list);
+  let lo = 0, hi = c.n;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (c.dep[mid] < from) lo = mid + 1; else hi = mid; }
+  let end = lo;
+  while (end < c.n && c.dep[end] <= until) end++;
+  const size = end - lo + extra.n;
+  const out: Conns = {
+    day: c.day, n: 0, dep: new Int32Array(size), arr: new Int32Array(size), from: new Int32Array(size), to: new Int32Array(size), trip: new Int32Array(size), seq: new Int16Array(size),
+    live: { runs, base, unseen },
+  };
+  const put = (s: Conns, i: number) => { const n = out.n++; out.dep[n] = s.dep[i]; out.arr[n] = s.arr[i]; out.from[n] = s.from[i]; out.to[n] = s.to[i]; out.trip[n] = s.trip[i]; out.seq[n] = s.seq[i]; };
+  let j = 0;
+  for (let i = lo; i < end; i++) {
+    if (gone.has(c.trip[i])) continue;
+    while (j < extra.n && extra.dep[j] <= c.dep[i]) put(extra, j++);
+    put(c, i);
+  }
+  while (j < extra.n) put(extra, j++);
+  patched = { base: c, overlay, start: from, conns: out };
+  return out;
 }
 
 // ---- the scan -------------------------------------------------------------------------------------
 export type Leg =
   | { kind: 'ride'; route: string; routeName: string; short: string; mode: string; color: string; text: string; trip: string; headsign: string;
       shuttle?: boolean; replaces?: string;
-      from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes: number[] }
+      from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes: number[];
+      /** What the timetable says, when dep and arr come from the MBTA's live data (absent: an added trip, not in it). */
+      sched?: { dep: number; arr: number };
+      /** Where dep and arr come from. Absent: the timetable, and nobody looked. */
+      times?: TimesFrom }
   | { kind: 'walk'; from: Place; to: Place; dep: number; arr: number; seconds: number };
+/** live: predicted now. added: predicted, and not in the timetable. timetable: no prediction yet.
+ * unseen: no prediction although the MBTA should have one by now, so it may not come. */
+export type TimesFrom = 'live' | 'added' | 'timetable' | 'unseen';
 export type Place = { id: string; name: string; lat: number; lon: number };
 export type Itinerary = { dep: number; arr: number; leaveAt: number; duration: number; transfers: number; walkS: number; legs: Leg[]; notes: string[]; fare: Fare };
 
@@ -248,7 +397,7 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
   const how = new Int32Array(N).fill(-1);           // connection index that got us here, or -2 walk, -3 origin
   const walkFrom = new Int32Array(N).fill(-1);
   const walkSecs = new Int32Array(N).fill(0);
-  const boarded = new Int32Array(r.trips.id.length).fill(-1); // connection where the trip was boarded
+  const boarded = new Int32Array(r.trips.id.length + (c.live?.runs.length ?? 0)).fill(-1); // connection where the trip was boarded
   const relaxWalks = (s: number, t: number) => {
     for (const [to, secs] of walksFrom[s]) {
       const at = t + secs;
@@ -298,21 +447,27 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
     const exit = how[s];
     const trip = c.trip[exit];
     const enter = boarded[trip];
-    const stops: Place[] = [];
-    // the stations ridden through, in order
-    const pat = r.patterns[r.trips.pattern[trip]];
-    for (let k = c.seq[enter]; k <= c.seq[exit] + 1; k++) stops.push(place(pat[k]));
-    const route = r.trips.route[trip];
+    const run = c.live && trip >= c.live.base ? c.live.runs[trip - c.live.base] : null;
+    const first = c.seq[enter], final = c.seq[exit] + 1;
+    // the stations ridden through, in order, and seconds from departure to each
+    const pat = run ? run.stops : r.patterns[r.trips.pattern[trip]];
+    const ridden = run ? run.calls.slice(first, final + 1) : null;
+    const stops = ridden ? ridden.map(x => place(run!.stops[x.at])) : pat.slice(first, final + 1).map(place);
+    const stopTimes = ridden ? ridden.map((x, k) => (k ? x.arr - ridden[0].dep : 0)) : stopOffsets(r.times, tripTimeStart[trip], first, c.seq[exit]);
+    const t = run ? run.t : trip;
+    const route = t >= 0 ? r.trips.route[t] : run!.live.route;
     const ri = r.routes[route] ?? [route, '', 'other', '#7C878E', '#FFFFFF', ''];
     const shuttle = ri[2] === 'shuttle' || /shuttle/i.test(`${route} ${ri[0]} ${ri[1]}`);
     // the shuttle names the line it stands in for ("Blue Line Shuttle"); otherwise the line serving most of its stations
     const named = /\b(Red|Orange|Blue|Green|Silver)\s+Line\b|\bMattapan\b/i.exec(`${ri[1]} ${ri[0]}`);
     const replaces = shuttle ? (named ? (named[1] ? `${named[1][0].toUpperCase()}${named[1].slice(1).toLowerCase()} Line` : 'Mattapan Trolley') : replacedLine(pat)) : undefined;
-    const stopTimes = stopOffsets(r.times, tripTimeStart[trip], c.seq[enter], c.seq[exit]);
+    const sched = ridden && ridden[0].sched !== null ? { dep: ridden[0].sched, arr: ridden[ridden.length - 1].sched! } : null;
     legs.push({
-      kind: 'ride', route, routeName: ri[0], short: ri[1], mode: ri[2], color: ri[3], text: ri[4], trip: r.trips.id[trip],
+      kind: 'ride', route, routeName: ri[0], short: ri[1], mode: ri[2], color: ri[3], text: ri[4], trip: t >= 0 ? r.trips.id[t] : run!.live.trip,
       stopTimes,
-      headsign: r.headsigns[r.trips.headsign[trip]], from: place(c.from[enter]), to: place(s), dep: c.dep[enter], arr: c.arr[exit], stops,
+      headsign: t >= 0 ? r.headsigns[r.trips.headsign[t]] : run!.live.to, from: place(c.from[enter]), to: place(s), dep: c.dep[enter], arr: c.arr[exit], stops,
+      ...(c.live ? { times: run ? (sched ? 'live' as const : 'added' as const) : c.live.unseen.has(trip) ? 'unseen' as const : 'timetable' as const } : {}),
+      ...(sched ? { sched } : {}),
       ...(shuttle ? { shuttle: true, replaces } : {}),
     });
     s = c.from[enter];
@@ -374,7 +529,7 @@ function addPointWalk(it: Itinerary, start: Place, end: Place, fromWalk: number,
   return it;
 }
 
-export type PlanRequest = { from: string; to: string; at: number; mode?: 'depart' | 'arrive'; arriveAt?: number; count?: number; stopParent: Record<string, string> };
+export type PlanRequest = { from: string; to: string; at: number; mode?: 'depart' | 'arrive'; arriveAt?: number; count?: number; stopParent: Record<string, string>; live?: Overlay };
 
 /** For "arrive by": leaving later is better, unless it costs one more change for less than ten minutes. */
 const ease = (it: Itinerary) => it.dep - it.transfers * 600 - it.walkS;
@@ -397,18 +552,18 @@ export function planRequest(req: PlanRequest) {
     if (req.mode === 'arrive' && req.arriveAt) {
       // Find the latest feasible departure without turning the timetable into a second index.
       const deadline = req.arriveAt - (toPoint ? t.walk : 0);
-      let low = deadline - MAX_HOURS * 3600, high = deadline, best: Itinerary | null = null;
+      let low = Math.max(deadline - MAX_HOURS * 3600, req.live?.live ? req.live.asOf ?? 0 : 0), high = deadline, best: Itinerary | null = null;
       for (let n = 0; n < 10 && low <= high; n++) {
         const mid = Math.floor((low + high) / 2);
-        const candidate = plan(o.s.id, t.s.id, mid + Math.ceil(o.walk * 1.2) + 120, req.stopParent, 1);
+        const candidate = plan(o.s.id, t.s.id, mid + Math.ceil(o.walk * 1.2) + 120, req.stopParent, 1, req.live);
         if ('error' in candidate || !candidate.itineraries.length || candidate.itineraries[0].arr > deadline) high = mid - 60;
         else { best = candidate.itineraries[0]; low = candidate.itineraries[0].dep + 60; }
       }
       // The latest departure can be a dash with a change too many. Offer the calmer trips just before it as well.
-      const before = best && plan(o.s.id, t.s.id, best.dep - 45 * 60, req.stopParent, wanted + 3);
+      const before = best && plan(o.s.id, t.s.id, best.dep - 45 * 60, req.stopParent, wanted + 3, req.live);
       itineraries = best ? withoutWorse([best, ...(before && !('error' in before) ? before.itineraries.filter(x => x.arr <= deadline) : [])]) : [];
     } else {
-      const base = plan(o.s.id, t.s.id, req.at + Math.ceil(o.walk * 1.2) + 120, req.stopParent, wanted + 1);
+      const base = plan(o.s.id, t.s.id, req.at + Math.ceil(o.walk * 1.2) + 120, req.stopParent, wanted + 1, req.live);
       if ('error' in base) continue;
       itineraries = base.itineraries;
     }
@@ -420,10 +575,12 @@ export function planRequest(req: PlanRequest) {
   // Earliest arrival first; of two arriving together, the one that leaves later (less waiting).
   out.sort((a, b) => a.arr - b.arr || b.dep - a.dep);
   if (req.mode === 'arrive' && req.arriveAt) out.sort((a, b) => ease(b) - ease(a));
-  return { from: fromPoint ?? stationPlace(req.from, req.stopParent), to: toPoint ?? stationPlace(req.to, req.stopParent), at: req.mode === 'arrive' ? req.arriveAt : req.at, mode: req.mode ?? 'depart', source: 'schedule' as const, itineraries: out.slice(0, wanted) };
+  return { from: fromPoint ?? stationPlace(req.from, req.stopParent), to: toPoint ?? stationPlace(req.to, req.stopParent), at: req.mode === 'arrive' ? req.arriveAt : req.at, mode: req.mode ?? 'depart', ...sourceOf(req.live), itineraries: out.slice(0, wanted) };
 }
 
-export function plan(fromId: string, toId: string, atEpochS: number, stopParent: Record<string, string>, count = 3) {
+const sourceOf = (live?: Overlay) => (live?.live ? { source: 'live' as const, asOf: live.asOf } : { source: 'schedule' as const, asOf: null });
+
+export function plan(fromId: string, toId: string, atEpochS: number, stopParent: Record<string, string>, count = 3, live?: Overlay) {
   const from = resolve(fromId, stopParent);
   const to = resolve(toId, stopParent);
   if (!from.length || !to.length) return { error: 'unknown_place' as const };
@@ -434,14 +591,51 @@ export function plan(fromId: string, toId: string, atEpochS: number, stopParent:
   for (let k = 0; k < count + 2 && out.length < count; k++) {
     // Service day of the departure; before 3 a.m. the previous day's late trips are included.
     const day = localDay(start);
-    const c = connectionsFor(day);
+    const c = withLive(connectionsFor(day), live, start);
     const it = scan(c, from, targets, start - day.midnight);
     if (!it) break;
     const firstRide = it.legs.find(l => l.kind === 'ride');
     if (!out.some(o => o.dep === it.dep && o.arr === it.arr)) out.push(it);
     start = (firstRide ? firstRide.dep : it.dep) + 60;
   }
-  return { from: place(from[0]), to: place(to[0]), at: atEpochS, source: 'schedule' as const, itineraries: out };
+  return { from: place(from[0]), to: place(to[0]), at: atEpochS, ...sourceOf(live), itineraries: out };
+}
+
+/** One line of a departures board. `time` is the best known one; `scheduled` the timetable's (null: an added trip). */
+export type Departure = { route: string; to: string; time: number; scheduled: number | null; trip: string; vehicle: string | null; status: 'predicted' | 'scheduled' | 'unseen' | 'cancelled' };
+
+/** What leaves a station in the next hour and a half: predicted times where there are any, the timetable for the rest. */
+export function departuresAt(id: string, at: number, stopParent: Record<string, string>, live?: Overlay, limit = 40) {
+  const si = resolve(id, stopParent)[0];
+  if (si === undefined) return null;
+  const r = load(), day = localDay(at), c = withLive(connectionsFor(day), live, at), from = at - day.midnight, out: Departure[] = [];
+  let lo = 0, hi = c.n;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (c.dep[mid] < from) lo = mid + 1; else hi = mid; }
+  for (let i = lo; i < c.n && c.dep[i] <= from + 5400 && out.length < limit; i++) {
+    if (c.from[i] !== si) continue;
+    const t = c.trip[i], run = c.live && t >= c.live.base ? c.live.runs[t - c.live.base] : null, k = run ? run.t : t;
+    out.push({
+      route: k >= 0 ? r.trips.route[k] : run!.live.route, to: k >= 0 ? r.headsigns[r.trips.headsign[k]] : run!.live.to, time: day.midnight + c.dep[i],
+      scheduled: run ? run.calls[c.seq[i]].sched : day.midnight + c.dep[i], trip: k >= 0 ? r.trips.id[k] : run!.live.trip, vehicle: run?.live.vehicle ?? null,
+      status: run ? 'predicted' : c.live?.unseen.has(t) ? 'unseen' : 'scheduled',
+    });
+  }
+  const own = r.stations[si][0], have = new Set(out.map(x => x.trip));
+  for (const x of live?.live ? live.trips : []) {
+    const t = tripIndex.get(x.trip);
+    if (x.cancelled && t !== undefined) {
+      const k = stationsOf(t).indexOf(own), run = runsOn(day).find(d => d.services.has(r.trips.service[t]) && d.runs(r.trips.start[t]));
+      if (k < 0 || !run || k === r.patterns[r.trips.pattern[t]].length - 1) continue;
+      const time = timesOf(t, day.midnight + run.shift)[k];
+      if (time >= at && time <= at + 5400) out.push({ route: x.route, to: r.headsigns[r.trips.headsign[t]], time, scheduled: time, trip: x.trip, vehicle: null, status: 'cancelled' });
+    } else if (!x.cancelled && !have.has(x.trip) && t === undefined) {
+      // an added trip of which we only know this one stop
+      const call = x.calls.find(y => y.station === own && !y.skipped && (y.dep ?? 0) >= at);
+      if (call && x.calls.length === 1) out.push({ route: x.route, to: x.to, time: call.dep!, scheduled: null, trip: x.trip, vehicle: x.vehicle, status: 'predicted' });
+    }
+  }
+  out.sort((a, b) => a.time - b.time);
+  return { station: own, ...sourceOf(live), departures: out.slice(0, limit) };
 }
 
 export function tripKnown(tripId: string) { load(); return tripIndex.has(tripId); }
@@ -465,8 +659,7 @@ export function lineDay(route: string, epochS: number, feedVersion = ''): LineDa
   const key = `${route}|${day.date}`;
   const hit = lineDays.get(key);
   if (hit) return hit;
-  const today = activeServices(day);
-  const yesterday = activeServices(localDay(day.midnight + 12 * 3600, -1));
+  const days = runsOn(day).slice(0, 2); // a line's day ends with its own last trip
   const stationMap = new Map<number, number>();
   const patternMap = new Map<number, number>();
   const profileMap = new Map<string, number>();
@@ -475,8 +668,7 @@ export function lineDay(route: string, epochS: number, feedVersion = ''): LineDa
   for (let t = 0; t < T.id.length; t++) {
     if (T.route[t] !== route) continue;
     const shifts: number[] = [];
-    if (today.has(T.service[t])) shifts.push(0);
-    if (yesterday.has(T.service[t]) && T.start[t] >= 24 * 3600 - 4 * 3600) shifts.push(-86400);
+    for (const d of days) if (d.services.has(T.service[t]) && d.runs(T.start[t])) shifts.push(d.shift);
     if (!shifts.length) continue;
     let pi = patternMap.get(T.pattern[t]);
     if (pi === undefined) {

@@ -4,7 +4,7 @@
 
 1. **Every first-class transit thing is a Neo4j node**, with canonical IDs and typed relationships. Keep source data/provenance on each object. No SQL database is part of this application.
 2. Train is not Trip: `Route` = marketed service, `Trip` = timetable template, `ServiceRun` = dated instance, `Vehicle` = physical carriage/consist/bus, `VehicleObservation` = measurement. Never conflate.
-3. `StopTime` = a scheduled call for a trip at a platform/stop. Predicted call = `Prediction` node joined to the dated run and call. Do not mutate scheduled time when a prediction changes.
+3. `StopTime` = a scheduled call for a trip at a platform/stop. Predicted call = `Prediction` node joined to the dated run and call. Do not mutate scheduled time when a prediction changes: a plan with live times keeps both (TIMING.md).
 4. `Stop` includes stations, child boarding platforms, entrance/egress nodes. Preserve GTFS `parent_station`, `location_type`, `level_id`, `pathways.txt`, `transfers.txt`, `lines.txt`, `route_patterns` where available.
 5. Store schedule snapshots with version + import time; import into staged batch in chunks; validate counts/uniqueness/cross-refs, only then advance a single active pointer. Don't delete a known-good snapshot until replacement passes checks.
 6. Realtime collector fetches bulk GTFS-RT enhanced JSON server-side with sane frequency, ETag/Last-Modified where supported, exponential backoff + jitter and one writer; no fanout of MBTA calls per browser. Batch MERGE/updates in bounded transactions; expire stale runs/observations by policy while preserving useful history.
