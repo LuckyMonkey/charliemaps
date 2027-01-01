@@ -64,8 +64,9 @@ whenever the MBTA changes service: twice a week is enough.
 
 ## Size
 
-37.9 MB in all (3.1 MB compressed). A first visit is about 0.8 MB on the wire, of which the network file may be sent
-twice (once to the page, once to the worker) if the browser does not reuse it. Choosing a place loads the timetable, another 1.25 MB.
+36.7 MB in all (3.1 MB compressed). A first visit is about 0.8 MB on the wire, of which the network file may be sent
+twice (once to the page, once to the worker) if the browser does not reuse it. Choosing a place loads today's timetable: about 0.5 MB the first
+time (0.4 MB of it is the same for every day), then only the trips of a new kind of day, about 0.13 MB, until the MBTA publishes another one.
 
 ## Checks
 

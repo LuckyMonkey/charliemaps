@@ -29,6 +29,25 @@ Details that matter: a stop between two predictions takes the smaller delay. A b
 visit that fits. The same trip on another day (over 3 hours away) is not a match. A scheduled train that the MBTA replaced with its own
 entry is dropped; a bus that is missing is kept and marked.
 
+## Late buses catch up
+
+A prediction far ahead is right on average and still risky for a late bus: the driver makes up time.
+
+Buses that left before a rider who followed the app would be at the stop (76 minutes recorded, 31 December, buses with a timetable):
+
+| Prediction made | Buses | Left too early, with the usual 2 min to spare | With the margin below | Median wait, before and with it |
+|---|---|---|---|---|
+| 5 to 10 min ahead | 10,893 | 4.7% | 2.2% | 2.8, 3.2 min |
+| 10 to 15 | 10,030 | 7.9% | 2.7% | 2.9, 3.8 |
+| 20 to 25 | 8,313 | 12.0% | 1.2% | 2.9, 4.2 |
+| 30 to 35 | 6,630 | 12.2% | 1.5% | 2.9, 4.2 |
+
+The margin was chosen on the same evening it was measured on, so check it again on a working day.
+
+So "Leave at" goes earlier than the live time asks for (`catchUp()` in `livetimes.ts`): a quarter of a minute for each minute ahead beyond
+five, at most 5 minutes, and never more than the delay itself. It shrinks to nothing as the bus gets near. The bold time at the stop
+stays the MBTA's.
+
 ## Service days
 
 `runsOn()` in `planner.ts`: a date has its own trips, last night's that started after 20:00, and tomorrow's that start before 8:00.
@@ -72,9 +91,33 @@ Tests: `api/test/timing.test.ts`, `web/test/livetimes.test.ts`, `web/test/timeta
 
 ## What was wrong (31 December 2026)
 
-A rider saw bus times 10 minutes off. Measured that evening:
+A rider saw bus times 10 minutes off. Measured that evening (a real departure is the last prediction before the bus left the data, within 2.5 minutes):
 
-NUMBERS
+| Measure | Result |
+|---|---|
+| Timetable against the MBTA's prediction, 11,511 bus calls due within the hour | middle half between 0.7 min early and 3.0 min late; 17% over 5 min apart, 3.9% 10 min or more |
+| Timetable against the real departure, 11,966 bus calls in 76 minutes | median 2.0 min late; 10% over 7.7 min; 5.7% off by 10 min or more |
+| MBTA prediction 5 to 10 min ahead against the real departure, 10,893 of them | median 0.8 min late; 0.9% off by 10 min or more |
+
+Busy bus stops, the largest difference at each, 11:40 PM (times at the stop). The old list showed the "Timetable" column:
+
+| Stop | Route | Timetable | MBTA | App now | Timetable off by |
+|---|---|---|---|---|---|
+| Mt Auburn St @ University Rd | 73 to Harvard | 11:22 | 12:09 | 12:09 | 47 min |
+| Harvard | 71 to Watertown Square | 11:35 | 12:11 | 12:11 | 36 min |
+| Brighton Ave @ Cambridge St | 66 to Nubian | 11:32 | 11:53 | 11:53 | 21 min |
+| Blue Hills Pkwy @ River St | 28 to Mattapan | 12:47 | 12:34 | 12:34 | 12 min, bus EARLY |
+| Elm St opp Haskell Ave | 110 to Wellington | 11:31 | 11:43 | 11:43 | 12 min |
+| Arborway opp Courthouse | 31 to Forest Hills | 11:34 | 11:44 | 11:45 | 11 min |
+| Boylston St @ Clarendon St | 39 to Back Bay | 12:19 | 12:28 | 12:28 | 10 min |
+| Nubian | 47 to Broadway | 11:56 | 12:05 | 12:05 | 9 min |
+| Blue Hill Ave @ Ellington St | 28 to Ruggles | 11:46 | 11:53 | 11:53 | 8 min |
+| Washington Ave @ Broadway | 104 to Airport | 12:35 | 12:39 | 12:39 | 4 min |
+
+All 291 departures at the 12 stops of that run: the timetable alone was a median 1.3 min off, 15 of them over 3 minutes too late, 9 off
+by 10 or more. The app now: median 0.0, none over 3 minutes too late. "MBTA" is the prediction, not the bus itself.
+
+One winter holiday evening is a small sample. Run it again on a working day.
 
 Not the cause: the timetable was the MBTA's newest in both copies, all its trips and stop times matched the MBTA's file, and the holiday
 services were right.
