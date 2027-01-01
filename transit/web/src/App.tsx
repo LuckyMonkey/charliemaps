@@ -6,6 +6,7 @@ import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo,
 import { createPortal } from 'react-dom';
 import type { Basemap, Layer, Line, Network, Station } from './data';
 import { BASE, loadBasemap, loadNetwork, project } from './data';
+import { LOCAL_ONLY, request } from './backend';
 import type { Hit, PersonMarker, Trace, Vehicle, View } from './MapView';
 import { MapView, sliceTrack } from './MapView';
 import { useFocusedLine } from './timetable';
@@ -56,7 +57,7 @@ function signPills(lines: { id: string; short: string; name: string; color: stri
   }
   return [...out.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
 }
-const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 const mins = (s: number) => (s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
 const untilNow = (t: number) => { const m = Math.round((t * 1000 - Date.now()) / 60000); return m <= 0 ? 'now' : m < 60 ? `${m} min` : clock(t); };
 
@@ -119,7 +120,7 @@ function useJson<T>(url: string | null, refreshMs = 0) {
     if (!url) { setData(null); return; }
     let alive = true;
     setData(null); setFailed(false);
-    const go = () => fetch(url).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+    const go = () => request(url).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then(d => { if (alive) { setData(d); setFailed(false); } }).catch(() => { if (alive) setFailed(true); });
     void go();
     const t = refreshMs ? window.setInterval(go, refreshMs) : 0;
@@ -165,11 +166,11 @@ export default function App() {
   // Timetable first: only the focused line's vehicles run, and only it asks for realtime.
   const focusLine = sel.line ?? (mapMode === 'schematic' ? schLine : null);
   const focused = useFocusedLine(net, focusLine);
-  const incoming = useIncoming(me?.signedIn ?? false);
-  useEffect(() => { fetch(`${BASE}api/v1/me`).then(r => (r.ok ? r.json() : null)).then(d => setMe(d ?? { signedIn: false })).catch(() => setMe({ signedIn: false })); }, []);
+  const incoming = useIncoming(!LOCAL_ONLY && (me?.signedIn ?? false));
+  useEffect(() => { request(`${BASE}api/v1/me`).then(r => (r.ok ? r.json() : null)).then(d => setMe(d ?? { signedIn: false })).catch(() => setMe({ signedIn: false })); }, []);
   // Line badges: one shared, cached alerts answer every five minutes.
   useEffect(() => {
-    const load = () => fetch(`${BASE}api/v1/lines`).then(r => (r.ok ? r.json() : null))
+    const load = () => request(`${BASE}api/v1/lines`).then(r => (r.ok ? r.json() : null))
       .then(d => d && setAlerted(Object.fromEntries((d.lines as { id: string; alert: number }[]).filter(l => l.alert).map(l => [l.id, l.alert]))))
       .catch(() => undefined);
     load();
@@ -191,7 +192,9 @@ export default function App() {
       initial.current = { view: u.view };
       viewRef.current = u.view ?? null;
       const session = initialSession;
-      setSel(session ? { ...u.sel, a: session.from, b: session.to, line: null, station: null } : !explicitTripLink(location.search) && loadActiveTrip(Math.floor(Date.now() / 1000)) ? { ...u.sel, line: null, station: null } : u.sel);
+      // a link to a station or a line opens it, also for someone with a trip in hand; the trip stays in From and To
+      const linked = u.sel.station || u.sel.line ? {} : { line: null, station: null };
+      setSel(session ? { ...u.sel, a: session.from, b: session.to, ...linked } : !explicitTripLink(location.search) && loadActiveTrip(Math.floor(Date.now() / 1000)) ? { ...u.sel, ...linked } : u.sel);
       setNet(n);
     }).catch(e => setError(e instanceof Error ? e.message : 'The map could not load.'));
     loadBasemap().then(setBase);
@@ -434,7 +437,7 @@ export default function App() {
           <small className="muted">What it learns (stations you use, where GPS drops) stays on this phone.</small>
         </div>}
       </div>}
-      {!lineOpen && <Status net={net} vehicles={vehicles} live={layers.has('live')}>
+      {!lineOpen && <Status net={net} vehicles={vehicles} live={layers.has('live') && !!focusLine}>
         <div className="cm-views" role="group" aria-label="Map view">
           {plugins().filter(p => p.view).map(p => (
             <button key={p.id} className={`btn small${mapMode === p.view!.id ? ' primary' : ''}`} aria-pressed={mapMode === p.view!.id}
@@ -601,10 +604,15 @@ function BarSearch({ onChoose, next }: { onChoose: (r: Result) => void; next: 'A
     if (!term) { setResults([]); return; }
     const ctl = new AbortController();
     const t = window.setTimeout(() => {
-      fetch(`${BASE}api/search?q=${encodeURIComponent(term)}&limit=10`, { signal: ctl.signal })
+      request(`${BASE}api/search?q=${encodeURIComponent(term)}&limit=10`, { signal: ctl.signal })
         .then(r => r.json()).then(d => { setResults(d.results ?? []); setActive(0); }).catch(() => undefined);
     }, 90);
-    return () => { clearTimeout(t); ctl.abort(); };
+    // Without a server the next departures are one MBTA request, sent only once the typing has stopped.
+    const next = LOCAL_ONLY && term.length > 1 ? window.setTimeout(() => {
+      request(`${BASE}api/search?q=${encodeURIComponent(term)}&limit=10&next=live`, { signal: ctl.signal })
+        .then(r => r.json()).then(d => { if (d.results) setResults(d.results); }).catch(() => undefined);
+    }, 900) : 0;
+    return () => { clearTimeout(t); clearTimeout(next); ctl.abort(); };
   }, [q]);
   const go = (r: Result) => { onChoose(r); setQ(''); setResults([]); setOpen(false); input.current?.blur(); };
   if (!host) return null;
@@ -861,7 +869,7 @@ function PlanView({ net, a, b, onTraces, fit }: { net: Network; a: Pick; b: Pick
     if (!rides.length) return;
     const q = rides.map(l => [l.trip, l.from.id, l.to.id, l.dep, l.arr, l.route].join('|')).join(',');
     let alive = true;
-    const check = () => fetch(`${BASE}api/plan/live?legs=${encodeURIComponent(q)}`).then(r => r.json()).then(d => { if (alive) setLive(d); }).catch(() => undefined);
+    const check = () => request(`${BASE}api/plan/live?legs=${encodeURIComponent(q)}`).then(r => r.json()).then(d => { if (alive) setLive(d); }).catch(() => undefined);
     void check();
     const t = window.setInterval(check, 30_000);
     return () => { alive = false; clearInterval(t); };
@@ -1048,7 +1056,7 @@ function LinesPanel({ net, alerted, actions }: PluginContext) { return <LineList
 const NoView = () => null;
 function registerWebPlugins() {
   registerPlugin({ id: 'planner', title: 'Plan', order: 10, icon: '🧭', panel: Planner });
-  registerPlugin({ id: 'share', title: 'Share', order: 20, panel: Share });
+  if (!LOCAL_ONLY) registerPlugin({ id: 'share', title: 'Share', order: 20, panel: Share });
   registerPlugin({ id: 'trips', title: 'Saved trips', order: 30, panel: Trips });
   registerPlugin({ id: 'layers', title: 'Layers', order: 40, panel: LayersPanel });
   registerPlugin({ id: 'lines', title: 'Lines', order: 50, panel: LinesPanel });

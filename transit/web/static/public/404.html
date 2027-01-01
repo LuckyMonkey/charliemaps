@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Charlie Maps</title>
+<p>This page does not exist. <a id="home" href="/">Open Charlie Maps</a></p>
+<script>
+// Every page of Charlie Maps is the front page plus a query, so an unknown path keeps its query and goes there.
+// On <name>.github.io the site is the first folder; on its own domain it is the root.
+var folder = /\.github\.io$/.test(location.hostname) ? '/' + location.pathname.split('/')[1] + '/' : '/';
+var home = folder + location.search + location.hash;
+document.getElementById('home').href = home;
+if (location.pathname !== folder) location.replace(home);
+</script>
+</html>
