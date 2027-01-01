@@ -1019,3 +1019,4 @@ html body.cm .cm-panel .link, html body.cm .cm-maphint .link { color: #157a67; }
 .cm-card > .chip { justify-self: start; max-width: 100%; box-sizing: border-box; }
 body.cm :is(.cm-card, .cm-live) .chip.late { background: #fde2d2; color: #6b2100; border: 1px solid #c2570c; }
 body.cm :is(.cm-card, .cm-live) .chip.late::before { content: ""; flex: none; width: 8px; height: 8px; background: #c2570c; }
+html body.cm .cm-zoom .cm-map-options button.btn { display: flex; align-items: center; justify-content: center; gap: var(--s2); width: 100%; max-width: none; height: auto; min-height: var(--tap); padding: 0 var(--s3); font-size: var(--t2); }   /* not one of the square map buttons */
