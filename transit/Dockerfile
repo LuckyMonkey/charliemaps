@@ -18,6 +18,7 @@ COPY api/package.json ./
 RUN npm install --include=dev --ignore-scripts
 COPY api/ ./
 COPY --from=web-build /build/web/dist ./web/dist
+COPY web/src/landmarks.json ./web/src/landmarks.json
 COPY tools/build-network-data.py tools/build-schedule.py tools/build-stations.py tools/build-fares.py tools/station-specials.json tools/refresh-feed.py ./tools/
 USER node
 EXPOSE 4100

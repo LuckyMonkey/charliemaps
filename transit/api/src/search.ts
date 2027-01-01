@@ -2,6 +2,7 @@
 // fridge apps draw (WingMaps' Charlie Maps plugin). Pure functions over network.json.
 import { scheduleNetwork, type NetLine, type NetStation } from './schedule.js';
 import { nextByRoute } from './realtime.js';
+import { findPlaces } from './places.js';
 
 export type SearchHit = {
   type: 'station' | 'stop' | 'route'; id: string; name: string; detail: string; mode: string;
@@ -140,11 +141,15 @@ export function searchNode(q: string, limit = 30, cursor = '') {
       path: h.type === 'route' ? ['Routes', h.detail] : [h.type === 'stop' ? 'Bus stops' : 'Stations'],
     };
   });
+  // Places to visit follow the two best stations, as in the app's own list.
+  const places = offset ? [] : findPlaces(q);
+  items.splice(2, 0, ...places.map(p => ({ title: `📍 ${p.name}`, type: 'landmark' as const, link: p.link, detail: 'Place to visit · how to get there', path: ['Places'] })) as unknown as typeof items);
   // FaaS consumers get stable, metadata-only results in the shared provider shape.
   const pageSize = Math.max(1, Math.min(30, limit));
-  const page = search(q, pageSize + 1, offset);
-  const hasMore = page.length > pageSize;
-  const results = page.slice(0, pageSize).map(h => ({
+  const marks = places.slice(0, pageSize - 1), stops = pageSize - marks.length;   // a page never holds more than was asked for
+  const page = search(q, stops + 1, offset);
+  const hasMore = page.length > stops;
+  const results: { id: string; type: string; title: string; summary: string; application: string; href: string; path: string[] }[] = page.slice(0, stops).map(h => ({
     id: `charlie-maps:${h.type}:${encodeURIComponent(h.id)}`,
     type: h.type,
     title: h.name,
@@ -153,8 +158,9 @@ export function searchNode(q: string, limit = 30, cursor = '') {
     href: h.type === 'route' ? `/transit/?line=${encodeURIComponent(h.id)}` : `/transit/?station=${encodeURIComponent(h.id)}`,
     path: h.type === 'route' ? ['Routes', h.detail] : [h.type === 'stop' ? 'Bus stops' : 'Stations'],
   }));
+  results.splice(2, 0, ...marks.map(p => ({ id: `charlie-maps:landmark:${p.id}`, type: 'landmark', title: p.name, summary: 'Place to visit', application: 'charlie-maps', href: p.link, path: ['Places'] })));
   const next_cursor = hasMore
-    ? Buffer.from(JSON.stringify({ v: 1, q, offset: offset + pageSize })).toString('base64url')
+    ? Buffer.from(JSON.stringify({ v: 1, q, offset: offset + stops })).toString('base64url')
     : null;
   return { app: 'transit', items, q, results, next_cursor };
 }
