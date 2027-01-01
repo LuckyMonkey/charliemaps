@@ -26,6 +26,9 @@ import type { Used } from './quickplaces';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
 import { atFor, dateFor, dayLabel, hourLabel, hoursFor, stepTime, whenFromUrl } from './when';
 import { GO, tripOpened } from './playtest';
+import { LandmarkIcon, landmarkKind } from '../LandmarkCard';
+import { findLandmarks, landmarkPlace } from '../landmarks';
+import { inkOn } from '../ink';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
 type Place = { id: string; name: string; lat: number; lon: number };
@@ -280,7 +283,7 @@ function TripHistory({ now, onPlan }: { now: number; onPlan: (from: PlaceRef, to
   const usual = usualTrips(list, now).slice(0, 3);
   const shown = all ? list : list.slice(0, 5);
   const chip = (r: { short: string; routeName: string; mode: string; color: string; text: string }, i: number) =>
-    <span key={i} className={`cm-hist-ride${r.mode === 'bus' ? ' bus' : ''}`} style={{ background: r.mode === 'bus' ? '#FFC72C' : r.color, color: r.mode === 'bus' ? '#000' : r.text || '#fff' }}>{r.short || r.routeName}</span>;
+    <span key={i} className={`cm-hist-ride${r.mode === 'bus' ? ' bus' : ''}`} style={{ background: r.mode === 'bus' ? '#FFC72C' : r.color, color: r.mode === 'bus' ? '#000' : inkOn(r.color) }}>{r.short || r.routeName}</span>;
   return (
     <section className="cm-history" aria-label="Your trips">
       {usual.length > 0 && <>
@@ -420,7 +423,11 @@ function PlaceSearch({ net, onPick, onLine }: { net: Network; onPick: (p: PlaceR
   return <>
     <input className="cm-search-input" type="search" autoFocus value={q} onChange={e => setQ(e.target.value)}
       placeholder="Station, stop or bus number" aria-label="Search stations, stops and bus routes" enterKeyHint="search" />
-    <ul className="cm-plist">{results.map(r => (
+    <ul className="cm-plist">{findLandmarks(q).filter(m => m.id !== 'logan').map(m => (
+      <li key={m.id}><button onClick={() => onPick(landmarkPlace(m))}>
+        <span className="cm-plist-ico"><LandmarkIcon mark={m} /></span>
+        <span className="cm-plist-name">{m.name}<small>{landmarkKind(m)}</small></span>
+      </button></li>))}{results.map(r => (
       <li key={`${r.type}:${r.id}`}><button onClick={() => (r.type === 'route' ? (net.lineById.has(r.id) ? onLine(r.id) : undefined)
         : onPick({ id: r.id, name: r.name, kind: r.type === 'stop' ? 'stop' : 'station', detail: r.detail }))}>
         <span className="cm-plist-ico">{r.type === 'route' ? '🛤️' : r.type === 'stop' ? '🚏' : '🚉'}</span>
@@ -428,7 +435,7 @@ function PlaceSearch({ net, onPick, onLine }: { net: Network; onPick: (p: PlaceR
         {r.type === 'route' && <span className="cm-chev">›</span>}
       </button></li>
     ))}</ul>
-    {q.trim().length >= 2 && !busy && !results.length && <p className="muted cm-place-note">Nothing found yet.</p>}
+    {q.trim().length >= 2 && !busy && !results.length && !findLandmarks(q).length && <p className="muted cm-place-note">Nothing found yet.</p>}
   </>;
 }
 
@@ -502,7 +509,7 @@ function LegChip({ leg }: { leg: Leg }) {
   }
   const bus = isBus(leg);
   const name = leg.short || leg.routeName.replace(/ Line$/, '');
-  return <span className={`cm-chip${bus ? ' bus' : ''}`} style={bus ? undefined : { background: leg.color, color: leg.text }}>{bus ? '🚌 ' : ''}{name}</span>;
+  return <span className={`cm-chip${bus ? ' bus' : ''}`} style={bus ? undefined : { background: leg.color, color: inkOn(leg.color) }}>{bus ? '🚌 ' : ''}{name}</span>;
 }
 
 function ItineraryCard({ it, now, today, onOpen }: { net: Network; it: Itinerary; now: number; today: boolean; onOpen: () => void }) {

@@ -2,7 +2,9 @@
 // worker (OffscreenCanvas, off the main thread) and the main-thread fallback. No DOM here.
 
 export type GeoLine = { index: number; mode: string; color: string; frequent: boolean; paths: Float32Array[] };
-export type Geometry = { lines: GeoLine[]; land: Float32Array[]; water: Float32Array[][] };
+/** Logan Airport in world metres: terminals, other buildings, its own roads (main or not) and the runways. */
+export type Airport = { terminals: Float32Array[][]; buildings: Float32Array[][]; roads: { main: boolean; pts: Float32Array }[]; runways: Float32Array[] };
+export type Geometry = { lines: GeoLine[]; land: Float32Array[]; water: Float32Array[][]; airport?: Airport | null };
 export type PaintParams = {
   cx: number; cy: number; scale: number; w: number; h: number; dpr: number;
   layers: string[]; big: boolean; base: boolean;
@@ -11,7 +13,7 @@ export type PaintParams = {
 type Chunk = { path: Path2D; x0: number; y0: number; x1: number; y1: number };
 /** Simplification tolerance (m) per level of detail: street, city, region. */
 const LOD_TOL = [0, 12, 60];
-export const COLORS = { water: '#cfe4f1', land: '#fbfaf6', bus: '#FFC72C', busCase: '#c99700' };
+export const COLORS = { water: '#cfe4f1', land: '#fbfaf6', bus: '#FFC72C', busCase: '#c99700', runway: '#e4e3de', road: '#dcdad3', building: '#ded8ca', terminal: '#cfc3ab', terminalEdge: '#8f8267' };
 const layerOf = (mode: string) => (mode === 'bus' ? 'bus' : mode === 'rail' ? 'rail' : mode === 'ferry' ? 'ferry' : 'subway');
 
 export function simplify(pts: Float32Array, tol: number): Float32Array {
@@ -66,12 +68,18 @@ function ring(p: Path2D, pts: Float32Array) {
   p.closePath();
 }
 
+function open(p: Path2D, pts: Float32Array) {
+  p.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) p.lineTo(pts[i], pts[i + 1]);
+}
+
 export class StaticPainter {
   private lines: (GeoLine & { chunks: Chunk[][] })[];
   private bus: Chunk[][] = [[], [], []];
   private busFrequent: Chunk[][] = [[], [], []];
   private land: [Path2D, Path2D] | null = null;
   private water: Path2D | null = null;
+  private airport: { terminals: Path2D; buildings: Path2D; main: Path2D; minor: Path2D; runways: Path2D } | null = null;
   private vp: [number, number, number, number] = [0, 0, 0, 0];
   private ctx!: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
   private scale = 1;
@@ -90,6 +98,28 @@ export class StaticPainter {
       this.water = new Path2D();
       for (const body of g.water) for (const r of body) ring(this.water, r);
     }
+    if (g.airport) {
+      const [terminals, buildings, main, minor, runways] = [new Path2D(), new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+      for (const t of g.airport.terminals) for (const r of t) ring(terminals, r);
+      for (const b of g.airport.buildings) for (const r of b) ring(buildings, r);
+      for (const r of g.airport.roads) open(r.main ? main : minor, r.pts);
+      for (const r of g.airport.runways) open(runways, r);
+      this.airport = { terminals, buildings, main, minor, runways };
+    }
+  }
+
+  /** The airport sits under every line: quiet shapes, the terminals a little stronger. Runways first, buildings when they have a size. */
+  private paintAirport(ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, s: number) {
+    const a = this.airport;
+    if (!a || s < 0.012) return;
+    ctx.strokeStyle = COLORS.runway; ctx.lineWidth = Math.max(46, 1.5 / s); ctx.lineCap = 'butt'; ctx.stroke(a.runways); ctx.lineCap = 'round';
+    if (s < 0.03) return;
+    ctx.strokeStyle = COLORS.road;
+    ctx.lineWidth = Math.max(8, 1 / s); ctx.stroke(a.minor);
+    ctx.lineWidth = Math.max(12, 1.4 / s); ctx.stroke(a.main);
+    ctx.fillStyle = COLORS.building; ctx.fill(a.buildings, 'evenodd');
+    ctx.fillStyle = COLORS.terminal; ctx.fill(a.terminals, 'evenodd');
+    ctx.strokeStyle = COLORS.terminalEdge; ctx.lineWidth = 1 / s; ctx.stroke(a.terminals);
   }
 
   private width(px: number) { return (this.big ? px * 1.35 : px) / this.scale; }
@@ -122,6 +152,7 @@ export class StaticPainter {
       ctx.fill(lod === 2 ? this.land[1] : this.land[0], 'evenodd');
       ctx.fillStyle = COLORS.water;
       if (this.water) ctx.fill(this.water, 'nonzero');
+      this.paintAirport(ctx, s);
     }
     const z = Math.log2(s / 0.01);
     const lerp = (a: number, b: number, from: number, to: number) => a + (b - a) * Math.max(0, Math.min(1, (z - from) / (to - from)));

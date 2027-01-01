@@ -1,8 +1,9 @@
 import { linesNear } from './mapCandidates';
 // Rendering layers and caching are described in docs/MAP_RENDERING.md.
 import type { Basemap, Layer, Line, Network, Station } from './data';
-import { layerOf } from './data';
-import { COLORS, StaticPainter, simplify, subwayWidth, type Geometry, type PaintParams } from './staticLayer';
+import { layerOf, project } from './data';
+import { ICONS, LANDMARKS, LOGAN, type Landmark } from './landmarks';
+import { COLORS, StaticPainter, simplify, subwayWidth, type Airport, type Geometry, type PaintParams } from './staticLayer';
 
 export type View = { cx: number; cy: number; scale: number }; // world centre (m), px per metre
 export type Vehicle = {
@@ -10,7 +11,7 @@ export type Vehicle = {
   bearing: number | null; status: string; station: string | null; ts: number; x: number; y: number;
   source?: 'scheduled' | 'predicted' | 'gps'; delay?: number | null; added?: boolean;
 };
-export type Hit = { kind: 'station'; station: Station } | { kind: 'line'; line: Line } | { kind: 'vehicle'; vehicle: Vehicle } | null;
+export type Hit = { kind: 'station'; station: Station } | { kind: 'line'; line: Line } | { kind: 'vehicle'; vehicle: Vehicle } | { kind: 'landmark'; mark: Landmark } | null;
 /** A ride or walk drawn on the map: points in world metres. */
 export type Trace = { color: string; walk: boolean; pts: Float32Array };
 export type Pin = { label: 'A' | 'B'; x: number; y: number };
@@ -20,11 +21,19 @@ type Callbacks = {
   onPick: (hits: NonNullable<Hit>[], x: number, y: number) => void;
   onHover: (hit: Hit, x: number, y: number) => void;
   onView: (view: View) => void;
+  /** The person started moving the map (true) or it came to rest (false). Flights and following a train do not count. */
+  onMotion?: (moving: boolean) => void;
 };
 
 const INK = '#1d1d1f';
+/** Landmarks: one quiet brown, so they never read as a line or a station. 8.6 to 1 on the land. */
+const MARK_INK = '#5a4632';
 const HALO = 'rgba(251,250,246,0.94)';
 const FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+/** The map rests this long after the last movement. */
+const REST_MS = 450;
+/** Where landmarks appear: z = log2(scale / 0.01), by rank; the names need a little more room than the icons. */
+const MARK_Z = [0, 1.7, 2.9, 3.9];
 const MIN_SCALE = 0.0025;
 const MAX_SCALE = 6;
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -88,6 +97,16 @@ export class MapView {
   private flight = 0;
   private resizeObs: ResizeObserver;
   private viewTimer = 0;
+  private moved = false;
+  private restTimer = 0;
+  showLandmarks = true;
+  selectedLandmark: string | null = null;
+  private marks: { m: Landmark; x: number; y: number }[] = [];
+  private markPaths = new Map<string, Path2D>();
+  /** Landmarks on screen now: screen offsets never change while panning, so a pan only redraws them. */
+  private lastMarks: { m: Landmark; x: number; y: number; ox: number; oy: number; label: { dx: number; dy: number; align: CanvasTextAlign } | null }[] = [];
+  /** The Silver Line's stops at the terminals show from further out than other street stops. */
+  private airportStops = new Set(LOGAN.terminals.flatMap(t => t.stops));
 
   constructor(canvas: HTMLCanvasElement, net: Network, cb: Callbacks, initial?: View) {
     this.canvas = canvas;
@@ -118,7 +137,8 @@ export class MapView {
       const list = this.grid.get(key);
       if (list) list.push(s.index); else this.grid.set(key, [s.index]);
     }
-    this.geometry = { lines: net.lines.map(l => ({ index: l.index, mode: l.mode, color: l.color, frequent: l.frequent, paths: l.paths })), land: [], water: [] };
+    this.geometry = { lines: net.lines.map(l => ({ index: l.index, mode: l.mode, color: l.color, frequent: l.frequent, paths: l.paths })), land: [], water: [], airport: airportShapes(net) };
+    this.marks = LANDMARKS.map(m => { const [x, y] = project(net, m.lat, m.lon); return { m, x, y }; });
     this.startWorker();
     this.view = initial ?? { cx: 0, cy: 0, scale: 0.04 };
     this.resizeObs = new ResizeObserver(() => this.resize());
@@ -131,6 +151,8 @@ export class MapView {
   destroy() {
     cancelAnimationFrame(this.raf);
     cancelAnimationFrame(this.flight);
+    clearTimeout(this.restTimer);
+    this.cb.onMotion?.(false);
     this.resizeObs.disconnect();
     this.worker?.terminate();
   }
@@ -201,6 +223,18 @@ export class MapView {
     this.invalidate();
     clearTimeout(this.viewTimer);
     this.viewTimer = window.setTimeout(() => this.cb.onView(this.view), 250);
+  }
+
+  /** Called for every movement made by hand. */
+  private motion() {
+    if (!this.moved) { this.moved = true; this.cb.onMotion?.(true); }
+    clearTimeout(this.restTimer);
+    this.restTimer = window.setTimeout(() => { if (this.pointers.size) this.motion(); else this.rest(); }, REST_MS);
+  }
+  /** At rest now: the controls come back at full size. */
+  rest() {
+    clearTimeout(this.restTimer);
+    if (this.moved) { this.moved = false; this.cb.onMotion?.(false); }
   }
 
   toWorld(px: number, py: number): [number, number] {
@@ -308,6 +342,7 @@ export class MapView {
         const [a, b] = [...this.pointers.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        this.motion();
         this.panBy(mx - this.pinch.mx, my - this.pinch.my);
         this.zoomAt((this.pinch.scale * d / this.pinch.d) / this.view.scale, mx, my);
         this.pinch.mx = mx; this.pinch.my = my;
@@ -321,6 +356,7 @@ export class MapView {
         this.setHover(null, 0, 0);
       }
       if (this.dragStart.moved) {
+        this.motion();
         this.panBy(dx, dy);
         const now = performance.now();
         const dt = Math.max(1, now - this.velocity.t);
@@ -336,6 +372,7 @@ export class MapView {
       const start = this.dragStart;
       this.dragStart = null;
       if (start && !start.moved && e.type === 'pointerup') {
+        this.rest();
         this.cb.onPick(this.hitTestAll(e.offsetX, e.offsetY, e.pointerType === 'touch' ? 18 : 10), e.offsetX, e.offsetY);
       } else if (start?.moved && performance.now() - this.velocity.t < 60) {
         this.glide();
@@ -349,6 +386,7 @@ export class MapView {
       cancelAnimationFrame(this.flight);
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.h : 1;
       const dy = Math.max(-240, Math.min(240, e.deltaY * unit));
+      this.motion();
       this.zoomAt(Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0022)), e.offsetX, e.offsetY);
     }, { passive: false });
     c.addEventListener('dblclick', e => { e.preventDefault(); this.zoomAt(2, e.offsetX, e.offsetY); });
@@ -363,6 +401,7 @@ export class MapView {
       else if (k === '-' || k === '_') this.zoomAt(1 / 1.5);
       else if (k === '0') this.fitCore();
       else return;
+      this.motion();
       e.preventDefault();
     });
   }
@@ -373,6 +412,7 @@ export class MapView {
     let last = performance.now();
     const step = (now: number) => {
       const dt = now - last; last = now;
+      this.motion();
       this.panBy(vx * dt, vy * dt);
       const k = Math.pow(0.992, dt);
       vx *= k; vy *= k;
@@ -410,6 +450,7 @@ export class MapView {
     if (s.rank === 1) return 0.03;
     if (s.rank === 2) return 0.006;
     if (s.rank === 3) return 0.012;
+    if (this.airportStops.has(s.id)) return 0.1;
     return 0.22;
   }
   private stationVisible(s: Station) {
@@ -421,6 +462,9 @@ export class MapView {
 
   hitTestAll(px: number, py: number, radius: number): NonNullable<Hit>[] {
     const hits: NonNullable<Hit>[] = [];
+    // a finger on a landmark's own icon means the landmark: the icons never sit on a station
+    const mark = this.lastMarks.map(l => { const [x, y] = this.toScreen(l.x, l.y); return { l, d: Math.hypot(x + l.ox - px, y + l.oy - py) }; }).filter(h => h.d <= Math.max(13, radius)).sort((a, b) => a.d - b.d)[0];
+    if (mark && mark.d <= 13) return [{ kind: 'landmark', mark: mark.l.m }];
     if (this.layers.has('live')) {
       for (const v of this.vehicles) {
         if (!this.vehicleVisible(v)) continue;
@@ -444,6 +488,7 @@ export class MapView {
     }
     const lines = linesNear(this.net.lines.filter(l => this.lineVisible(l)), wx, wy, radius / this.view.scale);
     for (const line of lines) hits.push({ kind: 'line', line });
+    if (!hits.length && mark) hits.push({ kind: 'landmark', mark: mark.l.m });
     return hits;
   }
 
@@ -580,7 +625,7 @@ export class MapView {
     // lines are thin, so the marks are too (they were two to three times the line, 2026-12-19).
     const lerp = (a: number, b: number, from: number, to: number) => a + (b - a) * Math.max(0, Math.min(1, (z - from) / (to - from)));
     const wSub = lerp(3.2, 8.5, 0, 5) * big, wRail = lerp(2, 5.5, 0, 5) * big;
-    const markR = (st: Station) => st.rank === 4 ? Math.max(1.2, Math.min(3.6, 1.4 + (z - 4.5) * 0.8)) * big
+    const markR = (st: Station) => this.airportStops.has(st.id) ? 4.5 * big : st.rank === 4 ? Math.max(1.2, Math.min(3.6, 1.4 + (z - 4.5) * 0.8)) * big
       : this.changes.has(st.index) || this.termini.has(st.index) ? wSub * 0.66 + 0.6 : st.rank === 2 ? Math.max(1.4, wRail * 0.7) : st.rank === 3 ? Math.max(1.6, wRail * 0.6) : Math.max(0.9, wSub * 0.27);
     for (const st of visible) {
       const [x, y] = this.toScreen(st.sx, st.sy);
@@ -589,7 +634,7 @@ export class MapView {
       if (st.rank === 4) {
         ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fillStyle = '#ffffff'; ctx.fill();
-        ctx.lineWidth = Math.max(0.8, r * 0.4); ctx.strokeStyle = COLORS.busCase; ctx.stroke();
+        ctx.lineWidth = Math.max(0.8, r * 0.4); ctx.strokeStyle = this.airportStops.has(st.id) ? '#5f686e' : COLORS.busCase; ctx.stroke();
         continue;
       }
       const change = this.changes.has(st.index);
@@ -614,7 +659,7 @@ export class MapView {
       ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.stroke();
     }
     // While the camera pans at the same zoom, reuse the last label placement (no collision work).
-    if (moving && this.lastLabelScale === this.view.scale && this.lastLabels.length) this.redrawLabels();
+    if (moving && this.lastLabelScale === this.view.scale && (this.lastLabels.length || this.lastMarks.length)) { this.redrawLabels(); this.paintMarks(); }
     else this.placeLabels(visible, z);
   }
 
@@ -674,6 +719,64 @@ export class MapView {
     ctx.fillText(st.name, lx, ly);
   }
 
+  /** Landmarks take the room the stations leave: an icon that would touch a station, a stop's name or another icon is not drawn,
+   *  a name only shows where it fits. So the map never gets crowded and no station name is ever covered. */
+  private placeMarks(placed: number[][], z: number) {
+    this.lastMarks = [];
+    if (!this.showLandmarks || this.selectedLine) return;
+    const free = (b: number[]) => placed.every(p => b[0] >= p[2] || b[2] <= p[0] || b[1] >= p[3] || b[3] <= p[1]);
+    const font = `600 14px ${FONT}`;
+    const near = [...this.marks].sort((a, b) => Number(b.m.id === this.selectedLandmark) - Number(a.m.id === this.selectedLandmark) || a.m.rank - b.m.rank);
+    for (const { m, x, y } of near) {
+      const chosen = m.id === this.selectedLandmark;
+      const from = m.terminal ? 3.1 : MARK_Z[m.rank];
+      if (!chosen && (z < from || this.traces.length || (m.id === 'logan' && z >= 3.1))) continue;
+      const [cx, cy] = this.toScreen(x, y);
+      if (cx < -20 || cy < -20 || cx > this.w + 20 || cy > this.h + 20) continue;
+      // a terminal is a large building: its letter may stand beside the bus stop at its door
+      const at = (m.terminal ? [[0, 0], [0, -22], [0, 22], [-22, 0], [22, 0]] : [[0, 0]]).find(([dx, dy]) => free([cx + dx - 13, cy + dy - 13, cx + dx + 13, cy + dy + 13])) ?? (chosen ? [0, 0] : null);
+      if (!at) continue;
+      const [ox, oy] = at, px = cx + ox, py = cy + oy;
+      placed.push([px - 13, py - 13, px + 13, py + 13]);
+      let label: MapView['lastMarks'][number]['label'] = null;
+      const name = m.terminal ? '' : m.name;
+      if (name && (chosen || z >= from + 0.5)) {
+        const tw = this.measure(font, name);
+        for (const [dx, dy, align] of [[16, 0, 'left'], [-16, 0, 'right'], [0, 23, 'center'], [0, -23, 'center']] as [number, number, CanvasTextAlign][]) {
+          const left = align === 'left' ? px + dx : align === 'right' ? px + dx - tw : px - tw / 2;
+          const b = [left - 2, py + dy - 9, left + tw + 2, py + dy + 9];
+          if (!free(b)) continue;
+          placed.push(b); label = { dx, dy, align };
+          break;
+        }
+      }
+      this.lastMarks.push({ m, x, y, ox, oy, label });
+    }
+    this.paintMarks();
+  }
+
+  private paintMarks() {
+    const ctx = this.ctx;
+    ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    for (const { m, x, y, ox, oy, label } of this.lastMarks) {
+      const [sx, sy] = this.toScreen(x, y), px = sx + ox, py = sy + oy;
+      const chosen = m.id === this.selectedLandmark;
+      ctx.beginPath();
+      if (m.terminal) ctx.roundRect(px - 11, py - 11, 22, 22, 6); else ctx.arc(px, py, 11, 0, Math.PI * 2);
+      ctx.fillStyle = chosen || m.terminal ? MARK_INK : '#ffffff'; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = m.terminal ? '#ffffff' : MARK_INK; ctx.stroke();
+      ctx.fillStyle = chosen || m.terminal ? '#ffffff' : MARK_INK;
+      if (m.terminal) { ctx.font = `800 15px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(m.terminal, px, py + 0.5); continue; }
+      let icon = this.markPaths.get(m.icon);
+      if (!icon) { icon = new Path2D(ICONS[m.icon] ?? ICONS.star); this.markPaths.set(m.icon, icon); }
+      ctx.save(); ctx.translate(px - 7, py - 7); ctx.scale(14 / 24, 14 / 24); ctx.fill(icon, 'evenodd'); ctx.restore();
+      if (!label) continue;
+      ctx.font = `600 14px ${FONT}`; ctx.textAlign = label.align;
+      ctx.lineWidth = 3.4; ctx.strokeStyle = HALO; ctx.strokeText(m.name, px + label.dx, py + label.dy);
+      ctx.fillStyle = MARK_INK; ctx.fillText(m.name, px + label.dx, py + label.dy);
+    }
+  }
+
   private redrawLabels() {
     const ctx = this.ctx;
     ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
@@ -694,7 +797,7 @@ export class MapView {
       return false;
     };
     for (const st of visible) {
-      if (st.rank === 4 && z < 6) continue;
+      if (st.rank === 4 && z < 6 && !this.airportStops.has(st.id)) continue;
       const [x, y] = this.toScreen(st.sx, st.sy);
       placed.push([x - 3, y - 3, x + 3, y + 3]);
     }
@@ -717,7 +820,7 @@ export class MapView {
       const [x, y] = this.toScreen(st.sx, st.sy);
       if (x < -100 || y < -30 || x > this.w + 100 || y > this.h + 30) continue;
       const strong = st.transfer || st === this.selectedStation;
-      const size = (st.rank === 4 ? 11 : strong ? 13.5 : st.rank === 0 ? 12.5 : 11.5) * big;
+      const size = (strong ? 15 : 14) * big;   // the app's smallest text is 14 px, on the map too
       const font = `${strong ? 700 : st.rank === 4 ? 500 : 600} ${size}px ${FONT}`;
       const tw = this.measure(font, st.name);
       const gap = (st.transfer ? 10 : 7) * big;
@@ -736,6 +839,7 @@ export class MapView {
       }
     }
     ctx.globalAlpha = 1;
+    this.placeMarks(placed, z);
     this.lastLabels = out;
     this.lastLabelScale = this.view.scale;
   }
@@ -769,7 +873,7 @@ export class MapView {
       ctx.lineWidth = Math.max(1.1, r * 0.3); ctx.strokeStyle = bus ? INK : '#ffffff'; ctx.stroke();
       if (v.added) { ctx.setLineDash([3, 2]); ctx.strokeStyle = INK; ctx.stroke(); ctx.setLineDash([]); }
       if (v.delay !== null && v.delay !== undefined && v.delay >= 60) {
-        ctx.font = `700 ${Math.max(10, 11 * big)}px ${FONT}`; ctx.fillStyle = INK; ctx.fillText(`+${Math.round(v.delay / 60)}`, x + r + 4, y - r - 2);
+        ctx.font = `700 ${14 * big}px ${FONT}`; ctx.fillStyle = INK; ctx.fillText(`+${Math.round(v.delay / 60)}`, x + r + 4, y - r - 2);
       }
       if (this.selectedVehicle === v.id) {
         ctx.beginPath(); ctx.arc(x, y, r + 7, 0, Math.PI * 2);
@@ -827,7 +931,7 @@ export class MapView {
       ctx.fill();
       ctx.lineWidth = 2; ctx.strokeStyle = '#ffffff'; ctx.stroke();
       ctx.fillStyle = '#ffffff';
-      ctx.font = `800 13px ${FONT}`;
+      ctx.font = `800 14px ${FONT}`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(p.label, x, y - 23);
     }
@@ -840,10 +944,18 @@ export class MapView {
       if (x < -40 || y < -40 || x > this.w + 40 || y > this.h + 40) continue;
       ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = '#2b7a6b'; ctx.fill();
       ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
-      ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.font = `700 14px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
       ctx.fillStyle = INK; ctx.fillText(`${person.name} · ${Math.max(0, Math.round((Date.now() - person.ts) / 60000))} min ago`, x + 10, y - 4);
     }
   }
+}
+
+function airportShapes(net: Network): Airport {
+  const line = (a: number[]) => { const out = new Float32Array(a.length); for (let i = 0; i < a.length; i += 2) { const [x, y] = project(net, a[i], a[i + 1]); out[i] = x; out[i + 1] = y; } return out; };
+  return {
+    terminals: LOGAN.terminals.map(t => t.shape.map(line)), buildings: LOGAN.buildings.map(b => b.map(line)),
+    roads: LOGAN.roads.map(r => ({ main: !!r[0], pts: line(r.slice(1)) })), runways: LOGAN.runways.map(line),
+  };
 }
 
 function addPolyline(p: Path2D, pts: Float32Array) {
@@ -854,7 +966,7 @@ function addPolyline(p: Path2D, pts: Float32Array) {
 
 function hitKey(h: Hit) {
   if (!h) return '';
-  return h.kind === 'station' ? `s${h.station.index}` : h.kind === 'line' ? `l${h.line.index}` : `v${h.vehicle.id}`;
+  return h.kind === 'station' ? `s${h.station.index}` : h.kind === 'line' ? `l${h.line.index}` : h.kind === 'landmark' ? `m${h.mark.id}` : `v${h.vehicle.id}`;
 }
 
 /** The piece of a line's track between two points (for drawing an itinerary leg on its real shape). */

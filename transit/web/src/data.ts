@@ -1,3 +1,4 @@
+import { inkOn } from './ink';
 // Loads and decodes the schedule projection (network.json) and the land/water backdrop
 // (basemap.json). Both are built offline from official sources; see tools/.
 
@@ -67,7 +68,7 @@ export async function loadNetwork(): Promise<Network> {
       if (p[i] < x0) x0 = p[i]; if (p[i] > x1) x1 = p[i];
       if (p[i + 1] < y0) y0 = p[i + 1]; if (p[i + 1] > y1) y1 = p[i + 1];
     }
-    return { ...l, index, paths, bbox: [x0, y0, x1, y1], stationSet: new Set(l.patterns.flatMap(p => p.stops)) };
+    return { ...l, text: inkOn(l.color), index, paths, bbox: [x0, y0, x1, y1], stationSet: new Set(l.patterns.flatMap(p => p.stops)) };
   });
   const stations: Station[] = raw.stations.map((s: Station, index: number) => {
     const modes = s.modes as Mode[];

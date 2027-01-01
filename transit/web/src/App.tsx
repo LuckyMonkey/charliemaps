@@ -17,6 +17,9 @@ import SchematicView from './plugins/schematic/SchematicView';
 import { Mark, Ribbons, Wordmark } from './Brand';
 import { forgetLearning } from './plugins/learn';
 import { LineChoices, LinePill } from './lineChoices';
+import { LandmarkCard, LandmarkIcon, landmarkKind } from './LandmarkCard';
+import { findLandmarks, landmark, landmarkName, landmarkPlace, withLandmarks, type Landmark } from './landmarks';
+import { inkOn } from './ink';
 import { InsideButton } from './plugins/station/inside';
 
 // How it works (owner, 2026-11-15):
@@ -45,7 +48,7 @@ function signPills(lines: { id: string; short: string; name: string; color: stri
       : l.id.startsWith('Green') || l.group === 'Green' ? 'GL' : l.id === 'Mattapan' ? 'M' : l.id === 'Red' ? 'RL' : l.id === 'Orange' ? 'OL' : l.id === 'Blue' ? 'BL' : l.short || l.id;
     const have = out.get(fam);
     if (have) { have.title += `, ${l.name}`; continue; }
-    out.set(fam, { key: fam, label: fam === 'ferry' ? '⛴' : fam, color: fam === 'CR' ? '#80276C' : fam === 'ferry' ? '#008EAA' : l.color, text: fam === 'CR' || fam === 'ferry' ? '#fff' : l.text || '#fff',
+    out.set(fam, { key: fam, label: fam === 'ferry' ? '⛴' : fam, color: fam === 'CR' ? '#80276C' : fam === 'ferry' ? '#008EAA' : l.color, text: inkOn(fam === 'CR' ? '#80276C' : fam === 'ferry' ? '#008EAA' : l.color),
       title: l.name, order: l.mode === 'ferry' ? 0 : l.mode === 'rail' ? 1 : l.mode === 'silver' ? 2 : 3 });
   }
   // three or more Silver Line routes are one SL pill (the map's legend does the same; South Station would run off a phone)
@@ -61,7 +64,8 @@ const mins = (s: number) => (s < 3600 ? `${Math.max(1, Math.round(s / 60))} min`
 const untilNow = (t: number) => { const m = Math.round((t * 1000 - Date.now()) / 60000); return m <= 0 ? 'now' : m < 60 ? `${m} min` : clock(t); };
 
 type Pick = PlaceRef;
-type Sel = { line: string | null; branch: number; station: string | null; a: Pick | null; b: Pick | null };
+/** `place`: a landmark whose card is open. */
+type Sel = { line: string | null; branch: number; station: string | null; place: string | null; a: Pick | null; b: Pick | null };
 type Arrival = { route: string; to: string; time: number; platform: string; status: string };
 type AlertItem = { id: string; effect: string; severity: number; header: string; description: string; timeframe: string; url: string };
 type MiniLine = { id: string; short: string; name: string; color: string; mode: string };
@@ -87,11 +91,11 @@ function readUrl(net: Network | null): { sel: Sel; view: View | undefined } {
     if (!v) return null;
     const id = v.replace(/^[sp]:/, '');
     const st = net?.stationById.get(id);
-    if (id.startsWith('ll:')) return { id, name: 'Your location', kind: 'point' };
+    if (id.startsWith('ll:')) return { id, name: landmarkName(id) ?? 'Your location', kind: 'point' };
     return { id, name: st?.name ?? id, kind: v.startsWith('s:') || st?.rank === 4 ? 'stop' : 'station' };
   };
   return {
-    sel: { line: q.get('line'), branch: Number(q.get('branch') ?? 0) || 0, station: q.get('station'), a: pick(q.get('a')), b: pick(q.get('b')) },
+    sel: { line: q.get('line'), branch: Number(q.get('branch') ?? 0) || 0, station: q.get('station'), place: landmark(q.get('place'))?.id ?? null, a: pick(q.get('a')), b: pick(q.get('b')) },
     view: at.length === 3 && at.every(Number.isFinite) ? { cx: at[0], cy: at[1], scale: at[2] } : undefined,
   };
 }
@@ -102,6 +106,7 @@ function writeUrl(sel: Sel, view: View | null, push: boolean) {
   if (sel.line) q.set('line', sel.line);
   if (sel.line && sel.branch) q.set('branch', String(sel.branch));
   if (sel.station) q.set('station', sel.station);
+  if (sel.place) q.set('place', sel.place);
   if (view) q.set('at', `${Math.round(view.cx)},${Math.round(view.cy)},${view.scale.toPrecision(3)}`);
   // a chosen trip (?trip=&dep=, see plugins/share.ts) stays in the address while From and To stay the same
   const cur = new URLSearchParams(location.search);
@@ -133,12 +138,12 @@ export default function App() {
   const [net, setNet] = useState<Network | null>(null);
   const [base, setBase] = useState<Basemap | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sel, setSel] = useState<Sel>({ line: null, branch: 0, station: null, a: null, b: null });
+  const [sel, setSel] = useState<Sel>({ line: null, branch: 0, station: null, place: null, a: null, b: null });
   const [layers, setLayers] = useState<Set<Layer>>(() => new Set(['subway', 'rail', 'ferry', 'bus', 'live']));
   const [textSize, setTextSize] = useState(() => { try { const v = localStorage.getItem('charliemaps.text-size'); return v === 'smaller' || v === 'larger' ? v : 'normal'; } catch { return 'normal'; } });
   useEffect(() => { document.body.style.setProperty('--cm-text-scale', textSize === 'smaller' ? '.88' : textSize === 'larger' ? '1.15' : '1'); try { localStorage.setItem('charliemaps.text-size', textSize); } catch { /* private mode */ } }, [textSize]);
   const [mapOptionsOpen, setMapOptionsOpen] = useState(false);
-  const [mapOptions, setMapOptions] = useState(() => { try { return JSON.parse(localStorage.getItem('charliemaps.map-options') ?? '{"labels":true,"detail":true}') as { labels: boolean; detail: boolean }; } catch { return { labels: true, detail: true }; } });
+  const [mapOptions, setMapOptions] = useState(() => { try { return JSON.parse(localStorage.getItem('charliemaps.map-options') ?? '{"labels":true,"detail":true}') as { labels: boolean; detail: boolean; landmarks?: boolean }; } catch { return { labels: true, detail: true, landmarks: true }; } });
   const big = false;
   const [vehicles, setVehicles] = useState<{ live: boolean; asOf: number | null; list: Vehicle[] }>({ live: false, asOf: null, list: [] });
   const [alerted, setAlerted] = useState<Record<string, number>>({});
@@ -202,7 +207,7 @@ export default function App() {
 
   const update = useCallback((next: Partial<Sel>, push = true) => {
     setSel(prev => {
-      const merged = { ...prev, ...next };
+      const merged = { ...prev, place: null, ...next };   // anything else chosen closes a landmark's card
       if (next.line !== undefined && next.line !== prev.line && next.branch === undefined) merged.branch = 0;
       writeUrl(merged, viewRef.current, push);
       return merged;
@@ -240,10 +245,23 @@ export default function App() {
     if (st && m && !next.b) m.flyTo({ cx: st.sx, cy: st.sy, scale: Math.max(m.view.scale, 0.06) });
   }, [net, update]);
 
+  /** A landmark's card: open it and bring the place into view. */
+  const openPlace = useCallback((id: string, fly = true) => {
+    const mark = landmark(id), m = mapRef.current;
+    if (!mark || !net) return;
+    update({ place: id, station: null, line: null });
+    if (fly && m) { const [x, y] = project(net, mark.lat, mark.lon); m.fit([x - 400, y - 400, x + 400, y + 400], true, Math.max(m.view.scale, 0.14)); }
+  }, [net, update]);
+  const pickPlace = useCallback((k: 'a' | 'b', mark: Landmark) => {
+    setMapTarget(null); setSheet('half'); setPanelOpen(true);
+    update({ [k]: landmarkPlace(mark) } as Partial<Sel>);
+  }, [update]);
+
   const choose = useCallback((r: { type: string; id: string; name: string }) => {
+    if (r.type === 'landmark') { openPlace(r.id); return; }
     if (r.type === 'route') openLine(r.id);
     else pick({ id: r.id, name: r.name, kind: r.type === 'stop' ? 'stop' : 'station' });
-  }, [openLine, pick]);
+  }, [openLine, openPlace, pick]);
 
   // the map
   useEffect(() => {
@@ -256,17 +274,21 @@ export default function App() {
         const hit = hits[0];
         if (!hit) { update({ station: null }); return; }
         if (hit.kind === 'station') update({ station: hit.station.id });
+        else if (hit.kind === 'landmark') update({ place: hit.mark.id, station: null });
         else if (hit.kind === 'line') openLine(hit.line.id);
         else { setFollowId(hit.vehicle.id); setFollowing(true); update({ station: null }); }
       },
       onHover: (hit, x, y) => setTip(hit ? { hit, x, y } : null),
       onView: view => { setMapChoices(null); viewRef.current = view; writeUrl(selRef.current, view, false); },
+      onMotion: on => document.body.classList.toggle('cm-moving', on),   // phones: From and To step back (styles.css)
     }, initial.current?.view);
     mapRef.current = m;
     (window as unknown as { charlieMap: MapView }).charlieMap = m;
     if (!initial.current?.view) {
       const st = selRef.current.station ? net.stationById.get(selRef.current.station) : null;
       if (st) m.flyTo({ cx: st.sx, cy: st.sy, scale: st.rank === 4 ? 0.9 : 0.12 }, false);
+      const mark = landmark(selRef.current.place);
+      if (mark) { const [x, y] = project(net, mark.lat, mark.lon); m.fit([x - 400, y - 400, x + 400, y + 400], false, 0.2); }
     }
     return () => { m.destroy(); mapRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -278,6 +300,7 @@ export default function App() {
     if (!m || !net) return;
     m.selectedLine = line;
     m.selectedStation = station;
+    m.selectedLandmark = sel.place;
     const pins: { label: 'A' | 'B'; x: number; y: number }[] = [];
     for (const [k, p] of [['A', sel.a], ['B', sel.b]] as const) {
       if (p?.id.startsWith('ll:')) {
@@ -291,12 +314,12 @@ export default function App() {
     }
     m.pins = pins;
     m.invalidate();
-  }, [line, station, sel.a, sel.b, net]);
+  }, [line, station, sel.place, sel.a, sel.b, net]);
   useEffect(() => {
     const m = mapRef.current;
     if (!m) return;
-    m.layers = layers; m.big = big; m.labelStops = mapOptions.labels && net ? new Set(net.stations.map(s => s.index)) : new Set(); m.invalidateStatic();
-  }, [layers, big, net, mapOptions.labels]);
+    m.layers = layers; m.big = big; m.showLandmarks = mapOptions.landmarks !== false; m.labelStops = mapOptions.labels && net ? new Set(net.stations.map(s => s.index)) : new Set(); m.invalidateStatic();
+  }, [layers, big, net, mapOptions.labels, mapOptions.landmarks]);
   useEffect(() => { const m = mapRef.current; if (m) { m.traces = traces; m.invalidate(); } }, [traces]);
   useEffect(() => {
     const m = mapRef.current;
@@ -355,7 +378,7 @@ export default function App() {
 
   const lineOpen = !!line;
   const forceTarget = mapTarget ? (mapTarget === 'a' ? 'A' : 'B') as 'A' | 'B' : undefined;
-  useEffect(() => { if (sel.station && (sheet === 'peek' || sheet === 'map')) { setSheet('half'); setPanelOpen(true); } }, [sel.station]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if ((sel.station || sel.place) && (sheet === 'peek' || sheet === 'map')) { setSheet('half'); setPanelOpen(true); } }, [sel.station, sel.place]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctx: PluginContext | null = net ? {
     net, sel: { line: sel.line, station: sel.station, a: sel.a, b: sel.b }, me, layers, alerted, vehicles,
@@ -391,7 +414,7 @@ export default function App() {
         onBranch={b => update({ branch: b }, false)}
         onClose={() => { setMorph(null); update({ line: null, station: null }); }}
         onPick={p => { setMorph(null); pick(p); }} />}
-      {!lineOpen && <aside ref={panelRef} className={`card cm-panel${panelOpen ? '' : ' closed'}${big ? ' big' : ''} sheet-${sheet}`} aria-label="Charlie Maps">
+      {!lineOpen && <aside ref={panelRef} onPointerDownCapture={() => mapRef.current?.rest()} onFocusCapture={() => mapRef.current?.rest()} className={`card cm-panel${panelOpen ? '' : ' closed'}${big ? ' big' : ''} sheet-${sheet}`} aria-label="Charlie Maps">
         <div className="cm-panel-top" {...sheetDrag.handlers}>
           <button className="link cm-grip" onClick={() => { if (sheetDrag.dragged()) return; const next: Sheet = phone ? (sheet === 'map' ? 'half' : 'map') : sheet === 'peek' ? 'full' : 'peek'; setSheet(next); setPanelOpen(phone || next !== 'peek'); }}
             aria-expanded={panelOpen} aria-label={sheet === 'map' ? 'Show the panel' : 'Lower the panel to see the map'}><span /></button>
@@ -403,7 +426,10 @@ export default function App() {
                 onLine={id => { setFollowId(null); openLine(id); }} onClose={() => setFollowId(null)} />
             : station
               ? <StationChooser net={net} station={station} sel={sel} forceTarget={forceTarget} onPick={pick} onLine={openLine} onClose={() => update({ station: null })} onCancel={() => update({ station: null })} />
-              : <RegisteredPanels ctx={ctx!} />}
+              : landmark(sel.place)
+                ? <LandmarkCard net={net} mark={landmark(sel.place)!} onFrom={() => pickPlace('a', landmark(sel.place)!)} onTo={() => pickPlace('b', landmark(sel.place)!)}
+                    onOpen={openPlace} onStation={id => update({ station: id })} onClose={() => update({ place: null })} />
+                : <RegisteredPanels ctx={ctx!} />}
         </div>}
       </aside>}
       {mapMode === 'schematic' && !lineOpen && <div className="cm-schematic-host">
@@ -429,6 +455,7 @@ export default function App() {
           <label>Text size <select value={textSize} onChange={e => setTextSize(e.target.value)}><option value="smaller">Smaller</option><option value="normal">Normal</option><option value="larger">Larger</option></select></label>
           <Layers layers={layers} toggle={toggleLayer} />
           <label><input type="checkbox" checked={mapOptions.labels} onChange={e => setMapOptions(x => ({ ...x, labels: e.target.checked }))} /> Station labels</label>
+          <label><input type="checkbox" checked={mapOptions.landmarks !== false} onChange={e => setMapOptions(x => ({ ...x, landmarks: e.target.checked }))} /> Places to visit</label>
           <label><input type="checkbox" checked={mapOptions.detail} onChange={e => setMapOptions(x => ({ ...x, detail: e.target.checked }))} /> Detailed base map</label>
           <button className="link" onClick={e => { forgetLearning(); e.currentTarget.textContent = 'Forgotten: it starts learning again from your next trip'; }}>Forget what Charlie Maps learned</button>
           <small className="muted">What it learns (stations you use, where GPS drops) stays on this phone.</small>
@@ -476,7 +503,7 @@ function ReturnTrip({ net }: { net: Network }) {
   const close = () => { setOpen(false); showMap(); };
   const end = () => { clearActiveTrip(); setOpen(false); setActive(null); };
   return <>
-    {!open && !otherGo && createPortal(<button className="cm-return-trip" style={{ background: current?.kind === 'ride' ? current.color : '#315e82', color: current?.kind === 'ride' ? current.text || '#fff' : '#fff' }} onClick={() => setOpen(true)} aria-label={`Back to your trip: ${label}`}><span aria-hidden="true">↩</span> {label}</button>, document.body)}
+    {!open && !otherGo && createPortal(<button className="cm-return-trip" style={{ background: current?.kind === 'ride' ? current.color : '#315e82', color: current?.kind === 'ride' ? inkOn(current.color) : '#fff' }} onClick={() => setOpen(true)} aria-label={`Back to your trip: ${label}`}><span aria-hidden="true">↩</span> {label}</button>, document.body)}
     {open && createPortal(<GoMode net={net} it={active.itinerary} onBack={arrived => arrived ? end() : close()} onCancel={end} onExpire={end} />, document.body)}
   </>;
 }
@@ -569,7 +596,7 @@ function SchematicHost({ ctx, line, vehicles, onLine, onStation }: {
 }
 
 // ---- the bar search (the house fsearch box, in the app bar) -------------------------------------------
-type Result = { type: 'station' | 'stop' | 'route'; id: string; name: string; detail: string; mode: string; lines: MiniLine[];
+type Result = { type: 'station' | 'stop' | 'route' | 'landmark'; id: string; name: string; detail: string; mode: string; lines: MiniLine[];
   next?: { route: string; short: string; color: string; mode: string; to: string; time: number }[] };
 
 /** Coloured dots for a result: one per line colour that calls there (yellow for buses). */
@@ -585,7 +612,8 @@ function Dots({ r }: { r: Result }) {
 function BarSearch({ onChoose, next }: { onChoose: (r: Result) => void; next: 'A' | 'B' }) {
   const host = document.getElementById('cm-bar-search');
   const [q, setQ] = useState('');
-  const [results, setResults] = useState<Result[]>([]);
+  const [found, setResults] = useState<Result[]>([]);
+  const results = useMemo(() => withLandmarks<Result>(q, q.trim() ? found : [], findLandmarks(q, 3).map(m => ({ type: 'landmark', id: m.id, name: m.name, detail: landmarkKind(m), mode: '', lines: [] }))), [q, found]);
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement | null>(null);
@@ -624,8 +652,8 @@ function BarSearch({ onChoose, next }: { onChoose: (r: Result) => void; next: 'A
       <li className="fsearch-group"><div className="fsearch-app"><b>Charlie Maps</b> <i>›</i> {results.length ? 'Enter picks the first' : 'Nothing here yet'}</div>
         <ul>{results.map((r, i) => <li key={r.type + r.id} role="option" aria-selected={i === active}>
           <a href="#" className={i === active ? 'on' : ''} onMouseDown={e => { e.preventDefault(); go(r); }}>
-            <span className="fsearch-title"><Dots r={r} /> {r.name}</span>
-            <span className="fsearch-type">{r.type === 'route' ? 'open line' : `pick ${next}`}</span>
+            <span className="fsearch-title">{r.type === 'landmark' ? <LandmarkIcon mark={landmark(r.id)!} size={20} /> : <Dots r={r} />} {r.name}</span>
+            <span className="fsearch-type">{r.type === 'route' ? 'open line' : r.type === 'landmark' ? 'show' : `pick ${next}`}</span>
             {r.next && r.next.length > 0
               ? <span className="fsearch-detail cm-next">{r.next.map((a, k) => <span key={k}><span className="cm-d" style={{ background: a.mode === 'bus' ? '#FFC72C' : a.color }} />{a.short} → {a.to || '…'} <b>{untilNow(a.time)}</b></span>)}</span>
               : <span className="fsearch-detail">{r.detail}{r.lines.length && r.type !== 'route' ? ` · ${r.lines.slice(0, 8).map(miniLabel).join(', ')}` : ''}</span>}
@@ -793,7 +821,7 @@ function StationChooser({ net, station, sel, forceTarget, onPick, onLine, onClos
         {data?.nearby.slice(0, 8).map(n => <li key={n.id}>
           <button className="link cm-near" onClick={() => onPick({ id: n.id, name: n.name, kind: 'stop' })}>
             <span className="cm-near-name">🚏 {n.name} <small>{n.meters} m</small></span>
-            <span className="cm-near-lines">{n.lines.slice(0, 8).map(l => <span key={l.id} className={`cm-mini${l.mode === 'bus' ? ' bus' : ''}`} style={l.mode === 'bus' ? undefined : { background: l.color, color: '#fff' }}>{miniLabel(l)}</span>)}</span>
+            <span className="cm-near-lines">{n.lines.slice(0, 8).map(l => <span key={l.id} className={`cm-mini${l.mode === 'bus' ? ' bus' : ''}`} style={l.mode === 'bus' ? undefined : { background: l.color, color: inkOn(l.color) }}>{miniLabel(l)}</span>)}</span>
           </button>
         </li>)}
       </ul>
@@ -947,6 +975,8 @@ function Tooltip({ tip, net }: { tip: { hit: Hit; x: number; y: number }; net: N
       {rapid.map(l => <span key={l.id} className="cm-mini" style={{ background: l.color, color: l.text }}>{miniLabel(l)}</span>)}
       {bus.length > 0 && <span className="cm-mini bus">🚌 {bus.slice(0, 8).map(b => b.short).join(' ')}{bus.length > 8 ? ' …' : ''}</span>}
     </span></>;
+  } else if (hit.kind === 'landmark') {
+    body = <><b>{hit.mark.name}</b> <small>{landmarkKind(hit.mark)}</small></>;
   } else if (hit.kind === 'line') {
     body = <><span className="cm-swatch" style={{ background: hit.line.color }} /> <b>{lineLabel(hit.line)}</b> <small>click to open</small></>;
   } else {

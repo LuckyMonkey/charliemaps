@@ -1,0 +1,608 @@
+{
+"source": "OpenStreetMap contributors",
+"license": "ODbL 1.0",
+"url": "https://www.openstreetmap.org/copyright",
+"date": "2027-01-01",
+"places": [
+{
+"id": "fenway-park",
+"name": "Fenway Park",
+"icon": "ball",
+"rank": 1,
+"lat": 42.34646,
+"lon": -71.09727,
+"words": "red sox baseball",
+"osm": "r11188464"
+},
+{
+"id": "faneuil-hall",
+"name": "Faneuil Hall",
+"icon": "hall",
+"rank": 1,
+"lat": 42.36003,
+"lon": -71.05623,
+"words": "freedom trail",
+"osm": "w29551702"
+},
+{
+"id": "quincy-market",
+"name": "Quincy Market",
+"icon": "market",
+"rank": 2,
+"lat": 42.36022,
+"lon": -71.0548,
+"words": "faneuil hall marketplace food",
+"osm": "w29573399"
+},
+{
+"id": "public-garden",
+"name": "Public Garden",
+"icon": "tree",
+"rank": 1,
+"lat": 42.35405,
+"lon": -71.07003,
+"words": "swan boats boston",
+"osm": "w23787885"
+},
+{
+"id": "boston-common",
+"name": "Boston Common",
+"icon": "tree",
+"rank": 2,
+"lat": 42.35511,
+"lon": -71.06571,
+"words": "frog pond park",
+"osm": "r17995454"
+},
+{
+"id": "museum-of-science",
+"name": "Museum of Science",
+"icon": "science",
+"rank": 1,
+"lat": 42.36742,
+"lon": -71.07096,
+"words": "planetarium",
+"osm": "r21282658"
+},
+{
+"id": "new-england-aquarium",
+"name": "New England Aquarium",
+"icon": "fish",
+"rank": 1,
+"lat": 42.35921,
+"lon": -71.04927,
+"words": "whale penguins",
+"osm": "w29660091"
+},
+{
+"id": "museum-of-fine-arts",
+"name": "Museum of Fine Arts",
+"icon": "museum",
+"rank": 1,
+"lat": 42.33949,
+"lon": -71.09419,
+"words": "mfa art",
+"osm": "r63938"
+},
+{
+"id": "gardner-museum",
+"name": "Gardner Museum",
+"icon": "museum",
+"rank": 2,
+"lat": 42.33831,
+"lon": -71.09903,
+"words": "isabella stewart gardner art",
+"osm": "w29650851"
+},
+{
+"id": "harvard-yard",
+"name": "Harvard Yard",
+"icon": "gate",
+"rank": 1,
+"lat": 42.37422,
+"lon": -71.11666,
+"words": "harvard university cambridge",
+"osm": "r17336107"
+},
+{
+"id": "harvard-art-museums",
+"name": "Harvard Art Museums",
+"icon": "museum",
+"rank": 3,
+"lat": 42.37414,
+"lon": -71.11413,
+"words": "cambridge fogg",
+"osm": "w29821531"
+},
+{
+"id": "harvard-museum-of-natural-history",
+"name": "Harvard Museum of Natural History",
+"icon": "museum",
+"rank": 3,
+"lat": 42.37847,
+"lon": -71.11565,
+"words": "cambridge glass flowers",
+"osm": "n367781130"
+},
+{
+"id": "bunker-hill-monument",
+"name": "Bunker Hill Monument",
+"icon": "obelisk",
+"rank": 1,
+"lat": 42.37635,
+"lon": -71.06077,
+"words": "charlestown freedom trail",
+"osm": "w212124093"
+},
+{
+"id": "uss-constitution",
+"name": "USS Constitution",
+"icon": "ship",
+"rank": 2,
+"lat": 42.37244,
+"lon": -71.05656,
+"words": "old ironsides charlestown navy yard freedom trail",
+"osm": "w166151194"
+},
+{
+"id": "jfk-library",
+"name": "JFK Library",
+"icon": "library",
+"rank": 1,
+"lat": 42.31621,
+"lon": -71.03399,
+"words": "john f kennedy presidential library and museum columbia point",
+"osm": "w217512570"
+},
+{
+"id": "castle-island",
+"name": "Castle Island",
+"icon": "fort",
+"rank": 1,
+"lat": 42.33774,
+"lon": -71.01165,
+"words": "fort independence south boston",
+"osm": "r11192367"
+},
+{
+"id": "state-house",
+"name": "State House",
+"icon": "dome",
+"rank": 1,
+"lat": 42.35856,
+"lon": -71.0638,
+"words": "massachusetts capitol beacon hill freedom trail",
+"osm": "w29718019"
+},
+{
+"id": "paul-revere-house",
+"name": "Paul Revere House",
+"icon": "house",
+"rank": 2,
+"lat": 42.36373,
+"lon": -71.05369,
+"words": "north end freedom trail",
+"osm": "w240376785"
+},
+{
+"id": "old-north-church",
+"name": "Old North Church",
+"icon": "church",
+"rank": 2,
+"lat": 42.36632,
+"lon": -71.05446,
+"words": "north end freedom trail",
+"osm": "w29650592"
+},
+{
+"id": "old-state-house",
+"name": "Old State House",
+"icon": "hall",
+"rank": 2,
+"lat": 42.35873,
+"lon": -71.05747,
+"words": "freedom trail massacre",
+"osm": "w29608515"
+},
+{
+"id": "old-south-meeting-house",
+"name": "Old South Meeting House",
+"icon": "hall",
+"rank": 3,
+"lat": 42.35698,
+"lon": -71.05838,
+"words": "freedom trail",
+"osm": "n367781324"
+},
+{
+"id": "trinity-church",
+"name": "Trinity Church",
+"icon": "church",
+"rank": 2,
+"lat": 42.35003,
+"lon": -71.07545,
+"words": "copley square",
+"osm": "r64066"
+},
+{
+"id": "boston-public-library",
+"name": "Boston Public Library",
+"icon": "library",
+"rank": 2,
+"lat": 42.34933,
+"lon": -71.07829,
+"words": "central library copley bpl",
+"osm": "r63755"
+},
+{
+"id": "prudential-tower",
+"name": "Prudential Tower",
+"icon": "tower",
+"rank": 2,
+"lat": 42.34717,
+"lon": -71.08251,
+"words": "view boston skywalk prudential center",
+"osm": "w29869880"
+},
+{
+"id": "200-clarendon",
+"name": "200 Clarendon",
+"icon": "tower",
+"rank": 3,
+"lat": 42.34921,
+"lon": -71.07521,
+"words": "john hancock tower",
+"osm": "w405843558"
+},
+{
+"id": "symphony-hall",
+"name": "Symphony Hall",
+"icon": "stage",
+"rank": 2,
+"lat": 42.34284,
+"lon": -71.08568,
+"words": "bso pops orchestra",
+"osm": "w29560864"
+},
+{
+"id": "td-garden",
+"name": "TD Garden",
+"icon": "arena",
+"rank": 1,
+"lat": 42.36632,
+"lon": -71.06216,
+"words": "celtics bruins north station arena",
+"osm": "w25123637"
+},
+{
+"id": "boston-childrens-museum",
+"name": "Boston Children's Museum",
+"icon": "kids",
+"rank": 2,
+"lat": 42.35188,
+"lon": -71.04962,
+"words": "fort point",
+"osm": "w29660099"
+},
+{
+"id": "boston-tea-party-ships",
+"name": "Boston Tea Party Ships",
+"icon": "ship",
+"rank": 2,
+"lat": 42.3522,
+"lon": -71.0513,
+"words": "tea party museum",
+"osm": "n358275870"
+},
+{
+"id": "institute-of-contemporary-art",
+"name": "Institute of Contemporary Art",
+"icon": "museum",
+"rank": 2,
+"lat": 42.35287,
+"lon": -71.04296,
+"words": "ica seaport art",
+"osm": "w117888922"
+},
+{
+"id": "convention-center",
+"name": "Convention Center",
+"icon": "hall",
+"rank": 2,
+"lat": 42.34577,
+"lon": -71.04612,
+"words": "boston convention and exhibition center bcec menino seaport",
+"osm": "w94482797"
+},
+{
+"id": "leader-bank-pavilion",
+"name": "Leader Bank Pavilion",
+"icon": "stage",
+"rank": 3,
+"lat": 42.34852,
+"lon": -71.03597,
+"words": "concert seaport",
+"osm": "w29660112"
+},
+{
+"id": "hatch-shell",
+"name": "Hatch Shell",
+"icon": "stage",
+"rank": 2,
+"lat": 42.3573,
+"lon": -71.07369,
+"words": "esplanade hatch memorial shell concert fireworks",
+"osm": "w832645690"
+},
+{
+"id": "arnold-arboretum",
+"name": "Arnold Arboretum",
+"icon": "tree",
+"rank": 2,
+"lat": 42.29847,
+"lon": -71.12409,
+"words": "lilac jamaica plain",
+"osm": "r64871"
+},
+{
+"id": "franklin-park-zoo",
+"name": "Franklin Park Zoo",
+"icon": "paw",
+"rank": 2,
+"lat": 42.30519,
+"lon": -71.08937,
+"words": "animals",
+"osm": "w504956903"
+},
+{
+"id": "jamaica-pond",
+"name": "Jamaica Pond",
+"icon": "tree",
+"rank": 3,
+"lat": 42.31737,
+"lon": -71.12046,
+"words": "emerald necklace",
+"osm": "r11281269"
+},
+{
+"id": "museum-of-african-american-history",
+"name": "Museum of African American History",
+"icon": "museum",
+"rank": 3,
+"lat": 42.35997,
+"lon": -71.06537,
+"words": "african meeting house beacon hill",
+"osm": "w814701583"
+},
+{
+"id": "mit-museum",
+"name": "MIT Museum",
+"icon": "science",
+"rank": 2,
+"lat": 42.36198,
+"lon": -71.08642,
+"words": "kendall cambridge",
+"osm": "n367781117"
+},
+{
+"id": "mount-auburn-cemetery",
+"name": "Mount Auburn Cemetery",
+"icon": "tree",
+"rank": 3,
+"lat": 42.37103,
+"lon": -71.14514,
+"words": "cambridge watertown",
+"osm": "w101309650"
+},
+{
+"id": "longfellow-house",
+"name": "Longfellow House",
+"icon": "house",
+"rank": 3,
+"lat": 42.377,
+"lon": -71.12637,
+"words": "washington's headquarters cambridge",
+"osm": "w29831146"
+},
+{
+"id": "chinatown-gate",
+"name": "Chinatown Gate",
+"icon": "gate",
+"rank": 3,
+"lat": 42.35119,
+"lon": -71.05975,
+"words": "china trade gate",
+"osm": "w212123982"
+},
+{
+"id": "boston-opera-house",
+"name": "Boston Opera House",
+"icon": "stage",
+"rank": 3,
+"lat": 42.35419,
+"lon": -71.06283,
+"words": "ballet theatre district",
+"osm": "w117744697"
+},
+{
+"id": "assembly-row",
+"name": "Assembly Row",
+"icon": "market",
+"rank": 2,
+"lat": 42.39445,
+"lon": -71.0807,
+"words": "somerville shops",
+"osm": "w381868737"
+},
+{
+"id": "revere-beach",
+"name": "Revere Beach",
+"icon": "beach",
+"rank": 2,
+"lat": 42.41874,
+"lon": -70.98439,
+"words": "sand",
+"osm": "w498135559"
+},
+{
+"id": "carson-beach",
+"name": "Carson Beach",
+"icon": "beach",
+"rank": 3,
+"lat": 42.32743,
+"lon": -71.04562,
+"words": "south boston sand",
+"osm": "r11192370"
+},
+{
+"id": "salem-witch-museum",
+"name": "Salem Witch Museum",
+"icon": "museum",
+"rank": 2,
+"lat": 42.52371,
+"lon": -70.89114,
+"words": "witches",
+"osm": "w100079194"
+},
+{
+"id": "peabody-essex-museum",
+"name": "Peabody Essex Museum",
+"icon": "museum",
+"rank": 2,
+"lat": 42.5215,
+"lon": -70.89223,
+"words": "pem salem art",
+"osm": "w215901152"
+},
+{
+"id": "gillette-stadium",
+"name": "Gillette Stadium",
+"icon": "arena",
+"rank": 2,
+"lat": 42.09093,
+"lon": -71.26427,
+"words": "patriots revolution foxborough foxboro football soccer",
+"osm": "r18511570"
+},
+{
+"id": "adams-national-historical-park",
+"name": "Adams National Historical Park",
+"icon": "house",
+"rank": 3,
+"lat": 42.25659,
+"lon": -71.01255,
+"words": "quincy president",
+"osm": "r7841564"
+},
+{
+"id": "harvard-stadium",
+"name": "Harvard Stadium",
+"icon": "arena",
+"rank": 3,
+"lat": 42.36662,
+"lon": -71.12685,
+"words": "allston football",
+"osm": "w228770377"
+},
+{
+"id": "christian-science-plaza",
+"name": "Christian Science Plaza",
+"icon": "church",
+"rank": 3,
+"lat": 42.34363,
+"lon": -71.08488,
+"words": "mother church mapparium",
+"osm": "r1723651"
+},
+{
+"id": "agganis-arena",
+"name": "Agganis Arena",
+"icon": "arena",
+"rank": 3,
+"lat": 42.35221,
+"lon": -71.11773,
+"words": "boston university bu hockey",
+"osm": "w102384832"
+},
+{
+"id": "mgm-music-hall",
+"name": "MGM Music Hall",
+"icon": "stage",
+"rank": 3,
+"lat": 42.34685,
+"lon": -71.09543,
+"words": "fenway concert",
+"osm": "w148755803"
+},
+{
+"id": "coolidge-corner-theatre",
+"name": "Coolidge Corner Theatre",
+"icon": "stage",
+"rank": 3,
+"lat": 42.34244,
+"lon": -71.1227,
+"words": "brookline cinema movies",
+"osm": "n2340900976"
+},
+{
+"id": "christopher-columbus-park",
+"name": "Christopher Columbus Park",
+"icon": "tree",
+"rank": 3,
+"lat": 42.36111,
+"lon": -71.05155,
+"words": "waterfront park north end",
+"osm": "w29868803"
+},
+{
+"id": "piers-park",
+"name": "Piers Park",
+"icon": "tree",
+"rank": 3,
+"lat": 42.36503,
+"lon": -71.03724,
+"words": "east boston skyline",
+"osm": "w29745239"
+},
+{
+"id": "granary-burying-ground",
+"name": "Granary Burying Ground",
+"icon": "obelisk",
+"rank": 3,
+"lat": 42.35741,
+"lon": -71.06176,
+"words": "freedom trail cemetery",
+"osm": "w29861355"
+},
+{
+"id": "make-way-for-ducklings",
+"name": "Make Way for Ducklings",
+"icon": "kids",
+"rank": 3,
+"lat": 42.35551,
+"lon": -71.06976,
+"words": "public garden statue",
+"osm": "w236603393"
+},
+{
+"id": "encore-boston-harbor",
+"name": "Encore Boston Harbor",
+"icon": "star",
+"rank": 2,
+"lat": 42.39548,
+"lon": -71.06948,
+"words": "casino everett",
+"osm": "w687795571"
+},
+{
+"id": "boston-city-hall",
+"name": "Boston City Hall",
+"icon": "hall",
+"rank": 3,
+"lat": 42.36037,
+"lon": -71.05796,
+"words": "government center plaza",
+"osm": "w788015166"
+}
+]
+}

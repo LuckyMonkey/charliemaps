@@ -2,6 +2,7 @@
 // of your trip and the phone knows where it is, Go shows the train's own screen as a live header card: THIS IS /
 // NEXT STOP and the station, a band in the line's colour, the connections there, and a black marquee reading the
 // announcement. Your position never leaves the phone: it is only compared with the stops of the trip you opened.
+import { inkOn } from '../ink';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Network } from '../data';
 import { connections, fittingPills, vehicleWord } from './ridehelpers';
@@ -71,7 +72,7 @@ export function RideCard({ net, aboard, phase, demo: _demo = false, eta }: { net
   ].filter(Boolean).join(' ');
   return (
     <section className={`cm-ride ph-${phase.phase}`} aria-label={`${heading} ${name}`}
-      style={{ '--band': bus ? '#FFC72C' : leg.color, '--band-ink': bus ? '#000' : leg.text || '#fff' } as CSSProperties}>
+      style={{ '--band': bus ? '#FFC72C' : leg.color, '--band-ink': bus ? '#000' : inkOn(leg.color) } as CSSProperties}>
       <div className="cm-ride-head">
         <div ref={nameRef} className="cm-ride-change"><small>{heading}</small><b aria-live="polite">{name}</b></div>
         {step && <svg className="cm-ride-step" viewBox="0 0 24 24" role="img" aria-label="Step-free access"><circle cx="11" cy="3.6" r="2.1" fill="currentColor" />
