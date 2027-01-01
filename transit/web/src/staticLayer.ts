@@ -2,7 +2,9 @@
 // worker (OffscreenCanvas, off the main thread) and the main-thread fallback. No DOM here.
 
 export type GeoLine = { index: number; mode: string; color: string; frequent: boolean; paths: Float32Array[] };
-export type Geometry = { lines: GeoLine[]; land: Float32Array[]; water: Float32Array[][] };
+/** Plain land further out than the detailed map, drawn only outside `inside` (the detailed map's own box). */
+export type FarLand = { land: Float32Array[]; water: Float32Array[]; borders: Float32Array[]; inside: [number, number, number, number] };
+export type Geometry = { lines: GeoLine[]; land: Float32Array[]; water: Float32Array[][]; far?: FarLand | null };
 export type PaintParams = {
   cx: number; cy: number; scale: number; w: number; h: number; dpr: number;
   layers: string[]; big: boolean; base: boolean;
@@ -72,6 +74,7 @@ export class StaticPainter {
   private busFrequent: Chunk[][] = [[], [], []];
   private land: [Path2D, Path2D] | null = null;
   private water: Path2D | null = null;
+  private far: { land: Path2D; water: Path2D; borders: Path2D; outside: Path2D } | null = null;
   private vp: [number, number, number, number] = [0, 0, 0, 0];
   private ctx!: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
   private scale = 1;
@@ -89,6 +92,15 @@ export class StaticPainter {
       this.land = [fine, coarse];
       this.water = new Path2D();
       for (const body of g.water) for (const r of body) ring(this.water, r);
+    }
+    if (g.far) {
+      const land = new Path2D(), water = new Path2D(), borders = new Path2D(), outside = new Path2D();
+      for (const r of g.far.land) ring(land, r);
+      for (const r of g.far.water) ring(water, r);
+      for (const b of g.far.borders) { borders.moveTo(b[0], b[1]); for (let i = 2; i < b.length; i += 2) borders.lineTo(b[i], b[i + 1]); }
+      const [x0, y0, x1, y1] = g.far.inside;
+      outside.rect(-3e6, -3e6, 6e6, 6e6); outside.rect(x0, y0, x1 - x0, y1 - y0);
+      this.far = { land, water, borders, outside };
     }
   }
 
@@ -117,6 +129,15 @@ export class StaticPainter {
     const pad = 12 / s;
     this.vp = [p.cx - p.w / 2 / s - pad, p.cy - p.h / 2 / s - pad, p.cx + p.w / 2 / s + pad, p.cy + p.h / 2 / s + pad];
     const lod = s < 0.012 ? 2 : s < 0.06 ? 1 : 0;
+    if (p.base && this.land && this.far) {
+      ctx.save();
+      ctx.clip(this.far.outside, 'evenodd');
+      ctx.fillStyle = COLORS.land; ctx.fill(this.far.land, 'evenodd');
+      ctx.fillStyle = COLORS.water; ctx.fill(this.far.water, 'nonzero');
+      ctx.restore();
+      ctx.strokeStyle = '#b9b4a6'; ctx.lineWidth = this.width(1); ctx.setLineDash([this.width(5), this.width(4)]);
+      ctx.stroke(this.far.borders); ctx.setLineDash([]);
+    }
     if (p.base && this.land) {
       ctx.fillStyle = COLORS.land;
       ctx.fill(lod === 2 ? this.land[1] : this.land[0], 'evenodd');
