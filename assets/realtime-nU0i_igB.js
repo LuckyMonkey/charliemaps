@@ -1,0 +1,6 @@
+import{r as c,v as m,w as y,i as S,a as w,D as N}from"./realtime-CIrHJu4W.js";import"./server-BG_s4Aki.js";import"./overlay-CPaL0dRy.js";const H={name:"realtime",mount(i,p){i.get("/realtime",(r,t)=>t.json(c())),i.get("/events",(r,t)=>{t.setHeader("Content-Type","text/event-stream"),t.setHeader("Cache-Control","no-cache, no-transform"),t.setHeader("Connection","keep-alive"),t.flushHeaders();const s=(a,l)=>t.write(`event: ${a}
+data: ${JSON.stringify(l)}
+
+`);s("status",{mode:"deltas-only",realtime:c()}),s("vehicles",m());const o=a=>{a==="vehicles"?s("vehicles",m()):a==="alerts"&&s("alerts",{alerted:w()})};p.bus.on("update",o);const e=setInterval(()=>t.write(`: heartbeat
+
+`),25e3);r.on("close",()=>{clearInterval(e),p.bus.off("update",o)})}),i.get("/plan/live",async(r,t)=>{await y(["trip-updates","vehicles","alerts"],5e3,N);const s=String(r.query.legs||"").split(",").filter(Boolean).slice(0,12).map(n=>{const[u,v,f,h,g,b]=n.split("|");return{trip:u,from:v,to:f,dep:Number(h),arr:Number(g),route:b||""}}).filter(n=>n.trip&&n.from&&n.to),o=S(s),e=s[0],a=o.legs.find(n=>n.trip===(e==null?void 0:e.trip)),l=Number(r.query.leaveAt),d=e&&r.query.leaveAt!==void 0&&Number.isFinite(l)&&l<=e.dep?l:e==null?void 0:e.dep;t.json({...o,...e&&d!==void 0?{leaveAt:d+((a==null?void 0:a.depDelta)??0)}:{}})})}};export{H as default,H as realtime};

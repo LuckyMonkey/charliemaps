@@ -1,0 +1,1 @@
+{"id":"place-PB-0356","stations":["place-PB-0356"],"names":["Plymouth"],"kind":"surface","levels":[["",0.0,"Street"]],"nodes":[["PB-0356-S","Plymouth",0,"platform","Commuter Rail","Track 1 (All Trains)",41.981278,-70.690421,"place-PB-0356"]],"edges":[],"specials":[],"tracks":{},"source":"MBTA GTFS stops.txt (no pathways); tracks derived from shapes.txt"}
