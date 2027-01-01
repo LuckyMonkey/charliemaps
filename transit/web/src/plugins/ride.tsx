@@ -27,12 +27,13 @@ export function useGps(on: boolean) {
   return fix;
 }
 
-export type Aboard = { leg: RideLeg; last: boolean };
+/** `last`: nothing to ride after this one. `stays`: the vehicle goes on as the next part of the trip, and so do you. */
+export type Aboard = { leg: RideLeg; last: boolean; stays?: boolean };
 
 
 export function RideCard({ net, aboard, phase, demo: _demo = false, eta }: { net: Network; aboard: Aboard; phase: RidePhase; demo?: boolean; eta?: string }) {
   void _demo;
-  const { leg, last } = aboard;
+  const { leg, last, stays } = aboard;
   const idx = phase.stopIndex;
   const stop = leg.stops[idx];
   const pills = useMemo(() => connections(net, stop.id, leg), [net, stop.id, leg]);
@@ -54,8 +55,8 @@ export function RideCard({ net, aboard, phase, demo: _demo = false, eta }: { net
   const heading = phase.phase === 'this-is' ? 'THIS IS' : phase.phase === 'approaching' ? 'APPROACHING' : 'NEXT STOP';
   if (vehicleWord(leg) === 'bus') return <BusRide leg={leg} stop={stop} phase={phase} frequent={!!net.lineById.get(leg.route)?.frequent} eta={eta} />;
   const yours = idx === leg.stops.length - 1;
-  const terminus = !!leg.headsign && leg.headsign.toLowerCase().startsWith(name.toLowerCase());
-  const band = yours ? (last ? 'YOUR STOP' : 'CHANGE HERE') : terminus ? 'LAST STOP' : leg.headsign ? `TO ${leg.headsign.toUpperCase()}` : '';
+  const terminus = !stays && !!leg.headsign && leg.headsign.toLowerCase().startsWith(name.toLowerCase());
+  const band = yours ? (stays ? 'STAY ON' : last ? 'YOUR STOP' : 'CHANGE HERE') : terminus ? 'LAST STOP' : leg.headsign ? `TO ${leg.headsign.toUpperCase()}` : '';
   const bus = leg.mode === 'bus';
   // the side the doors open at the station on the screen (trains only; nothing when not known well enough)
   const doors = bus ? null : doorSide(leg.route, leg.stops[idx - 1]?.id, stop.id);
@@ -64,7 +65,7 @@ export function RideCard({ net, aboard, phase, demo: _demo = false, eta }: { net
   const said = [
     `${heading}: ${name}.`,
     terminus ? 'This is the last stop.' : '',
-    yours ? (last ? 'This is your stop.' : 'Change here for the next part of your trip.') : '',
+    yours ? (stays ? `Stay on the ${vehicleWord(leg)}. It continues from here.` : last ? 'This is your stop.' : 'Change here for the next part of your trip.') : '',
     pills.length ? `Connections: ${[...others, ...buses].slice(0, 8).map(p => buses.includes(p) ? `bus ${p.label}` : p.label).join(', ')}.` : '',
     leg.headsign && !terminus ? `This ${vehicleWord(leg)} goes to ${leg.headsign}.` : '',
     doors ? doorWords[doors].said : '',

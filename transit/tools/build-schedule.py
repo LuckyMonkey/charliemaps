@@ -11,7 +11,8 @@ at station level (child platforms fold into their parent station):
   routes     {route_id: [name, short, mode, color, text_color, network_id]}
   services   {service_id: [weekday bits "1111100", start, end, [added dates], [removed dates]]}
   patterns   [[station index, ...], ...]          distinct stop sequences
-  trips      columns: id, route, service, pattern, headsign, start (s after midnight, may pass 24 h)
+  trips      columns: id, route, service, pattern, headsign, start (s after midnight, may pass 24 h),
+             stay (the trip this vehicle goes on as with its riders on board: transfers.txt type 4; '' = none)
   times      per trip: departure offsets from the trip start, delta-encoded, flat (tripTimesAt[i])
   walks      [[station a, station b, seconds], ...] footpaths: transfers.txt walks + anything <= 320 m
 """
@@ -132,6 +133,20 @@ for tid, t in trips.items():
     used_routes.add(t["route_id"])
 
 
+# In-seat transfers (type 4): the vehicle goes on as another trip and nobody has to get off. Only what the MBTA says so
+# itself, never guessed from block_id, and only when the second trip starts at the station where the first one ends.
+row = {tid: i for i, tid in enumerate(cols["id"])}
+cols["stay"] = [""] * len(cols["id"])
+for tr in transfers:
+    if tr["transfer_type"] != "4":
+        continue
+    a, b = row.get(tr.get("from_trip_id", "")), row.get(tr.get("to_trip_id", ""))
+    if a is None or b is None or a == b:
+        continue
+    if patterns[cols["pattern"][a]][-1] == patterns[cols["pattern"][b]][0]:
+        cols["stay"][a] = cols["id"][b]
+
+
 def xy(s):
     lat, lon = float(s["stop_lat"]), float(s["stop_lon"])
     return round((lon - LON0) * KX), round((LAT0 - lat) * KY), lat, lon
@@ -191,4 +206,4 @@ out = {
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 (OUT_DIR / "schedule.json").write_text(json.dumps(out, separators=(",", ":")) + "\n")
 print(f"schedule.json: {len(cols['id'])} trips, {len(patterns)} patterns, {len(out_stations)} stations, "
-      f"{len(walks)} footpaths, {len(times)} times, {(OUT_DIR / 'schedule.json').stat().st_size // 1024} KiB")
+      f"{sum(map(bool, cols['stay']))} go on as another trip, {len(walks)} footpaths, {len(times)} times, {(OUT_DIR / 'schedule.json').stat().st_size // 1024} KiB")

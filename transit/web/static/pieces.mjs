@@ -32,8 +32,9 @@ export function timetablePieces(raw, starts, feed, builtAt) {
     if (!block.has(days)) { block.set(days, on.length); on.push(days); }
     of.set(id, block.get(days));
   }
-  const parts = on.map(() => ({ trips: { id: [], route: [], service: [], pattern: [], headsign: [], start: [] }, times: [] }));
   const T = raw.trips;
+  // `stay` (the trip a vehicle goes on as) is missing in a timetable built before it existed
+  const parts = on.map(() => ({ trips: { id: [], route: [], service: [], pattern: [], headsign: [], start: [], ...(T.stay ? { stay: [] } : {}) }, times: [] }));
   for (let t = 0; t < T.id.length; t++) {
     const p = parts[of.get(T.service[t])];
     if (!p) continue; // never runs in this season

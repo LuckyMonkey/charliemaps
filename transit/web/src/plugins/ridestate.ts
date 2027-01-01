@@ -1,7 +1,8 @@
 import { vehicleWord } from './ridehelpers.ts';
+import { rideEnd } from './stay.ts';
 /** Ride progress is local to the phone. Times are seconds; stopTimes are offsets from boarding. */
 export type Place = { id: string; name: string; lat: number; lon: number };
-export type RideLegLike = { mode?: string; shuttle?: boolean; kind: 'ride'; trip: string; from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes?: number[] };
+export type RideLegLike = { mode?: string; shuttle?: boolean; stay?: boolean; kind: 'ride'; trip: string; from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes?: number[] };
 export type WalkLegLike = { kind: 'walk'; from: Place; to: Place; dep: number; arr: number };
 export type TripLike = { legs: (RideLegLike | WalkLegLike)[] };
 export type RideStateName = 'walking' | 'waiting' | 'aboard' | 'changing' | 'missed' | 'arrived';
@@ -88,7 +89,9 @@ export function createRideState(trip: TripLike, now: number): RideState {
   const first = nextRide(trip, 0);
   return { version: 2, state: first < 0 ? (trip.legs[0]?.kind === 'walk' ? 'walking' : 'arrived') : first === 0 ? 'waiting' : 'walking', leg: first > 0 && trip.legs[0]?.kind === 'walk' ? 0 : Math.max(first, 0), stopIndex: 0, updatedAt: now, trip };
 }
-function finishRide(s: RideState, now: number): RideState {
+/** You are off the vehicle. Parts of the ride you would have stayed on for are over too. */
+function finishRide(from: RideState, now: number): RideState {
+  const s = { ...from, leg: rideEnd(from.trip.legs, from.leg) };
   const n = nextRide(s.trip, s.leg + 1), done = ride(s);
   if (n < 0) { const walkIndex = s.trip.legs.findIndex((l, i) => i > s.leg && l.kind === 'walk'); return walkIndex < 0 ? { ...s, state: 'arrived', stopIndex: (done?.stops.length ?? 1) - 1, updatedAt: now } : { ...s, state: 'walking', leg: walkIndex, updatedAt: now }; }
   const walkIndex = s.trip.legs.findIndex((l, i) => i > s.leg && i < n && l.kind === 'walk');
@@ -99,6 +102,18 @@ function finishRide(s: RideState, now: number): RideState {
 function board(s: RideState, now: number, evidence: Evidence, anchor: Position, vehicleId?: string): RideState {
   return { ...s, state: 'aboard', evidence, sure: evidence !== 'signal-lost', boardedAt: now, anchor, position: anchor, source: anchor.source, stopIndex: anchor.index, confirmedPast: anchor.index, vehicleId, lastEvidenceAt: now, graceAsked: false, holdUntil: undefined, updatedAt: now };
 }
+/** The end of this leg. When the vehicle goes on as the next one you are still aboard: no getting off, no walk, no change. */
+function endLeg(s: RideState, now: number): RideState {
+  const next = s.trip.legs[s.leg + 1];
+  return next?.kind === 'ride' && next.stay ? rideOn(s, now) : finishRide(s, now);
+}
+function rideOn(s: RideState, now: number): RideState {
+  const next = s.trip.legs[s.leg + 1] as RideLegLike;
+  // it stands at the stop until it is due to leave, or leaves at once when it is late
+  const anchor: Position = { index: 0, fraction: 0, at: Math.max(now, next.dep - DWELL), dwelling: true, source: 'schedule' };
+  return { version: 2, state: 'aboard', trip: s.trip, leg: s.leg + 1, stopIndex: 0, updatedAt: now, evidence: s.evidence, sure: s.sure, source: 'schedule', boardedAt: now,
+    anchor, position: anchor, confirmedPast: 0, vehicleId: s.vehicleId, lastFix: s.lastFix, lastEvidenceAt: s.lastEvidenceAt, graceAsked: false };
+}
 /** Start the trip from step `index` (owner 2026-12-24: "we need a way to skip to a step in a route ... then start from
  * there"). A walk starts walking; a ride starts waiting at its boarding stop (then the rider or GPS boards it). */
 export function jumpTo(prev: RideState, index: number, now: number): RideState {
@@ -106,6 +121,7 @@ export function jumpTo(prev: RideState, index: number, now: number): RideState {
   if (!l) return prev;
   const base: RideState = { version: 2, trip: prev.trip, leg: index, stopIndex: 0, updatedAt: now, state: 'walking' };
   if (l.kind === 'walk') return base;
+  if (l.stay) return board(base, now, 'you-said', { index: 0, fraction: 0, at: Math.max(now, l.dep - DWELL), dwelling: true, source: 'schedule' });
   return { ...base, state: 'waiting', seenAtStop: now };
 }
 export function act(prev: RideState, action: Action, now: number): RideState {
@@ -174,7 +190,15 @@ export function advance(prev: RideState, t: Tick): RideState {
     const end = leg.stops[last], before = leg.stops[last - 1], c = Math.cos(end.lat * Math.PI / 180);
     const dx = (end.lon - before.lon) * c, dy = end.lat - before.lat;
     const x = (fix.lon - end.lon) * c, y = fix.lat - end.lat, len = Math.hypot(dx, dy);
-    if (len > 0 && x * dx + y * dy >= 0 && (x * dx + y * dy) / len * M <= 400 + fix.acc && Math.abs(x * dy - y * dx) / len * M <= 100 + fix.acc) return finishRide(s, now);
+    if (len > 0 && x * dx + y * dy >= 0 && (x * dx + y * dy) / len * M <= 400 + fix.acc && Math.abs(x * dy - y * dx) / len * M <= 100 + fix.acc) return endLeg(s, now);
+  }
+  // Already well along the next part, which the vehicle goes on as: its end was passed between two fixes (the phone was asleep).
+  // When it goes back by the same streets, being behind a stop we know we passed says so.
+  const after = prev.trip.legs[prev.leg + 1];
+  const back = !!pos && pos.index + 1 < (s.confirmedPast ?? 0);
+  if (fix && after?.kind === 'ride' && after.stay && (!onLine || (back && now >= after.dep - 120))) {
+    const on = alongLine(after.stops, fix);
+    if (on.along >= 250 && on.off <= Math.max(150, fix.acc * 1.5)) return rideOn(s, now);
   }
   const anchor = s.anchor ?? { index: Math.min(s.stopIndex, last), fraction: 0, at: s.boardedAt ?? now, dwelling: false, source: 'schedule' as const };
   let p = estimatePosition(leg, anchor, now);
@@ -188,7 +212,7 @@ export function advance(prev: RideState, t: Tick): RideState {
     if (index < floor) { index = floor; fraction = 0; }
     p = { index: Math.min(index, last), fraction, at: fix.at, dwelling: dwelling && index === close, source: 'gps' };
     s.anchor = p; s.confirmedPast = Math.max(floor, index); s.lastEvidenceAt = now; s.sure = true;
-    if (close === last) return finishRide(s, now);
+    if (close === last) return endLeg(s, now);
   } else if (fix && onLine && anchor.source === 'gps' && fix.at === anchor.at) {
     p = anchor;
   } else if (vehicle && anchor.source === 'train' && vehicle.ts === anchor.at) {
@@ -202,11 +226,15 @@ export function advance(prev: RideState, t: Tick): RideState {
       const fraction = !stopped && index >= floor && projection?.index === index && projection.off < 200 ? projection.fraction : 0;
       p = { index: Math.max(floor, index), fraction, at: vehicle.ts ?? now, dwelling: stopped && index >= floor, source: 'train' };
       s.anchor = p; s.confirmedPast = Math.max(floor, index); s.lastEvidenceAt = now; s.sure = true;
-      if (stopped && i === last && i >= floor) return finishRide(s, now);
+      if (stopped && i === last && i >= floor) return endLeg(s, now);
     }
   }
-  // Require two distinct fixes to establish walking speed away from the route.
-  if (fix && pos && pos.off > 300 + fix.acc && s.lastFix && fix.at > s.lastFix.at) {
+  // No position at all (a tunnel, GPS off) and by the clock we are at the end: ride on, there is nothing to do here.
+  if (!fix && p.source === 'schedule' && p.index === last && after?.kind === 'ride' && after.stay) return rideOn(s, now);
+  // Require two distinct fixes to establish walking speed away from the route. Still on the part before (the clock was ahead) is not away.
+  const before = leg.stay ? prev.trip.legs[prev.leg - 1] : undefined;
+  const behind = !!(fix && before?.kind === 'ride' && alongLine(before.stops, fix).off <= Math.max(150, fix.acc * 1.5));
+  if (fix && pos && !behind && pos.off > 300 + fix.acc && s.lastFix && fix.at > s.lastFix.at) {
     const speed = distance(fix, s.lastFix) / (fix.at - s.lastFix.at);
     if (speed >= 0.25 && speed <= WALK_MS && distance(fix, leg.stops[0]) > 300 + fix.acc) return finishRide(s, now);
   }

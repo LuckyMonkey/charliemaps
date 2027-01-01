@@ -3,6 +3,7 @@
 // Kept on this device only (localStorage); it is a record of where you go, so it never leaves the phone.
 import type { Itinerary, RideLeg } from './planner';
 import type { PlaceRef } from './registry';
+import { wholeRides } from './stay.ts';
 
 export type HistoryRide = { short: string; routeName: string; mode: string; color: string; text: string };
 export type HistoryEntry = {
@@ -38,7 +39,7 @@ export function recordStart(it: Itinerary, from: PlaceRef, to: PlaceRef, now: nu
   const e: HistoryEntry = {
     id: historyId(it), from, to, board: r[0] ? stop(r[0].from) : null, alight: r.length ? stop(r[r.length - 1].to) : null,
     dep: it.dep, arr: it.arr, startedAt: now,
-    rides: r.map(l => ({ short: l.short, routeName: l.routeName, mode: l.mode, color: l.color, text: l.text })),
+    rides: wholeRides(r).map(l => ({ short: l.short, routeName: l.routeName, mode: l.mode, color: l.color, text: l.text })),
   };
   save([e, ...loadHistory(store).filter(x => x.id !== e.id)], store);
   return e;

@@ -16,13 +16,15 @@ export type Raw = {
   services: Record<string, [string, string, string, string[], string[]]>;
   patterns: number[][];
   headsigns: string[];
-  trips: { id: string[]; route: string[]; service: string[]; pattern: number[]; headsign: number[]; start: number[] };
+  /** `stay`: the trip this vehicle goes on as, with its riders on board ('' = none). Absent in timetables built before 2027. */
+  trips: { id: string[]; route: string[]; service: string[]; pattern: number[]; headsign: number[]; start: number[]; stay?: string[] };
   times: number[];
   walks: [number, number, number][];
 };
 
 const TZ = 'America/New_York';
 const CHANGE_SLACK = 90;          // seconds to change vehicles inside a station
+const STAY_MAX = 3600;            // a vehicle that waits longer than this before it goes on is not offered as one ride
 const MAX_HOURS = 6;              // search horizon
 
 let raw: Raw | null = null;
@@ -30,6 +32,7 @@ let stationIndex = new Map<string, number>();
 let tripTimeStart: Int32Array = new Int32Array(0); // offset into raw.times per trip
 let walksFrom: [number, number][][] = [];
 let tripIndex = new Map<string, number>();
+let cameAs = new Int32Array(0);    // per trip: the trip its vehicle was before, with riders staying on (-1: none)
 
 type FareProduct = { name: string; currency: string; amounts: Record<string, number> };
 type FareRule = { group: string; network: string; from: string; to: string; product: string; fromTimeframe: string; toTimeframe: string; transferOnly: boolean };
@@ -64,6 +67,8 @@ export function useTimetable(next: Raw): Raw {
   walksFrom = raw.stations.map(() => []);
   for (const [a, b, t] of raw.walks) walksFrom[a].push([b, t]);
   tripIndex = new Map(raw.trips.id.map((id, i) => [id, i]));
+  cameAs = new Int32Array(raw.trips.id.length).fill(-1);
+  raw.trips.stay?.forEach((id, i) => { const next = id ? tripIndex.get(id) : undefined; if (next !== undefined) cameAs[next] = i; });
   return raw;
 }
 
@@ -165,7 +170,7 @@ function sortedConns(day: Day, list: number[]): Conns {
 // ---- the same day with live times ---------------------------------------------------------------------
 /** A trip whose times come from the MBTA. `t` is its timetable index, or -1 for a trip that is not in the timetable. */
 type LiveRun = { t: number; live: LiveTrip; stops: number[]; calls: Call[] };
-type Patch = { runs: LiveRun[]; base: number; unseen: Set<number> };
+type Patch = { runs: LiveRun[]; base: number; unseen: Set<number>; runOf: Map<number, number> };
 let patched: { base: Conns; overlay: Overlay; start: number; conns: Conns } | null = null;
 const PATCH_HOURS = MAX_HOURS + 3;
 
@@ -268,7 +273,7 @@ function withLive(c: Conns, overlay: Overlay | undefined, start: number): Conns 
   const size = end - lo + extra.n;
   const out: Conns = {
     day: c.day, n: 0, dep: new Int32Array(size), arr: new Int32Array(size), from: new Int32Array(size), to: new Int32Array(size), trip: new Int32Array(size), seq: new Int16Array(size),
-    live: { runs, base, unseen },
+    live: { runs, base, unseen, runOf: new Map(runs.flatMap((run, i) => (run.t < 0 ? [] : [[run.t, base + i] as [number, number]]))) },
   };
   const put = (s: Conns, i: number) => { const n = out.n++; out.dep[n] = s.dep[i]; out.arr[n] = s.arr[i]; out.from[n] = s.from[i]; out.to[n] = s.to[i]; out.trip[n] = s.trip[i]; out.seq[n] = s.seq[i]; };
   let j = 0;
@@ -286,6 +291,8 @@ function withLive(c: Conns, overlay: Overlay | undefined, start: number): Conns 
 export type Leg =
   | { kind: 'ride'; route: string; routeName: string; short: string; mode: string; color: string; text: string; trip: string; headsign: string;
       shuttle?: boolean; replaces?: string;
+      /** The same vehicle as the ride before it: nobody gets off, and it is not a change. */
+      stay?: true;
       from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes: number[];
       /** What the timetable says, when dep and arr come from the MBTA's live data (absent: an added trip, not in it). */
       sched?: { dep: number; arr: number };
@@ -352,7 +359,13 @@ function calculateFare(it: Itinerary, supplied?: Fares | null): Fare {
   const f = supplied === undefined ? loadFares() : supplied;
   const unknown = (note: string): Fare => ({ card: null, cash: null, currency: 'USD', parts: [], notes: [note] });
   if (!f) return unknown('MBTA fare data is not available.');
-  const rides = it.legs.map((l, i) => ({ l, i })).filter((x): x is { l: Extract<Leg, { kind: 'ride' }>; i: number } => x.l.kind === 'ride');
+  // Staying on a vehicle that goes on as another trip is one ride: paid once, from where it was boarded to where it is left.
+  const rides: { l: Extract<Leg, { kind: 'ride' }>; i: number }[] = [];
+  it.legs.forEach((l, i) => {
+    if (l.kind !== 'ride') return;
+    const on = l.stay ? rides[rides.length - 1] : undefined;
+    if (on) on.l = { ...on.l, to: l.to, arr: l.arr }; else rides.push({ l, i });
+  });
   if (!rides.length) return { card: 0, cash: 0, currency: 'USD', parts: [], notes: [] };
   const all: Record<'card' | 'cash', { value: number | null; chosen: ReturnType<typeof fareLeg>[]; extras: { legIndex: number; product: string; amount: number }[]; covered: Set<number> }> = {
     card: { value: 0, chosen: [], extras: [], covered: new Set() }, cash: { value: 0, chosen: [], extras: [], covered: new Set() },
@@ -397,7 +410,24 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
   const how = new Int32Array(N).fill(-1);           // connection index that got us here, or -2 walk, -3 origin
   const walkFrom = new Int32Array(N).fill(-1);
   const walkSecs = new Int32Array(N).fill(0);
-  const boarded = new Int32Array(r.trips.id.length + (c.live?.runs.length ?? 0)).fill(-1); // connection where the trip was boarded
+  const size = r.trips.id.length + (c.live?.runs.length ?? 0);
+  const boarded = new Int32Array(size).fill(-1); // connection where the trip was boarded
+  const ended = new Int32Array(size).fill(-1);   // its last connection, once ridden
+  const stayed = new Map<number, number>();      // trip boarded by staying on -> the last connection of the trip before it
+  /** The last connection of the trip we are on that goes on as the one leaving with connection i, or -1. */
+  const stayFrom = (i: number): number => {
+    const x = c.trip[i], run = c.live && x >= c.live.base ? c.live.runs[x - c.live.base] : null;
+    if (c.seq[i] !== 0 || (run && (run.t < 0 || run.calls[0].at !== 0))) return -1;
+    const before = cameAs[run ? run.t : x];
+    if (before < 0) return -1;
+    const e = ended[c.live?.runOf.get(before) ?? before];
+    return e >= 0 && c.to[e] === c.from[i] && c.arr[e] <= c.dep[i] && c.dep[i] - c.arr[e] <= STAY_MAX ? e : -1;
+  };
+  /** Whether connection i is its trip's last one (a live trip that skips its last stop has none). */
+  const isLast = (i: number): boolean => {
+    const x = c.trip[i], run = c.live && x >= c.live.base ? c.live.runs[x - c.live.base] : null;
+    return run ? run.calls[c.seq[i] + 1].at === run.stops.length - 1 : c.seq[i] + 2 === r.patterns[r.trips.pattern[x]].length;
+  };
   const relaxWalks = (s: number, t: number) => {
     for (const [to, secs] of walksFrom[s]) {
       const at = t + secs;
@@ -417,9 +447,14 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
     if (dep > best || dep > horizon) break;
     const t = c.trip[i];
     if (boarded[t] < 0) {
-      if (ready[c.from[i]] > dep) continue;
+      if (ready[c.from[i]] > dep) {
+        const e = stayFrom(i); // no time to change, but the vehicle we are on may be this one
+        if (e < 0) continue;
+        stayed.set(t, e);
+      }
       boarded[t] = i;
     }
+    if (isLast(i)) ended[t] = i;
     const to = c.to[i];
     if (c.arr[i] < arrive[to]) {
       arrive[to] = c.arr[i];
@@ -437,16 +472,20 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
   const legs: Leg[] = [];
   let s = target;
   let guard = 0;
-  while (how[s] !== -3 && guard++ < 64) {
-    if (how[s] === -2) {
+  let on = -1; // the last connection of the trip before, when the ride just written was boarded by staying on
+  while ((on >= 0 || how[s] !== -3) && guard++ < 64) {
+    if (on < 0 && how[s] === -2) {
       const from = walkFrom[s];
       legs.push({ kind: 'walk', from: place(from), to: place(s), dep: arrive[s] - walkSecs[s], arr: arrive[s], seconds: walkSecs[s] });
       s = from;
       continue;
     }
-    const exit = how[s];
+    const exit = on >= 0 ? on : how[s];
     const trip = c.trip[exit];
     const enter = boarded[trip];
+    // Also when there was time to change: coming off the trip that becomes this one is staying on.
+    const e = stayFrom(enter);
+    on = stayed.get(trip) ?? (e >= 0 && how[c.from[enter]] === e ? e : -1);
     const run = c.live && trip >= c.live.base ? c.live.runs[trip - c.live.base] : null;
     const first = c.seq[enter], final = c.seq[exit] + 1;
     // the stations ridden through, in order, and seconds from departure to each
@@ -469,6 +508,7 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
       ...(c.live ? { times: run ? (sched ? 'live' as const : 'added' as const) : c.live.unseen.has(trip) ? 'unseen' as const : 'timetable' as const } : {}),
       ...(sched ? { sched } : {}),
       ...(shuttle ? { shuttle: true, replaces } : {}),
+      ...(on >= 0 ? { stay: true as const } : {}),
     });
     s = c.from[enter];
   }
@@ -481,7 +521,7 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
   const first = legs[0], last = legs[legs.length - 1];
   const walkS = legs.filter(l => l.kind === 'walk').reduce((n, l) => n + l.seconds, 0);
   const itinerary = {
-    dep: first.dep, arr: last.arr, leaveAt: bufferedLeaveAt(legs, first.dep), duration: last.arr - first.dep, transfers: Math.max(0, rides.length - 1), walkS,
+    dep: first.dep, arr: last.arr, leaveAt: bufferedLeaveAt(legs, first.dep), duration: last.arr - first.dep, transfers: Math.max(0, rides.filter(l => l.kind === 'ride' && !l.stay).length - 1), walkS,
     notes: rides.filter(l => l.kind === 'ride' && l.shuttle).map(l => `Shuttle bus${l.replaces ? ` (replaces ${l.replaces})` : ''}`), legs,
   } as Itinerary;
   itinerary.fare = calculateFare(itinerary);

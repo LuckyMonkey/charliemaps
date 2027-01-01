@@ -51,3 +51,15 @@ test('pieces, storage, no connection, and a new season', async t => {
   assert.deepEqual((await one.days(['20270101'])).trips.start, [290]);
   assert.deepEqual((await one.days(['20261231'])).trips.start, [290, 190, 300]);
 });
+
+test('the trip a bus goes on as reaches the phone, and a timetable or a kept piece without it still works', async t => {
+  let files = new Map<string, string>();
+  t.mock.method(globalThis, 'fetch', async (u: string) => (files.has(u.split('/').pop()!) ? new Response(files.get(u.split('/').pop()!)) : new Response('', { status: 404 })));
+  const none = async () => null, old = raw(), now = { ...old, trips: { ...old.trips, stay: ['t3', '', '', ''] } };
+  files = site(now as typeof old);
+  const got = await timetable('http://x/', none).days(['20261231', '20270101']);
+  assert.deepEqual(got.trips.id.map((id, i) => [id, got.trips.stay![i]]), [['t1', 't3'], ['t3', ''], ['t2', '']]);
+  files = site(old);
+  assert.ok(![...files.values()].some(x => x.includes('"stay"')));
+  assert.deepEqual((await timetable('http://x/', none).days(['20261231'])).trips.stay, ['', '']);
+});

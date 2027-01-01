@@ -1,7 +1,7 @@
 // What a time on screen is worth: predicted by the MBTA or only in the timetable, and how old. Pure, tested without a browser.
 // The rule: the best known time is the one in bold, and a time that is not live says so.
 export type TimesFrom = 'live' | 'added' | 'timetable' | 'unseen';
-type Ride = { kind: 'ride'; dep: number; arr: number; sched?: { dep: number; arr: number }; times?: TimesFrom };
+type Ride = { kind: 'ride'; dep: number; arr: number; sched?: { dep: number; arr: number }; times?: TimesFrom; stay?: boolean };
 type Walk = { kind: 'walk'; seconds: number };
 type Trip = { legs: readonly (Ride | Walk)[] };
 type LiveLeg = { status: string; depPredicted: number | null; arrPredicted: number | null };
@@ -35,6 +35,18 @@ export function rideNow(l: Ride, lv: LiveLeg | undefined): Now {
   return { dep: l.dep, arr: l.arr, live: planned && !lv, old: planned && !!lv, late: planned && sched ? l.dep - sched.dep : null };
 }
 
+/** Every ride's best known times, in order. A vehicle you stay on cannot leave before it has arrived: with no live time of its own yet,
+ * the next part moves with the delay of the one before. */
+export function ridesNow(it: Trip, live: Live | null): Now[] {
+  const out: Now[] = [];
+  for (const l of it.legs) {
+    if (l.kind !== 'ride') continue;
+    const t = rideNow(l, live?.legs[out.length]), wait = l.stay && !t.live && out.length ? Math.max(0, out[out.length - 1].arr - t.dep) : 0;
+    out.push(wait ? { ...t, dep: t.dep + wait, arr: t.arr + wait } : t);
+  }
+  return out;
+}
+
 /**
  * Seconds to leave earlier than a late ride's live time asks for, because late buses catch up: the further ahead the
  * prediction, the more often the bus came before it (measured, docs/TIMING.md). Never more than the delay itself,
@@ -59,7 +71,7 @@ export function cardNote(it: Trip, state: 'checking' | 'live' | 'none' | 'off', 
   if (state === 'checking') return { text: 'Timetable. Checking live times…', kind: 'plain' };
   const first = rides[0];
   if (state === 'none') return { text: 'Timetable only. No live times right now.', kind: 'warn' };
-  if (rides.some(l => l.times === 'unseen')) return { text: 'Timetable only. The MBTA does not see this trip, so it may not come.', kind: 'warn' };
+  if (rides.some(l => l.times === 'unseen' && !l.stay)) return { text: 'Timetable only. The MBTA does not see this trip, so it may not come.', kind: 'warn' };
   if (first.times === 'timetable' || !first.times) return { text: 'Timetable. No live time yet.', kind: 'plain' };
   const late = first.sched ? first.dep - first.sched.dep : null;
   const old = asOf && now - asOf >= 120 ? `, ${age(asOf, now)}` : '';
@@ -69,10 +81,11 @@ export function cardNote(it: Trip, state: 'checking' | 'live' | 'none' | 'off', 
 /** The first change that no longer works with live times: the ride before gets in after the next one leaves. */
 export function missedChange(it: Trip, live: Live | null): number {
   let ready: number | null = null, walk = 0, ride = -1;
+  const times = ridesNow(it, live?.live ? live : null);
   for (const [i, l] of it.legs.entries()) {
     if (l.kind === 'walk') { walk += l.seconds; continue; }
-    const t = rideNow(l, live?.live ? live.legs[++ride] : undefined);
-    if (ready !== null && ready + walk > t.dep) return i;
+    const t = times[++ride];
+    if (!l.stay && ready !== null && ready + walk > t.dep) return i;
     ready = t.arr; walk = 0;
   }
   return -1;

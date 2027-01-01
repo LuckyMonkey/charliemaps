@@ -1,7 +1,7 @@
 /** Which alerts a trip gets, and when (pure, so it is tested without a browser). Times are unix seconds. */
 export type TripAlert = { at: number; title: string; body: string; tag: string };
 type Place = { name: string };
-type Ride = { kind: 'ride'; mode: string; short: string; routeName: string; from: Place; to: Place; dep: number; arr: number };
+type Ride = { kind: 'ride'; mode: string; short: string; routeName: string; from: Place; to: Place; dep: number; arr: number; stay?: boolean };
 type Walk = { kind: 'walk'; from: Place; to: Place; seconds: number };
 export type AlertLeg = Ride | Walk | { kind: string; from: Place; to: Place };
 
@@ -21,6 +21,7 @@ export function tripAlerts(legs: AlertLeg[], leaveAt: number, now: number, clock
   if (leaveAt > now - 30) out.push({ at: Math.max(leaveAt, now + 5), title: 'Ding ding! Time to go', body: `${goTo}${catchIt}.`, tag: 'leave' });
   const rides = legs.filter(isRide);
   rides.forEach((l, i) => {
+    if (rides[i + 1]?.stay) return; // the bus goes on with you: nothing to do at this stop
     const at = l.arr - 120;
     if (at <= now + 30) return;
     const after = rides[i + 1];
