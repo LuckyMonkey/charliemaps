@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "nrta",
+  "name": "The Wave (Nantucket Regional Transit Authority)",
+  "short": "NRTA",
+  "kind": "local",
+  "color": "#245c86",
+  "covers": "Nantucket",
+  "site": "https://nrtawave.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/nantucket-ma-us/nantucket-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "d2b8eeb66f",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270301",
+    "shapes": "feed",
+    "routes": 4,
+    "stops": 102,
+    "mapBytes": 6794,
+    "bytes": 9283,
+    "box": [
+      41.25744,
+      -70.12344,
+      41.28315,
+      -69.96498
+    ]
+  }
+}

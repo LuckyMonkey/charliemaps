@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "bat",
+  "name": "Brockton Area Transit",
+  "short": "BAT",
+  "kind": "local",
+  "color": "#1f5fa8",
+  "covers": "Brockton and nearby towns, and the bus to Ashmont",
+  "site": "https://www.ridebat.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/brockton-ma-us/brockton-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "b5e4acfbf2",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270301",
+    "shapes": "feed",
+    "routes": 13,
+    "stops": 790,
+    "mapBytes": 53546,
+    "bytes": 79656,
+    "box": [
+      42.04297,
+      -71.1489,
+      42.28444,
+      -70.90749
+    ]
+  }
+}

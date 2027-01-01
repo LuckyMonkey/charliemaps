@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "loganexpress",
+  "name": "Logan Express",
+  "short": "Logan Express",
+  "kind": "intercity",
+  "color": "#0e3475",
+  "covers": "Logan Airport to Back Bay, Braintree, Danvers, Framingham and Woburn",
+  "site": "https://www.massport.com/logan-airport/getting-to-logan/logan-express",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/massport-ma-us/massport-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "48e2a89517",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270218",
+    "shapes": "feed",
+    "routes": 6,
+    "stops": 21,
+    "mapBytes": 12506,
+    "bytes": 17496,
+    "box": [
+      42.23324,
+      -71.3934,
+      42.55491,
+      -70.94143
+    ]
+  }
+}

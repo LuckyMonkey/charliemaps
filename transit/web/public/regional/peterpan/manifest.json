@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "id": "peterpan",
+  "name": "Peter Pan",
+  "short": "Peter Pan",
+  "kind": "intercity",
+  "color": "#2f7d32",
+  "covers": "Hyannis, Woods Hole, Provincetown, Providence, Worcester, Springfield, Amherst and the Berkshires to Boston and New York",
+  "site": "https://peterpanbus.com/locations/",
+  "source": {
+    "name": "Peter Pan stop pages",
+    "url": "https://peterpanbus.com/locations/",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "Drawn by hand from the company's own pages",
+    "url": "",
+    "credit": "Stops and towns from Peter Pan's pages",
+    "stated": false
+  },
+  "note": "The company's public timetable file ended on 31 December 2024, so it is not used for times.",
+  "data": {
+    "version": "3b4cf6666d",
+    "built": "20261231",
+    "times": false,
+    "from": null,
+    "to": null,
+    "shapes": "simplified",
+    "routes": 12,
+    "stops": 40,
+    "mapBytes": 4278,
+    "bytes": 4278,
+    "box": [
+      40.757,
+      -73.9905,
+      42.7135,
+      -69.9738
+    ]
+  }
+}

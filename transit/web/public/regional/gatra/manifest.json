@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "gatra",
+  "name": "Greater Attleboro Taunton Regional Transit Authority",
+  "short": "GATRA",
+  "kind": "local",
+  "color": "#8a3a7e",
+  "covers": "Attleboro, Taunton, Plymouth, Wareham and nearby towns",
+  "site": "https://www.gatra.org/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://gtfs.gatra.cadavl.com/GATRA/GTFS/GTFS_GATRA.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "4d8813977a",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270131",
+    "shapes": "feed",
+    "routes": 25,
+    "stops": 280,
+    "mapBytes": 56098,
+    "bytes": 74253,
+    "box": [
+      41.63586,
+      -71.40655,
+      42.14596,
+      -70.53987
+    ]
+  }
+}

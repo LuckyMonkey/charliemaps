@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "mwrta",
+  "name": "MetroWest Regional Transit Authority",
+  "short": "MWRTA",
+  "kind": "local",
+  "color": "#33673b",
+  "covers": "Framingham, Natick, Marlborough, Milford and nearby towns",
+  "site": "https://www.mwrta.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://vc.mwrta.com/gtfs/google_transit.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "9210d2de90",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270331",
+    "shapes": "feed",
+    "routes": 24,
+    "stops": 125,
+    "mapBytes": 34736,
+    "bytes": 54644,
+    "box": [
+      42.08925,
+      -71.61249,
+      42.46053,
+      -71.2431
+    ]
+  }
+}

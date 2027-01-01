@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "greyhound",
+  "name": "Greyhound and FlixBus",
+  "short": "Greyhound",
+  "kind": "intercity",
+  "color": "#004963",
+  "covers": "Boston to New York, Albany, Montreal, Portland, Bangor and towns between",
+  "site": "https://www.greyhound.com/",
+  "source": {
+    "name": "Greyhound and FlixBus published network file",
+    "url": "https://gtfs.gis.flix.tech/gtfs_generic_us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "No licence stated for the United States file",
+    "url": "",
+    "credit": "Stops and towns from Greyhound and FlixBus",
+    "stated": false
+  },
+  "data": {
+    "version": "6affc24f81",
+    "built": "20261231",
+    "times": false,
+    "from": null,
+    "to": null,
+    "shapes": "simplified",
+    "routes": 12,
+    "stops": 45,
+    "mapBytes": 4863,
+    "bytes": 4863,
+    "box": [
+      40.757,
+      -73.9905,
+      45.5169,
+      -68.6678
+    ]
+  }
+}

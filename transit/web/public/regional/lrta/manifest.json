@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "lrta",
+  "name": "Lowell Regional Transit Authority",
+  "short": "LRTA",
+  "kind": "local",
+  "color": "#a8402a",
+  "covers": "Lowell, Chelmsford, Dracut, Billerica, Tewksbury and nearby towns",
+  "site": "https://www.lrta.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://gtfs.lrta.cadavl.com/LRTA/GTFS/GTFS_LRTA.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "1c819b075f",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270130",
+    "shapes": "feed",
+    "routes": 21,
+    "stops": 816,
+    "mapBytes": 57622,
+    "bytes": 85069,
+    "box": [
+      42.48054,
+      -71.46796,
+      42.69993,
+      -71.17439
+    ]
+  }
+}

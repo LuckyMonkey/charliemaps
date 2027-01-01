@@ -1,0 +1,1 @@
+{"format":1,"id":"srta","route":12,"patterns":[{"to":"9S Intercity - No Terminal","stops":[0,429,430,431,432,433,434,330]},{"to":"9S Intercity - No Terminal","stops":[330,353,354,355,356,379,435,436,437,163,0]}],"profiles":[[0,2,0,1,1,0,1,5],[0,1,0,1,0,3,1,0,2,1,1]],"trips":[0,0,921,0,1,0,425,1]}

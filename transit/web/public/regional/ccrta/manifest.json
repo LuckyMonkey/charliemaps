@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "ccrta",
+  "name": "Cape Cod Regional Transit Authority",
+  "short": "CCRTA",
+  "kind": "local",
+  "color": "#00698f",
+  "covers": "Hyannis, Falmouth, Woods Hole, Orleans, Provincetown and the rest of Cape Cod",
+  "site": "https://capecodrta.org/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/capecod-ma-us/capecod-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "965782d377",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270122",
+    "shapes": "feed",
+    "routes": 8,
+    "stops": 133,
+    "mapBytes": 48842,
+    "bytes": 55811,
+    "box": [
+      41.52303,
+      -70.6698,
+      42.06108,
+      -69.96195
+    ]
+  }
+}

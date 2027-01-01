@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "concordcoach",
+  "name": "Concord Coach Lines",
+  "short": "Concord Coach",
+  "kind": "intercity",
+  "color": "#a3242b",
+  "covers": "New Hampshire and Maine to Boston, Logan Airport and New York",
+  "site": "https://concordcoachlines.com/bus-routes/",
+  "source": {
+    "name": "Concord Coach Lines route and stop pages",
+    "url": "https://concordcoachlines.com/find-your-stop/",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "Drawn by hand from the company's own pages",
+    "url": "",
+    "credit": "Stops and towns from Concord Coach Lines' pages",
+    "stated": false
+  },
+  "data": {
+    "version": "d0e4bec48d",
+    "built": "20261231",
+    "times": false,
+    "from": null,
+    "to": null,
+    "shapes": "simplified",
+    "routes": 8,
+    "stops": 36,
+    "mapBytes": 3495,
+    "bytes": 3495,
+    "box": [
+      40.7493,
+      -73.9709,
+      44.8992,
+      -68.6678
+    ]
+  }
+}

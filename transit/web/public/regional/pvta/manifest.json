@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "pvta",
+  "name": "Pioneer Valley Transit Authority",
+  "short": "PVTA",
+  "kind": "local",
+  "color": "#1d6b4f",
+  "covers": "Springfield, Holyoke, Northampton, Amherst and nearby towns",
+  "site": "https://www.pvta.com/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://www.pvta.com/g_trans/google_transit.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "72d9eb4c45",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270306",
+    "shapes": "feed",
+    "routes": 59,
+    "stops": 1968,
+    "mapBytes": 194936,
+    "bytes": 387169,
+    "box": [
+      42.01819,
+      -73.25379,
+      42.59603,
+      -71.79518
+    ]
+  }
+}

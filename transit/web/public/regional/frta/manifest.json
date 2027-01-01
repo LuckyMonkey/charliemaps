@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "frta",
+  "name": "Franklin Regional Transit Authority",
+  "short": "FRTA",
+  "kind": "local",
+  "color": "#3d7a35",
+  "covers": "Greenfield, Orange, Northampton and Franklin County",
+  "site": "https://frta.org/",
+  "source": {
+    "name": "Timetable feed (GTFS)",
+    "url": "https://data.trilliumtransit.com/gtfs/frta-ma-us/frta-ma-us.zip",
+    "checked": "20261231"
+  },
+  "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "credit": "Data provided by MassDOT",
+    "stated": true
+  },
+  "data": {
+    "version": "65afb60aa8",
+    "built": "20261231",
+    "times": true,
+    "from": "20261231",
+    "to": "20270228",
+    "shapes": "feed",
+    "routes": 7,
+    "stops": 195,
+    "mapBytes": 26738,
+    "bytes": 34780,
+    "box": [
+      42.31766,
+      -72.87694,
+      42.62785,
+      -72.26271
+    ]
+  }
+}

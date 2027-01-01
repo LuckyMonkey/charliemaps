@@ -1,0 +1,1 @@
+{"format":1,"id":"mart","route":20,"patterns":[{"to":"Harvard Town Hall (Parking Lot)","stops":[105,107,108],"quiet":[2]},{"to":"Rt 2/495 Littleton Station","stops":[108,107,105],"quiet":[2]}],"profiles":[[0,10,5],[0,10,11]],"trips":[0,0,1070,0,0,0,1115,0,1,0,375,1,1,0,505,1]}
