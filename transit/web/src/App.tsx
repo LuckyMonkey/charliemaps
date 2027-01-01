@@ -460,6 +460,7 @@ export default function App() {
           <label><input type="checkbox" checked={mapOptions.detail} onChange={e => setMapOptions(x => ({ ...x, detail: e.target.checked }))} /> Detailed base map</label>
           <button className="link" onClick={e => { forgetLearning(); e.currentTarget.textContent = 'Forgotten: it starts learning again from your next trip'; }}>Forget what Charlie Maps learned</button>
           <small className="muted">What it learns (stations you use, where GPS drops) stays on this phone.</small>
+          <a className="link cm-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">Map and places © OpenStreetMap contributors</a>
         </div>}
       </div>}
       {!lineOpen && <Status net={net} vehicles={vehicles} live={layers.has('live')}>
