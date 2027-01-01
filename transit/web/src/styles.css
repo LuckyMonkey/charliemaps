@@ -547,6 +547,9 @@ body.cm .cm-trip .btn { min-height: var(--tap); color: var(--k-tile-ink); backgr
 body.cm .cm-trip .btn.primary { background: #fff; border-color: var(--k-rule); box-shadow: inset 2px 2px 0 #fff, inset -2px -2px 0 #b9bfd1; font-weight: 700; }
 body.cm .cm-trip .btn.primary::after { content: none !important; }
 body.cm .cm-trip .cm-source { margin: 0; padding: 0 var(--s3) var(--s2); color: #1d2340; }
+/* the fare lines sit on the same blue as the rest of the card: its margin, its dark ink, and a link that can be read there */
+body.cm .cm-trip :is(.cm-fare-breakdown, .cm-fare-note) { padding: 0 var(--s3) var(--s2); border-top: 0; color: #1d2340; }
+body.cm .cm-trip .cm-fare-note a { color: #10204f; }
 body.cm .cm-trip .cm-save { margin: 0 var(--s3) var(--s3); }
 .k-foot { display: flex; justify-content: flex-end; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--k-foot); }
 html body .k-foot button.k-back, html body .k-foot button.k-cancel { all: unset; box-sizing: border-box; min-height: 48px; min-width: 104px; padding: 0 var(--s4); display: inline-grid;
