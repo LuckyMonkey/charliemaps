@@ -162,6 +162,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     for (const l of plates.shown) {
       const x = l.x.toFixed(1), y = l.y.toFixed(1);
       if (l.cls === 'level' || l.cls === 'street') { out.push(`<text x="${x}" y="${(l.y + 11).toFixed(1)}" class="cm-ex-l level ${l.cls}">${esc(l.text)}</text>`); continue; }
+      if (l.lead) out.push(`<line x1="${l.lead[0].toFixed(1)}" y1="${l.lead[1].toFixed(1)}" x2="${Math.max(l.x + 6, Math.min(l.x + l.w - 6, l.lead[0])).toFixed(1)}" y2="${(l.y + (l.y > l.lead[1] ? 0 : l.h)).toFixed(1)}" stroke="#0b5d35" stroke-width="2"/>`);
       out.push(`<g class="cm-ex-${l.cls}"><rect x="${x}" y="${y}" width="${l.w.toFixed(1)}" height="${l.h}" rx="2" class="plate"/>`
         + (l.color ? `<rect x="${(l.x + 3).toFixed(1)}" y="${(l.y + 3).toFixed(1)}" width="9" height="${l.h - 6}" fill="${l.color}" class="block"/>` : '')
         + `<text x="${(l.x + (l.color ? 16 : 4)).toFixed(1)}" y="${(l.y + l.h - 4.5).toFixed(1)}" textLength="${(l.w - (l.color ? 21 : 8)).toFixed(1)}" lengthAdjust="spacingAndGlyphs">${esc(l.text)}</text></g>`);

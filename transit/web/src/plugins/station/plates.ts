@@ -5,7 +5,7 @@ import { ISO, project, type Mark, type Model, type V3 } from './model.ts';
 
 export type ToScreen = (p: V3) => readonly [x: number, y: number, depth: number];
 export type Pin = { x: number; y: number; foot: number; r: number; big: boolean; on: boolean; mark: Mark };
-export type Plate = { x: number; y: number; w: number; h: number; text: string; cls: 'level' | 'street' | 'sign' | 'sign on' | 'sign small'; color?: string };
+export type Plate = { x: number; y: number; w: number; h: number; text: string; cls: 'level' | 'street' | 'sign' | 'sign on' | 'sign small'; color?: string; lead?: [number, number] };
 type Box = [x0: number, y0: number, x1: number, y1: number];
 /** The explorer's drawing area on a phone 390 px wide. */
 export const PHONE_STAGE: [number, number] = [362, 362];
@@ -71,17 +71,19 @@ export function layPlates(model: Model, P: ToScreen, zoom: number, from: number,
     let best = null as Plate | null;
     // the full name on any side of its pin, then the short one; a name may cover a far pin but never another name
     const off = !all && !level && w.cls !== 'sign on';
-    for (const clear of off ? [true] : [true, false]) for (const text of w.texts) {
+    for (const pass of off ? [0] : w.cls === 'sign on' ? [0, 1, 2] : [0, 1]) for (const text of w.texts) {
+      const clear = pass === 0;
       const wide = text.length * (level ? 7 : plat ? 7.1 : 6.3) + 8 + (plat ? 13 : 0);
       const spots: [number, number][] = level ? [[x - 6 - wide, y - h / 2], [x - 6 - wide, y - h * 1.4], [x - 6 - wide, y + h * 0.4], [x + 4, y + 2]]
         : [[x + rr, y - h / 2], [x - rr - wide, y - h / 2], [x - wide / 2, y - rr - h], [x - wide / 2, y + rr], [x + rr - 4, y - h - 5], [x + rr - 4, y + 5], [x - rr + 4 - wide, y - h - 5], [x - rr + 4 - wide, y + 5]];
-      // the two ends are never left out: look further up and down for room
-      if (w.cls === 'sign on') for (let d = 24; d <= 120; d += 12) spots.push([x + rr, y - d - h / 2], [x - rr - wide, y - d - h / 2], [x + rr, y + d - h / 2], [x - rr - wide, y + d - h / 2]);
+      // the two ends are never left out: when nothing near is free, further up or down with a line to the pin
+      const far = pass === 2;
+      if (far) { spots.length = 0; for (let d = 20; d <= 140; d += 10) spots.push([x + rr, y - d - h / 2], [x - rr - wide, y - d - h / 2], [x + rr, y + d - h / 2], [x - rr - wide, y + d - h / 2]); }
       for (const [sx, sy] of spots) {
         const bx = Math.max(3, Math.min(W - wide - 3, sx)), box: Box = [bx, sy, bx + wide, sy + h];
-        if (Math.abs(bx - sx) > (level || w.cls === 'sign on' ? 400 : 60) || sy < 2 || sy + h > H - 2 || best) continue;
+        if (Math.abs(bx - sx) > (level || far ? 400 : 60) || sy < 2 || sy + h > H - 2 || best) continue;
         if (placed.some(q => over(box, q)) || (clear && way.some(q => over(box, q))) || pinBox.some((q, k) => over(box, q) && (clear || pins[k] === w.pin || pins[k].on))) continue;
-        best = { x: bx, y: sy, w: wide, h, text, cls: w.cls, color: w.color };
+        best = { x: bx, y: sy, w: wide, h, text, cls: w.cls, color: w.color, ...(far ? { lead: [x, y] as [number, number] } : {}) };
       }
       if (best) break;
     }
