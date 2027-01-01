@@ -402,7 +402,23 @@ export const fareForItinerary = calculateFare;
 
 const place = (i: number): Place => { const s = load().stations[i]; return { id: s[0], name: s[1], lat: s[4], lon: s[5] }; };
 
-function scan(c: Conns, origins: number[], targets: Set<number>, startS: number) {
+const CHANGE_WORTH = 600; // what one change is worth in seconds: for fewer changes, arriving this much later is still a good trip
+
+/** The vehicle of this trip index and what it goes on as with its riders on board. */
+function vehicleOf(c: Conns, first: number): Set<number> {
+  const r = load(), all = new Set<number>();
+  for (let x = first; !all.has(x);) {
+    all.add(x);
+    const t = c.live && x >= c.live.base ? c.live.runs[x - c.live.base].t : x;
+    const next = t >= 0 && r.trips.stay?.[t] ? tripIndex.get(r.trips.stay[t]) : undefined;
+    if (next === undefined) break;
+    x = c.live?.runOf.get(next) ?? next;
+  }
+  return all;
+}
+
+/** `only`: ride nothing but these trips and arrive by then ("what if I just stay seated?"). `first` is the trip boarded first. */
+function scan(c: Conns, origins: number[], targets: Set<number>, startS: number, only?: { trips: Set<number>; by: number }): { it: Itinerary; first: number } | null {
   const r = load();
   const N = r.stations.length;
   const arrive = new Int32Array(N).fill(2 ** 30);   // earliest arrival
@@ -444,8 +460,9 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
   while (lo < hi) { const mid = (lo + hi) >> 1; if (c.dep[mid] < startS) lo = mid + 1; else hi = mid; }
   for (let i = lo; i < c.n; i++) {
     const dep = c.dep[i];
-    if (dep > best || dep > horizon) break;
+    if (dep > best || dep > horizon || (only && dep > only.by)) break;
     const t = c.trip[i];
+    if (only && !only.trips.has(t)) continue;
     if (boarded[t] < 0) {
       if (ready[c.from[i]] > dep) {
         const e = stayFrom(i); // no time to change, but the vehicle we are on may be this one
@@ -472,6 +489,7 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
   const legs: Leg[] = [];
   let s = target;
   let guard = 0;
+  let firstTrip = -1;
   let on = -1; // the last connection of the trip before, when the ride just written was boarded by staying on
   while ((on >= 0 || how[s] !== -3) && guard++ < 64) {
     if (on < 0 && how[s] === -2) {
@@ -481,7 +499,7 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
       continue;
     }
     const exit = on >= 0 ? on : how[s];
-    const trip = c.trip[exit];
+    const trip = firstTrip = c.trip[exit];
     const enter = boarded[trip];
     // Also when there was time to change: coming off the trip that becomes this one is staying on.
     const e = stayFrom(enter);
@@ -525,7 +543,7 @@ function scan(c: Conns, origins: number[], targets: Set<number>, startS: number)
     notes: rides.filter(l => l.kind === 'ride' && l.shuttle).map(l => `Shuttle bus${l.replaces ? ` (replaces ${l.replaces})` : ''}`), legs,
   } as Itinerary;
   itinerary.fare = calculateFare(itinerary);
-  return itinerary;
+  return { it: itinerary, first: firstTrip };
 }
 
 /** A station or stop id (parent or child) -> station indices to start/end at. */
@@ -572,7 +590,7 @@ function addPointWalk(it: Itinerary, start: Place, end: Place, fromWalk: number,
 export type PlanRequest = { from: string; to: string; at: number; mode?: 'depart' | 'arrive'; arriveAt?: number; count?: number; stopParent: Record<string, string>; live?: Overlay };
 
 /** For "arrive by": leaving later is better, unless it costs one more change for less than ten minutes. */
-const ease = (it: Itinerary) => it.dep - it.transfers * 600 - it.walkS;
+const ease = (it: Itinerary) => it.dep - it.transfers * CHANGE_WORTH - it.walkS;
 /** Drops a trip when another leaves no earlier, arrives no later and has no more changes. */
 export function withoutWorse<T extends { dep: number; arr: number; transfers: number }>(all: T[]): T[] {
   return all.filter((a, i) => !all.some((b, j) => j !== i && b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers
@@ -625,20 +643,28 @@ export function plan(fromId: string, toId: string, atEpochS: number, stopParent:
   const to = resolve(toId, stopParent);
   if (!from.length || !to.length) return { error: 'unknown_place' as const };
   if (from[0] === to[0]) return { error: 'same_place' as const };
-  const out: Itinerary[] = [];
+  const out: Itinerary[] = [], seated: Itinerary[] = [];
   const targets = new Set(to);
   let start = atEpochS;
   for (let k = 0; k < count + 2 && out.length < count; k++) {
     // Service day of the departure; before 3 a.m. the previous day's late trips are included.
     const day = localDay(start);
     const c = withLive(connectionsFor(day), live, start);
-    const it = scan(c, from, targets, start - day.midnight);
-    if (!it) break;
+    const found = scan(c, from, targets, start - day.midnight);
+    if (!found) break;
+    const it = found.it;
+    // Arriving first can cost a change that saves a minute or two. Staying seated on the same vehicle is offered as well.
+    if (count > 1 && it.transfers > 0 && found.first >= 0) {
+      const by = it.arr - day.midnight + CHANGE_WORTH;
+      const sit = scan(c, from, targets, start - day.midnight, { trips: vehicleOf(c, found.first), by })?.it;
+      if (sit && sit.transfers < it.transfers && sit.arr - day.midnight <= by) seated.push(sit);
+    }
     const firstRide = it.legs.find(l => l.kind === 'ride');
     if (!out.some(o => o.dep === it.dep && o.arr === it.arr)) out.push(it);
     start = (firstRide ? firstRide.dep : it.dep) + 60;
   }
-  return { from: place(from[0]), to: place(to[0]), at: atEpochS, ...sourceOf(live), itineraries: out };
+  const all = [...out, ...seated.filter(a => !out.some(b => b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers))].sort((a, b) => a.arr - b.arr || b.dep - a.dep);
+  return { from: place(from[0]), to: place(to[0]), at: atEpochS, ...sourceOf(live), itineraries: all };
 }
 
 /** One line of a departures board. `time` is the best known one; `scheduled` the timetable's (null: an added trip). */
