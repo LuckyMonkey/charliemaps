@@ -22,7 +22,9 @@ export type Mark = { at: V3; glyph: Glyph; label: string; kind: 'platform' | 'en
   /** Marks with one key that are not on the walk share one pin: the tracks of a terminal, the berths of a busway. */
   group?: string; groupLabel?: string;
   /** Shorter words for a crowded spot; an exit's number, drawn in its pin; the MBTA's number for an elevator. */
-  short?: string; no?: string; lift?: string };
+  short?: string; no?: string; lift?: string;
+  /** Pinned only as an end of the walk: a line's whole platform, when the track is not known yet. */
+  quiet?: boolean };
 export type Glyph = 'elevator' | 'escalator' | 'stairs' | 'faregate' | 'entrance' | 'train' | 'exit';
 export type LevelInfo = { value: number; y: number; name: string; street: boolean; anchor: V3 };
 export type Model = { pos: V3[]; prov: Provenance[]; faces: Face[]; segs: Seg[]; marks: Mark[]; levels: LevelInfo[]; center: V3; radius: number; spacing: number };
@@ -157,7 +159,10 @@ export function buildModel(data: StationData, hints: TrackHints = {}, spread = 1
   // a line's whole platform ('Commuter Rail') is not one more track beside its own: it is a place to pick, not to draw
   const drawn = (n: StationNode, i: number) => n[3] === 'platform' && (isBus(n) || !!n[5] || !data.nodes.some((m, j) => j !== i && m[3] === 'platform' && m[4] === n[4] && m[8] === n[8] && m[5]));
   data.nodes.forEach((n, i) => {
-    if (!drawn(n, i)) return;
+    if (!drawn(n, i)) {
+      if (n[3] === 'platform' && !dropOffOnly(n)) marks.push({ at: [pos[i][0], levelY(levelValue(data, i), spacing) + 1.5, pos[i][2]], glyph: 'train', label: platformLabel(n), kind: 'platform', color: LINE_COLOR[n[4]] ?? '#1d1d1b', node: i, quiet: true });
+      return;
+    }
     const value = levelValue(data, i), y = levelY(value, spacing);
     if (isBus(n)) {
       // a bus berth: a kerb pad and its pin, no track, no canopy (clean lines)

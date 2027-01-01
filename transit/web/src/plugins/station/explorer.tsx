@@ -141,7 +141,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
     }
     // pins: a white disc with a dark ring (the T's proportions) on a short stem, the glyph inside
     // labels: sign plates (white bold Helvetica on a dark plate; platforms lead with a block of the line colour)
-    const plates = layPlates(model, P, v.zoom, from, to, W, H, onWalk, whole || !path || v.zoom > 1.8);
+    const plates = layPlates(model, P, v.zoom, from, to, W, H, onWalk, whole || !path || v.zoom > 1.8, path ? [model.pos[from], ...path.map(ei => model.pos[data.edges[ei][1]])] : []);
     for (const { x, y, foot, r, big, mark: m } of plates.pins) {
       const out1 = !!m.lift && shut.has(m.lift), ring = out1 ? '#c5221f' : m.kind === 'platform' ? m.color : '#1d1d1b';
       out.push((big ? `<line x1="${x.toFixed(1)}" y1="${foot.toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="cm-ex-stem"/>` : '')
@@ -164,7 +164,7 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
       if (l.cls === 'level' || l.cls === 'street') { out.push(`<text x="${x}" y="${(l.y + 11).toFixed(1)}" class="cm-ex-l level ${l.cls}">${esc(l.text)}</text>`); continue; }
       out.push(`<g class="cm-ex-${l.cls}"><rect x="${x}" y="${y}" width="${l.w.toFixed(1)}" height="${l.h}" rx="2" class="plate"/>`
         + (l.color ? `<rect x="${(l.x + 3).toFixed(1)}" y="${(l.y + 3).toFixed(1)}" width="9" height="${l.h - 6}" fill="${l.color}" class="block"/>` : '')
-        + `<text x="${(l.x + (l.color ? 16 : 4)).toFixed(1)}" y="${(l.y + l.h - 4.5).toFixed(1)}">${esc(l.text)}</text></g>`);
+        + `<text x="${(l.x + (l.color ? 16 : 4)).toFixed(1)}" y="${(l.y + l.h - 4.5).toFixed(1)}" textLength="${(l.w - (l.color ? 21 : 8)).toFixed(1)}" lengthAdjust="spacingAndGlyphs">${esc(l.text)}</text></g>`);
     }
     svg.innerHTML = `<defs><marker id="cm-ex-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1,1 L9,5 L1,9 z" fill="#fff"/></marker></defs>${out.join('')}`;
   }, [model, path, from, to, data, stepAt, lit, whole, onWalk, shut]);
@@ -238,11 +238,13 @@ function Dollhouse({ data, ...props }: Props & { data: StationData }) {
   const anchor = data.nodes[from][3] === 'platform' ? from : to, leaving = anchor === from;
   const doors = useMemo(() => {
     if (data.nodes[anchor][3] !== 'platform') return [];
-    const easy = reach(data, anchor, !leaving, true, shut);
     return data.nodes.flatMap((n, i) => {
       if (n[3] !== 'entrance' || n[8] !== data.nodes[anchor][8]) return [];
       const p = leaving ? shortestWalk(data, anchor, i, false, shut) : shortestWalk(data, i, anchor, false, shut);
-      return p ? [{ i, name: exitName(n), min: walkFacts(data, p).minutes, free: easy.has(i), note: exitNote(data, i) }] : [];
+      const q = leaving ? shortestWalk(data, anchor, i, true, shut) : shortestWalk(data, i, anchor, true, shut);
+      // step free by this door, not by going round to another one
+      const free = !!q && q.slice(1).every(k => data.nodes[data.edges[k][0]][3] !== 'entrance');
+      return p ? [{ i, name: exitName(n), min: walkFacts(data, p).minutes, free, note: exitNote(data, i) }] : [];
     }).sort((a, b) => a.name.no.localeCompare(b.name.no, 'en', { numeric: true }) || a.min - b.min);
   }, [data, anchor, leaving, shut]);
   const go = (a: number, b: number) => { setLit(-1); setWalk([a, b]); };

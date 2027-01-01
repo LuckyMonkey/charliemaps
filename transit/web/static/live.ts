@@ -132,7 +132,7 @@ export function alertFeed(a: Answer | null) {
     effect_detail: x.effect, severity: x.severity, alert_lifecycle: x.lifecycle, last_modified_timestamp: epoch(x.updated_at),
     header_text: text(x.header), description_text: text(x.description), timeframe_text: text(x.timeframe), url: text(x.url),
     active_period: (x.active_period ?? []).map((p: { start: string | null; end: string | null }) => ({ start: epoch(p.start), end: epoch(p.end) })),
-    informed_entity: (x.informed_entity ?? []).map((e: { route?: string; stop?: string }) => ({ route_id: e.route, stop_id: e.stop })),
+    informed_entity: (x.informed_entity ?? []).map((e: { route?: string; stop?: string; facility?: string }) => ({ route_id: e.route, stop_id: e.stop, facility_id: e.facility })),
   } })) };
 }
 

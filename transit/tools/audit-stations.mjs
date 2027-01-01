@@ -49,6 +49,7 @@ const KINDS = {
   'pathway-dropped': 'pathway in the feed and not in our file',
   'pathway-cost': 'stairs timed wrongly (down costs nothing like up)',
   'facility-lost': 'elevator or escalator whose MBTA number is missing (outages cannot be matched)',
+  'end-hidden': 'walk drawn on a phone without the name of its start or its end',
   'plate-hidden': 'name left out on a phone because it would cover another one',
   'route-platforms': 'two platforms with no walk between them',
   'route-exit': 'platform and exit with no walk between them',
@@ -137,6 +138,12 @@ for (const d of docs.values()) {
     pairs++;
     const p = R.shortestWalk(d, a, b), both = rail.includes(a) && rail.includes(b), what = `${N[a][0]} > ${N[b][0]}`;
     if (!p) { note(both || (platforms.includes(a) && platforms.includes(b)) ? 'route-platforms' : 'route-exit', name, what); continue; }
+    if (L.frame && R.choosable(d).includes(a) && R.choosable(d).includes(b)) {                                        // the picture the rider sees for this walk
+      const walk = [a, ...p.map(k => d.edges[k][1])], pts = walk.map(i => model.pos[i]), f = L.frame(model, W, H, pts);
+      const Q = v => { const q = M.project(v, M.ISO, model.center); return [W / 2 + f.ox + q[0] * f.scale, H / 2 + f.oy + q[1] * f.scale, q[2]]; };
+      const drawn = L.layPlates(model, Q, 1, a, b, W, H, new Set(walk), false, pts);
+      if (drawn.shown.filter(l => l.cls === 'sign on').length < 2) note('end-hidden', name, what);
+    }
     const crosses = p.some(k => d.edges[k][2] === 'faregate');
     if (crosses) {
       const gates = q => q.filter(k => d.edges[k][2] === 'faregate').length;

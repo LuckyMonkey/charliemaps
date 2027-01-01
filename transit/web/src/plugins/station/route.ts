@@ -113,7 +113,7 @@ export type ExitName = { no: string; text: string; lift: boolean };
 /** '7 | Franklin St (Elevator)' -> exit 7, 'Franklin St', by elevator. The number is the one on the MBTA's signs. */
 export function exitName(n: StationNode): ExitName {
   const m = /^\s*(\d+\w?)\s*\|\s*(.*)$/.exec(n[1]), text = (m ? m[2] : n[1]).trim();
-  return { no: m ? m[1] : '', text: text.replace(/\s*\(Elevator\)/i, '') || text, lift: /\(Elevator\)|^Elevator$/i.test(text) };
+  return { no: m ? m[1] : '', text: (text.replace(/\s*\(Elevator\)/i, '') || text).replace(/\s+-\s+/g, ' '), lift: /\(Elevator\)|^Elevator$/i.test(text) };
 }
 export const exitText = (n: StationNode) => { const e = exitName(n); return `${e.no ? `Exit ${e.no}, ` : ''}${e.text}${e.lift && !/elevator/i.test(e.text) ? ' (elevator)' : ''}`; };
 const placeName = (n: StationNode) => n[3] !== 'platform' ? exitText(n) : isBus(n) ? (n[5] ? busName(n) : 'the buses')
@@ -181,17 +181,23 @@ export function walkSteps(data: StationData, from: number, path: number[], layou
   const stationName = end[8] !== first[8] ? data.names[data.stations.indexOf(end[8])] ?? '' : '';
   const steps: Step[] = [{ kind: 'start', text: first[3] === 'platform' ? `Start at ${placeName(first)}.` : `Go in at ${placeName(first)}.`, at: 0 }];
   const named = specialsOnWalk(data, path), told = new Set<string>();
+  const tokens = (t: string) => t.toLowerCase().replace(/\bst\b/g, 'street').split(/[^a-z0-9]+/).filter(w => w && !['all', 'trains', 'line'].includes(w));
   const sign = (k: number) => {
     const e = data.edges[path[k]];
-    const fresh = (e[5] && signText(e[5], end, stationName, k === path.length - 1) || '').split(', ').filter(t => t && !told.has(t.toLowerCase()));
-    for (const t of fresh) told.add(t.toLowerCase());
+    const fresh = (e[5] && signText(e[5], end, stationName, k === path.length - 1) || '').split(', ').filter(t => t && (tokens(t).length ? tokens(t).some(w => !told.has(w)) : !told.size));
+    for (const t of fresh) for (const w of [t.toLowerCase(), ...tokens(t)]) told.add(w);
     return fresh.join(', ');
   };
+  // a station with two floors called Street (Ruggles): say which
+  const streets = data.levels.filter(l => levelPhrase(l[2]) === 'the street').map(l => l[1]), top = Math.max(...streets), low = Math.min(...streets);
+  const floor = (l: StationData['levels'][number]) => top !== low && levelPhrase(l[2]) === 'the street' ? l[1] === top ? 'the upper street level' : l[1] === low ? 'the lower street level' : 'the street' : levelPhrase(l[2]);
   let metres = 0;                                     // walked since the last step
   // the last ride or flight, so the next one of the same kind and way joins it instead of repeating it
   let ride: { mover: string; up: boolean; step: Step; lift?: string } | null = null;
   path.forEach((ei, k) => {
     const e = data.edges[ei], at = layoutAt[k], a = levelOf(data, e[0]), b = levelOf(data, e[1]);
+    // out on the street and in by another door
+    if (k && data.nodes[e[0]][3] === 'entrance') { steps.push({ kind: 'walk', text: `Go by ${exitText(data.nodes[e[0]])}.`, at }); ride = null; metres = 0; }
     const sp = named.get(k) ?? -1;
     if (sp >= 0) { steps.push({ kind: 'special', text: `${data.specials[sp].label}.`, at }); ride = null; metres = 0; sign(k); return; }
     if (e[2] === 'faregate' || e[2] === 'exitgate') { steps.push({ kind: 'gate', text: e[2] === 'faregate' ? 'Go through the fare gates.' : 'Go out through the exit gates.', at }); ride = null; metres = 0; return; }
@@ -202,7 +208,7 @@ export function walkSteps(data: StationData, from: number, path: number[], layou
       const up = a[1] !== b[1] ? b[1] > a[1] : flight > 0, lift = typeof e[7] === 'string' ? e[7] : undefined;
       const say = (to: string) => a[1] === b[1] ? `Go ${up ? 'up' : 'down'} ${Math.abs(flight)} steps`
         : `${mover === 'slope' ? 'Walk' : mover === 'elevator' && lift ? `Take elevator ${lift}` : `Take the ${mover}`} ${up ? 'up' : 'down'} to ${to}`;
-      const text = say(levelPhrase(b[2]));
+      const text = say(floor(b));
       if (ride && ride.mover === mover && ride.up === up && ride.lift === lift && metres < 15 && a[1] !== b[1]) ride.step.text = `${text}.`;
       else {
         const t = mover === 'elevator' ? '' : sign(k);

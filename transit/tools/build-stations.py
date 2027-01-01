@@ -209,8 +209,12 @@ def main():
     beside = {}
     for p in pathways:
         a, b = stops.get(p['from_stop_id'], {}), stops.get(p['to_stop_id'], {})
-        if p['pathway_mode'] == '1' and a and b and not a.get('level_id') and b.get('level_id'):
+        if p['pathway_mode'] != '1' or not a or not b:
+            continue
+        if not a.get('level_id') and b.get('level_id'):
             beside.setdefault(p['from_stop_id'], b['level_id'])
+        if not b.get('level_id') and a.get('level_id'):
+            beside.setdefault(p['to_stop_id'], a['level_id'])
 
     index = {}
     for group, paths in sorted(by_group.items()):

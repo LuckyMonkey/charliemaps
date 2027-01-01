@@ -6,9 +6,10 @@
 }
 .cm-ex { margin: 8px 0 0; display: grid; gap: 10px; }
 .cm-ex-pick { display: grid; grid-template-columns: 1fr 44px; gap: 6px; }
+.cm-ex-pick label, .cm-ex-facts label { margin: 0; }
 .cm-ex-pick label { grid-column: 1; display: flex; align-items: center; gap: 8px; min-width: 0; font: 600 13px/1.2 system-ui, sans-serif; color: #4a4f57; }
 .cm-ex-pick label span { flex: none; width: 36px; }
-.cm-ex-pick select { flex: 1; font: 600 15px/1.2 system-ui, sans-serif; padding: 9px 8px; margin: 0; border-radius: 8px; border: 1px solid #cfd4da; background: #fff; min-width: 0; text-overflow: ellipsis; }
+.cm-ex-pick select { flex: 1; font: 600 15px/1.2 system-ui, sans-serif; height: 42px; min-height: 0; padding: 4px 8px; margin: 0; border-radius: 8px; border: 1px solid #cfd4da; background: #fff; min-width: 0; text-overflow: ellipsis; }
 .cm-ex-pick .cm-ex-swap { grid-column: 2; grid-row: 1 / 3; align-self: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 1px solid #cfd4da; background: #fff; color: #1d1d1b; font: 700 18px/1 system-ui, sans-serif; cursor: pointer; }
 
 /* a SketchUp-like sky: pale blue fading to the ground's warm grey */
@@ -41,7 +42,8 @@
 .cm-ex-sign rect.plate { fill: #1c1c1c; }
 .cm-ex-sign rect.block { stroke: #fff; stroke-width: .8; }
 .cm-ex-sign text { font: 700 12px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #fff; }
-.cm-ex-sign.small text { font-size: 10.5px; }
+.cm-ex-sign.small text { font-size: 10.5px; fill: #1c1c1c; }
+.cm-ex-sign.small rect.plate { fill: #fff; fill-opacity: .88; stroke: #8a8780; stroke-width: .8; }
 .cm-ex-sign.on rect.plate { fill: #0b5e36; }
 .cm-ex-l { font: 700 11px "Helvetica Neue", Helvetica, Arial, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 3.5px; stroke-linejoin: round; }
 .cm-ex-l.level { fill: #6b5f45; letter-spacing: .06em; text-transform: uppercase; }
