@@ -31,6 +31,23 @@ Details that matter: a stop between two predictions takes the smaller delay. A b
 visit that fits. The same trip on another day (over 3 hours away) is not a match. A scheduled train that the MBTA replaced with its own
 entry is dropped; a bus that is missing is kept and marked.
 
+## Staying on the bus
+
+Some vehicles reach the end of a trip and carry on as the next one with everybody on board: the Silver Line from South Station is
+trip 1 as far as Terminal A, and the same bus is trip 2 to Terminals B, C, E and back. The MBTA says which (`transfers.txt`,
+`transfer_type` 4: 6,974 pairs in the winter feed). Only those count. Trips that share a `block_id` and nothing else do not.
+
+- `build-schedule.py` writes them in the trips column `stay`: the id of the trip this vehicle goes on as. The pieces for phones carry it.
+  A timetable without the column works as before. `refresh-feed.py` has the builder's fingerprint in the feed folder's name, so a
+  changed builder reaches the server on the next run with the same feed.
+- `planner.ts`: a new vehicle needs 90 seconds to change to. The next part of the one you are on does not. It may not leave before
+  this one arrives (with live times, where there are any) nor more than an hour after, and neither part may be cancelled. When a late bus
+  has a live time and its next part has none yet, the plan does not guess: it waits for the MBTA's time.
+- The result has two rides, because each has its own live times. The second has `stay: true`: not a change, not a second fare.
+- On screen it is one ride (`web/src/plugins/stay.ts`): one badge, "Stay on the bus at Terminal A", and no alarm to get off there.
+
+Tests: `api/test/stay.test.ts`, `web/test/stay.test.ts`, `tools/test_build_schedule.py`.
+
 ## Late buses catch up
 
 A prediction far ahead is right on average and still risky for a late bus: the driver makes up time.

@@ -66,13 +66,14 @@ export function timetable(root: string, open: () => Promise<Shelf | null> = () =
     }
     const key = `${v.base}|${[...blocks.keys()].sort((x, y) => x - y)}`;
     if (whole && key === held) return whole;
-    const trips: Raw['trips'] = { id: [], route: [], service: [], pattern: [], headsign: [], start: [] }, times: number[] = [];
+    const trips: Raw['trips'] = { id: [], route: [], service: [], pattern: [], headsign: [], start: [] }, stay: string[] = [], times: number[] = [];
     for (const p of blocks.values()) {
-      for (const k of Object.keys(trips) as (keyof Raw['trips'])[]) for (const x of p.trips[k]) (trips[k] as (string | number)[]).push(x);
+      for (let i = 0; i < p.trips.id.length; i++) stay.push(p.trips.stay?.[i] ?? ''); // not in a block kept from before this column existed
+      for (const k of Object.keys(trips) as Exclude<keyof Raw['trips'], 'stay'>[]) for (const x of p.trips[k]) (trips[k] as (string | number)[]).push(x);
       for (const x of p.times) times.push(x);
     }
     held = key;
-    return (whole = { ...base, trips, times });
+    return (whole = { ...base, trips: { ...trips, stay }, times });
   }
   return { days, check };
 }

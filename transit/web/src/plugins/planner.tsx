@@ -31,7 +31,8 @@ import { LandmarkIcon, landmarkKind } from '../LandmarkCard';
 import { findLandmarks, landmarkPlace } from '../landmarks';
 import { inkOn } from '../ink';
 import { dollars, fareLine, type Fare } from './fare';
-import { age, cardNote, catchUp, keepKnown, lateText, missedChange, rideNow, worthAsking, type TimesFrom } from './livetimes';
+import { age, cardNote, catchUp, keepKnown, lateText, missedChange, ridesNow, worthAsking, type TimesFrom } from './livetimes';
+import { rideEnd, stayText, wholeRides } from './stay';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
 type Place = { id: string; name: string; lat: number; lon: number };
@@ -39,6 +40,8 @@ export type RideLeg = {
   kind: 'ride'; route: string; routeName: string; short: string; mode: string; color: string; text: string; trip: string;
   headsign: string; from: Place; to: Place; dep: number; arr: number; stops: Place[]; stopTimes?: number[]; shuttle?: boolean; replaces?: string;
   sched?: { dep: number; arr: number }; times?: TimesFrom;
+  /** The same vehicle as the ride before: nobody gets off (stay.ts). */
+  stay?: boolean;
 };
 type WalkLeg = { kind: 'walk'; from: Place; to: Place; dep: number; arr: number; seconds: number };
 type Leg = RideLeg | WalkLeg;
@@ -531,7 +534,7 @@ function ItineraryCard({ it, now, today, live, asOf, onOpen }: { net: Network; i
       <span className="cm-card-times">{clock(it.dep)} – {clock(it.arr)}{it.transfers ? ` · ${it.transfers} change${it.transfers > 1 ? 's' : ''}` : ' · direct'}</span>
       {note && <span className={note.kind === 'warn' ? 'cm-card-note' : `chip${note.kind === 'plain' ? '' : ` ${note.kind}`}`}>{note.text}</span>}
       {it.fare && <span className="cm-card-fare">{fareParts(it.fare)}</span>}
-      <span className="cm-card-legs">{it.legs.map((l, i) => <LegChip key={i} leg={l} />)}</span>
+      <span className="cm-card-legs">{wholeRides(it.legs).map((l, i) => <LegChip key={i} leg={l} />)}</span>
       {shuttle && <span className="cm-card-note">🚧 Shuttle bus{shuttle.replaces ? ` replaces the ${shuttle.replaces}` : ''}</span>}
     </button>
   );
@@ -582,7 +585,8 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
   const rides = it.legs.filter((l): l is RideLeg => l.kind === 'ride');
   const last = rides.length - 1, missed = missedChange(it, live);
   const asked = (it.leaveAt ?? it.dep) + (live?.legs[0]?.depDelta ?? 0), early = catchUp(it, live, now, asked), leave = asked - early;
-  const arrive = it.arr + (last >= 0 ? rideNow(rides[last], live?.legs[last]).arr - rides[last].arr : 0);
+  const times = ridesNow(it, live);
+  const arrive = it.arr + (last >= 0 ? times[last].arr - rides[last].arr : 0);
   return (
     <div className="cm-trip">
       <div className="cm-trip-head">
@@ -606,27 +610,28 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
           const after = nextRide(it.legs, i);
           const change = after && !isBus(leg) && !isBus(after) && stations.has(leg.to.id) ? <ChangeRow from={leg} to={after} /> : null;
           const lv = live?.legs[rideNo];
-          const t = rideNow(leg, lv);
+          const t = times[rideNo];
+          const staysOn = rideEnd(it.legs, i) > i; // the vehicle goes on, and the next step says so
           const bus = isBus(leg);
           return (
             <Fragment key={i}>
             <li className={`ride${leg.shuttle ? ' shuttle' : ''}`} style={{ '--line': bus ? '#FFC72C' : leg.color } as CSSProperties}>
               <span className="cm-leg-ico"><LegChip leg={leg} /></span>
               <div className="cm-leg-body">
-                <div><b>{clock(t.dep)}</b> board at {leg.from.name}</div>
+                <div><b>{clock(t.dep)}</b> {leg.stay ? stayText(leg) : `board at ${leg.from.name}`}</div>
                 <div className="muted">{leg.shuttle ? `Shuttle bus${leg.replaces ? ` (replaces the ${leg.replaces})` : ''}` : leg.routeName}
                   {' '}towards {leg.headsign || '—'} · {leg.stops.length - 1} stop{leg.stops.length > 2 ? 's' : ''}</div>
-                <div><b>{clock(t.arr)}</b> get off at {leg.to.name}</div>
+                {!staysOn && <div><b>{clock(t.arr)}</b> get off at {leg.to.name}</div>}
                 {missed === i && <p className="notice warn cm-leg-alert">You may miss this {vehicleWord(leg)}: it leaves before you get there. Go back for other trips.</p>}
                 <div className="cm-live">
                   {!live && <span className="muted">Checking live times…</span>}
                   {t.live && <span className={`chip${t.late !== null && t.late >= 60 ? ' late' : ' live'}`}>{t.late === null ? 'Live: extra trip, not in the timetable' : `Live: ${lateText(t.late)}${Math.abs(t.late) >= 60 ? ` · timetable ${clock(t.dep - t.late)}` : ''}`}</span>}
                   {t.old && lv?.status !== 'passed' && lv?.status !== 'cancelled' && <span className="chip">The last live time. No newer one right now</span>}
-                  {lv?.status === 'passed' && <span className="notice warn">This {vehicleWord(leg)} has already left {leg.from.name}.</span>}
+                  {lv?.status === 'passed' && !leg.stay && <span className="notice warn">This {vehicleWord(leg)} has already left {leg.from.name}.</span>}
                   {lv?.status === 'cancelled' && !lv.instead && <span className="notice bad">This trip is cancelled. Pick another option.</span>}
-                  {lv?.instead && <span className="chip live">{lv.status === 'cancelled' ? 'Replaced: ' : 'Live: '}next one leaves {clock(lv.instead.dep)}{lv.instead.arr ? `, arrives ${clock(lv.instead.arr)}` : ''}</span>}
+                  {lv?.instead && (!leg.stay || lv.status === 'cancelled') && <span className="chip live">{lv.status === 'cancelled' ? 'Replaced: ' : 'Live: '}next one leaves {clock(lv.instead.dep)}{lv.instead.arr ? `, arrives ${clock(lv.instead.arr)}` : ''}</span>}
                   {lv?.status === 'skipped' && <span className="notice warn">This stop is skipped on this trip.</span>}
-                  {lv?.status === 'no_prediction' && !t.old && !lv.instead && <span className="chip">{leg.shuttle ? 'Shuttles run from the timetable' : leg.times === 'unseen' ? 'Timetable only. The MBTA does not see this one, so it may not come' : 'Timetable. No live time yet'}</span>}
+                  {lv?.status === 'no_prediction' && !t.old && (leg.stay || !lv.instead) && <span className="chip">{leg.shuttle ? 'Shuttles run from the timetable' : leg.times === 'unseen' && !leg.stay ? 'Timetable only. The MBTA does not see this one, so it may not come' : 'Timetable. No live time yet'}</span>}
                   {lv?.status === 'unavailable' && !t.old && <span className="chip">Timetable only. No live times right now</span>}
                   {lv?.vehicle && <span className="muted"> · #{lv.vehicle.label}{lv.vehicle.station ? ` near ${net.stationById.get(lv.vehicle.station)?.name ?? ''}` : ''}</span>}
                   {lv?.alerts.filter(x => !FACILITY.has(x.effect)).slice(0, 1).map(x => <p key={x.id} className="notice warn cm-leg-alert">{x.header}</p>)}
@@ -661,7 +666,7 @@ function useStationIndex() {
 /** The ride after leg i, if the trip changes there (a ride next, or a short walk then a ride). */
 function nextRide(legs: Leg[], i: number): RideLeg | null {
   const a = legs[i + 1], b = legs[i + 2];
-  if (a?.kind === 'ride') return a;
+  if (a?.kind === 'ride') return a.stay ? null : a;
   if (a?.kind === 'walk' && b?.kind === 'ride' && a.seconds <= 600) return b;
   return null;
 }
@@ -740,7 +745,7 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
     let l = learned;
     if (leg && next.state === 'aboard' && ride.state !== 'aboard') l = recordSignal(recordStation(l, leg.from.id), leg.from.id, next.evidence === 'moving-on-line');
     if (leg && next.state === 'aboard' && next.stopIndex !== ride.stopIndex) l = recordSignal(l, leg.stops[next.stopIndex].id, next.source === 'gps');
-    if (leg && ride.state === 'aboard' && next.leg !== ride.leg) l = recordStation(l, leg.to.id);
+    if (leg && ride.state === 'aboard' && next.leg !== ride.leg && !(it.legs[next.leg] as RideLeg | undefined)?.stay) l = recordStation(l, leg.to.id);
     if (l !== learned) saveLearning(l);
     keep(next);
   }, [now, fix?.at, liveLeg?.vehicle?.station, liveLeg?.vehicle?.status, routeVehicles, delay]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -748,13 +753,16 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
   useEffect(() => { if (ride.state === 'arrived' && now >= ride.updatedAt + 600) onExpire(); }, [ride.state, ride.updatedAt, now, onExpire]);
 
   const lastStop = leg ? leg.stops.length - 1 : 0;
-  const getOffNext = ride.state === 'aboard' && !!leg && ride.stopIndex === lastStop - 1;
+  // Where you get off: the end of this ride, which may be a part or more further on when the vehicle goes on as another trip.
+  const endLeg = rideEnd(it.legs, ride.leg), further = leg ? it.legs.slice(ride.leg + 1, endLeg + 1) as RideLeg[] : [], end = further[further.length - 1] ?? leg;
+  const getOffNext = ride.state === 'aboard' && !!leg && !further.length && ride.stopIndex === lastStop - 1;
   useEffect(() => { if (getOffNext) navigator.vibrate?.([200, 100, 200]); }, [getOffNext, ride.leg]);
 
-  const aboard = ride.state === 'aboard' && leg ? { leg, last: nextRideAfter(it, ride.leg) < 0 } : null;
+  const aboard = ride.state === 'aboard' && leg ? { leg, last: nextRideAfter(it, endLeg) < 0, stays: further.length > 0 } : null;
   const phase = leg && ride.position ? demo?.phase ? { phase: demo.phase, stopIndex: demo.stopIndex ?? 1, source: 'gps' as const, sure: true } : positionPhase(leg, ride.position, ride.sure !== false) : null;
   // arrival counted from where you really are (GPS, your train, or the schedule from the last sure place), not the planned departure
-  const arrAt = leg && ride.position ? estimatedDestinationAt(leg, ride.position) : (leg?.arr ?? it.arr) + confirmedArrival.value;
+  const legEnds = leg && ride.position ? estimatedDestinationAt(leg, ride.position) : (leg?.arr ?? it.arr) + confirmedArrival.value;
+  const arrAt = further.reduce((t, l) => Math.max(t, l.dep) + l.arr - l.dep, legEnds);
   const depAt = (leg?.dep ?? it.dep) + delay;
   const asked = (it.leaveAt ?? it.dep) + (rideNo(ride.leg) === 0 ? delay : 0), leave = asked - (rideNo(ride.leg) === 0 ? catchUp(it, live, now, asked) : 0);
   const name = leg ? (leg.shuttle ? 'Shuttle bus' : leg.short || leg.routeName) : '';
@@ -764,7 +772,7 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
     case 'waiting': label = now < depAt ? `${name} leaves ${leg?.from.name} in` : `${name} is due`; target = now < depAt ? depAt : null; break;
     case 'changing': label = `Change to ${name} at ${leg?.from.name} · leaves in`; target = depAt; break;
     case 'missed': label = `Your ${name} left ${leg?.from.name} without you`; target = null; break;
-    case 'aboard': label = getOffNext ? `Get off at the next stop: ${leg?.to.name}` : `Get off at ${leg?.to.name} in`; if (phase?.source === 'schedule') label += ' (estimated)'; target = arrAt; break;
+    case 'aboard': label = getOffNext ? `Get off at the next stop: ${end?.to.name}` : `Get off at ${end?.to.name} in`; if (phase?.source === 'schedule') label += ' (estimated)'; target = arrAt; break;
     default: label = 'You have arrived'; target = null;
   }
   const smooth = useRef<{ key: string; clock: SmoothClock } | null>(null);
@@ -772,14 +780,14 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
   if (target === null) smooth.current = null;
   else smooth.current = { key, clock: smoothClock(smooth.current?.key === key ? smooth.current.clock : null, target, now) };
   const left = smooth.current ? Math.max(0, smooth.current.clock.shown - now) : null;
-  const eta = ride.state === 'aboard' && leg && ride.position ? arrAt + (it.arr - leg.arr) : it.arr + confirmedArrival.value;
+  const eta = ride.state === 'aboard' && leg && ride.position ? arrAt + (it.arr - end!.arr) : it.arr + confirmedArrival.value;
   const etaText = `Arrive ${clock(eta)}`;
   const source = !leg || ride.state === 'aboard' || ride.state === 'arrived' ? '' : confirmed.count === -1 && leg.times !== 'live' && leg.times !== 'added' ? 'timetable time'
     : `live time${live?.asOf ? `, ${age(live.asOf, now)}` : ''}`;
   const grace = shouldAskRideCheck(ride, now);
   const steps = it.legs.map((l, i) => ({
     at: l.dep + (l.kind === 'ride' ? (live?.legs[rideNo(i)]?.depDelta ?? 0) : 0),
-    text: l.kind === 'walk' ? `Walk to ${l.to.name}` : `${l.shuttle ? 'Shuttle bus' : l.short || l.routeName} towards ${l.headsign} from ${l.from.name}`,
+    text: l.kind === 'walk' ? `Walk to ${l.to.name}` : l.stay ? stayText(l) : `${l.shuttle ? 'Shuttle bus' : l.short || l.routeName} towards ${l.headsign} from ${l.from.name}`,
     state: ride.state === 'arrived' || i < ride.leg ? 'done' : i === ride.leg ? 'next' : '',
   }));
   return (
@@ -792,7 +800,7 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
         <p className="cm-go-label">{label}</p>
         {left !== null && <p className="cm-go-count" aria-live={getOffNext ? 'assertive' : 'off'}>{countdown(left)}</p>}
       </div>
-      <p className="cm-go-eta">{phase ? `${phase.sure ? '' : 'Possibly aboard · '}${phase.source === 'gps' ? 'by GPS' : phase.source === 'train' ? 'vehicle report' : 'estimated'} · ${Math.max(0, lastStop - (ride.position?.index ?? phase.stopIndex))} stops · ` : ''}{source && `${source} · `}{etaText.toLowerCase()}</p>
+      <p className="cm-go-eta">{phase ? `${phase.sure ? '' : 'Possibly aboard · '}${phase.source === 'gps' ? 'by GPS' : phase.source === 'train' ? 'vehicle report' : 'estimated'} · ${Math.max(0, lastStop - (ride.position?.index ?? phase.stopIndex)) + further.reduce((n, l) => n + l.stops.length - 1, 0)} stops · ` : ''}{source && `${source} · `}{etaText.toLowerCase()}</p>
       {(ride.state === 'waiting' || ride.state === 'walking' || ride.state === 'changing' || ride.state === 'missed') && leg && (
         <div className="cm-ride-actions"><button className="btn primary" onClick={() => keep(act(ride, 'on', now))}>{ride.state === 'missed' ? 'I’m on it after all' : `I’m on this ${vehicleWord(leg)}`}</button></div>
       )}
@@ -840,7 +848,7 @@ function CommuteCard({ trip, now, onOpen }: { trip: SavedTrip; now: number; onOp
     <button className="cm-card cm-commute" onClick={onOpen}>
       <span className="cm-card-top"><b>{trip.name}</b>{it && <span className="cm-leave">{leaveText((it.leaveAt ?? it.dep) - catchUp(it, null, now, it.leaveAt ?? it.dep), now)}</span>}</span>
       <span className="cm-card-times">{trip.from.label} → {trip.to.label}{trip.arriveBy ? ` · arrive by ${trip.arriveBy}` : ''}</span>
-      {it && <span className="cm-card-legs">{it.legs.map((l, i) => <LegChip key={i} leg={l} />)}</span>}
+      {it && <span className="cm-card-legs">{wholeRides(it.legs).map((l, i) => <LegChip key={i} leg={l} />)}</span>}
       {it === null && <span className="muted">No trip found right now.</span>}
     </button>
   );

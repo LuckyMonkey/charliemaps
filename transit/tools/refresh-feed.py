@@ -125,6 +125,14 @@ def stations_stamp() -> str:
     return h.hexdigest()[:12]
 
 
+def feed_folder(info: dict, digest: str) -> str:
+    """The folder of this feed as today's timetable builder makes it. The builder's fingerprint is part of the name, so a
+    changed builder gives a new folder on the next run although the feed is the same. It has to be a new folder: the API
+    reloads when the pointer moves, and would never notice a schedule.json changed in place."""
+    version = re.sub(r"[^a-z0-9]+", "-", info.get("feed_version", "feed").lower()).strip("-")[:60]
+    return f"{version}-{digest}-{hashlib.sha256((TOOLS / 'build-schedule.py').read_bytes()).hexdigest()[:8]}"
+
+
 def stations_current(stations: Path) -> bool:
     stamp = stations / ".builder"
     return (stations / "index.json").exists() and stamp.exists() and stamp.read_text().strip() == stations_stamp()
@@ -156,8 +164,7 @@ def main():
         zpath = download()
         info = feed_info(zpath)
         digest = hashlib.sha256(zpath.read_bytes()).hexdigest()[:12]
-        # Include the projection schema so a code upgrade rebuilds even an unchanged feed.
-        slug = re.sub(r"[^a-z0-9]+", "-", info.get("feed_version", "feed").lower()).strip("-")[:60] + "-" + digest + "-connections2"
+        slug = feed_folder(info, digest)
         folder = ROOT / slug
         if current_target() == slug and (folder / "schedule.json").exists():
             stations_note = ""

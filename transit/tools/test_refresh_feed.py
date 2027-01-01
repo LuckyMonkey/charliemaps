@@ -46,6 +46,20 @@ class StationCheckTests(unittest.TestCase):
             for station in ('place-pktrm', 'place-state', 'place-harsq', 'place-sstat'):
                 self.assertIn(station, data['stations'])
 
+    def test_a_changed_timetable_builder_gives_an_unchanged_feed_a_new_folder(self):
+        info = {"feed_version": "Winter 2027, 2026-12-28"}
+        with tempfile.TemporaryDirectory() as tmp:
+            here, refresh_feed.TOOLS = refresh_feed.TOOLS, Path(tmp)
+            try:
+                (Path(tmp) / "build-schedule.py").write_text("one")
+                first = refresh_feed.feed_folder(info, "abc")
+                self.assertEqual(first, refresh_feed.feed_folder(info, "abc"))
+                self.assertTrue(first.startswith("winter-2027-2026-12-28-abc-"))
+                (Path(tmp) / "build-schedule.py").write_text("two")
+                self.assertNotEqual(first, refresh_feed.feed_folder(info, "abc"))
+            finally:
+                refresh_feed.TOOLS = here
+
 
 if __name__ == "__main__":
     unittest.main()
