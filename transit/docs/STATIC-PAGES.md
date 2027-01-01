@@ -19,7 +19,7 @@ The page asks for the same addresses as before (`api/v1/plan`, `api/v1/lines/Red
 | Icons | `tools/make-static-icons.py`: the app's own mark |
 
 Two workers run (`static/server.ts`). "maps" loads the network and one line's timetable at a time (`data/lines/<line>.json`). "planner"
-loads the whole timetable (`data/schedule.json`, 1 MB compressed) once someone starts choosing a place.
+loads the timetable in pieces, only the days asked about (`data/timetable/`, [TIMING.md](TIMING.md)), once someone starts choosing a place or opens a stop.
 
 Every view is the front page plus a query, so a refresh always works. An unknown path gets `404.html`, which goes to the
 front page and keeps the query.
@@ -43,9 +43,7 @@ Without a key the MBTA allows **20 requests a minute per internet address**
 ([best practices](https://www.mbta.com/developers/v3-api/best-practices), read 29 Dec 2026). A key allows 1,000, but a key
 in a public page is a published key, so there is none.
 
-- One request per thing on screen, filtered to it. A line: 1 every 15 s. A station: 1 every 30 s. A trip check: 1 every
-  30 s for all its rides. The Go screen adds the vehicles of the line: 1 every 15 s. Alerts: 1 every 2 minutes for all.
-- So: a line about 4.5 a minute, a station 2.5, the Go screen 6.5.
+- One request per thing on screen, filtered to it. The table is in [TIMING.md](TIMING.md): 0 to 6.5 a minute.
 - A page nobody is looking at asks for nothing.
 - One page never sends more than 14 a minute (10, with 4 kept for the trip in hand).
 - After a "too many requests" answer the page asks for nothing for a minute. Live times older than 3 minutes are not shown.
@@ -58,7 +56,8 @@ in a public page is a published key, so there is none.
 cuts it by line, and refuses a build with an ended timetable, a fridge address, a private address, a key, an unknown
 kind of file, or a size GitHub Pages will not take. The land and water shapes are `transit/data/basemap.json`.
 
-`.github/workflows/charlie-maps-pages.yml` does all of it on GitHub, started by hand. With "publish" ticked it puts the
+`.github/workflows/charlie-maps-pages.yml` does all of it on GitHub, started by hand. It can also look every six hours for a newer
+timetable and publish it; that is off until the repository variable `CHARLIE_AUTO_PUBLISH` is `yes`. With "publish" ticked it puts the
 folder on the `gh-pages` branch as a single commit, so old timetables do not pile up. It does not store an artifact.
 The timetable must be rebuilt before it ends (the map's credit names its season, and the page warns when it is over), and
 whenever the MBTA changes service: twice a week is enough.
@@ -100,7 +99,8 @@ cd ../api && TRANSIT_DATA_DIR=<feed> npx tsx ../web/static/compare-live.ts <reco
 3. Run it again with "publish" on. It creates `gh-pages`.
 4. Settings, Pages: deploy from a branch, `gh-pages`, `/ (root)`.
 5. Open the address, plan one trip, and look at one line's live vehicles.
-6. When it has run well by hand a few times, add the `schedule` shown at the top of the workflow file.
+6. When it has run well by hand a few times, set the repository variable `CHARLIE_AUTO_PUBLISH` to `yes`. The workflow file must be on the
+   default branch too.
 
 ## Retiring the server copy, in order
 

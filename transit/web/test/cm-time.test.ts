@@ -19,11 +19,18 @@ test('clock ignores small changes, glides and never counts upward', () => {
   s = smoothClock(s, 1100, 3); assert.ok(s.shown - 3 <= left);
   assert.equal(countdown(121), '3 min'); assert.equal(countdown(120), '2:00');
 });
-test('a changed delay requires two matching updates', () => {
+test('a big change shows at once: a bus that comes sooner, or much later', () => {
+  let s = smoothClock(null, 1000, 0);
+  s = smoothClock(s, 700, 10); assert.equal(s.shown, 700);
+  s = smoothClock(s, 1300, 20); assert.equal(s.shown, 1300);
+});
+test('a later time needs two updates that agree, an earlier one counts at once', () => {
   let s = {value:0, candidate:null as number | null, count:0};
   s = confirmDelay(s, 60); assert.equal(s.value, 0);
-  s = confirmDelay(s, 90); assert.equal(s.value, 0);
-  s = confirmDelay(s, 90); assert.equal(s.value, 90);
+  s = confirmDelay(s, 200); assert.equal(s.value, 0);
+  s = confirmDelay(s, 213); assert.equal(s.value, 213);   // never the same second twice
+  s = confirmDelay(s, -240); assert.equal(s.value, -240);
+  assert.equal(confirmDelay({ value: 0, candidate: null, count: -1 }, 600, true).value, 600);   // the first thing we hear
 });
 test('wall-clock planning is DST-correct in New York', () => {
   assert.equal(atFor('2026-03-08', '01:30') - atFor('2026-03-08', '03:30'), -3600);

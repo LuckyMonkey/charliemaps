@@ -1,5 +1,5 @@
 import type { Plugin } from './types.js';
-import { alertedRoutes, realtimeState, vehicleSnapshot, legDeltas } from '../realtime.js';
+import { DEPARTURES_MS, alertedRoutes, want, realtimeState, vehicleSnapshot, legDeltas } from '../realtime.js';
 
 export const realtime: Plugin = {
   name: 'realtime',
@@ -24,7 +24,8 @@ export const realtime: Plugin = {
         ctx.bus.off('update', update);
       });
     });
-    router.get('/plan/live', (req, res) => {
+    router.get('/plan/live', async (req, res) => {
+      await want(['trip-updates', 'vehicles', 'alerts'], 5000, DEPARTURES_MS);
       const legs = String(req.query.legs || '')
         .split(',')
         .filter(Boolean)

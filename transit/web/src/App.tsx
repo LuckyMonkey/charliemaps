@@ -64,6 +64,7 @@ const untilNow = (t: number) => { const m = Math.round((t * 1000 - Date.now()) /
 type Pick = PlaceRef;
 type Sel = { line: string | null; branch: number; station: string | null; a: Pick | null; b: Pick | null };
 type Arrival = { route: string; to: string; time: number; platform: string; status: string };
+type Departures = { asOf: number | null; departures: (Arrival & { scheduled: number | null })[] };
 type AlertItem = { id: string; effect: string; severity: number; header: string; description: string; timeframe: string; url: string };
 type MiniLine = { id: string; short: string; name: string; color: string; mode: string };
 type StationInfo = {
@@ -764,20 +765,23 @@ function StationChooser({ net, station, sel, forceTarget, onPick, onLine, onClos
   net: Network; station: Station; sel: Sel; forceTarget?: 'A' | 'B'; onPick: (p: Pick) => void; onLine?: (id: string) => void; onClose?: () => void; onCancel?: () => void; compact?: boolean;
 }) {
   const { data, failed } = useJson<StationInfo>(`${BASE}api/stations/${encodeURIComponent(station.id)}`, 30_000);
+  // Live times where there are any, the timetable for the rest (docs/TIMING.md).
+  const { data: board } = useJson<Departures>(`${BASE}api/v1/departures?station=${encodeURIComponent(station.id)}&live=1`, 30_000);
+  const times = board?.departures ?? data?.arrivals.arrivals, asOf = board?.asOf ?? (data?.arrivals.live ? data.arrivals.asOf : null);
   const target = forceTarget ?? (sel.a && sel.a.id !== station.id ? 'B' : 'A');
   const kind: 'station' | 'stop' = station.rank === 4 ? 'stop' : 'station';
   const rapid = station.lines.map(li => net.lines[li]).filter(l => l.mode !== 'bus');
   const busesHere = station.lines.map(li => net.lines[li]).filter(l => l.mode === 'bus');
   const groups = useMemo(() => {
     const out = new Map<string, Arrival[]>();
-    for (const a of data?.arrivals.arrivals ?? []) {
+    for (const a of times ?? []) {
       const k = `${a.route}|${a.to}`;
       const list = out.get(k) ?? [];
       if (list.length < 3) list.push(a);
       out.set(k, list);
     }
     return [...out.entries()].sort((a, b) => a[1][0].time - b[1][0].time).slice(0, compact ? 6 : 12);
-  }, [data, compact]);
+  }, [times, compact]);
   const serviceAlerts = (data?.alerts.alerts ?? []).filter(a => !FACILITY.has(a.effect) && a.severity >= 3);
 
   return <div className="cm-chooser">
@@ -810,19 +814,21 @@ function StationChooser({ net, station, sel, forceTarget, onPick, onLine, onClos
       {rapid.map(l => <LinePill key={l.id} line={l} onClick={() => onLine(l.id)} />)}
     </div>}
     {serviceAlerts.length > 0 && <Alerts alerts={serviceAlerts} />}
-    <h3 className="cm-h">Next departures {data?.arrivals.asOf ? <small>live, {clock(data.arrivals.asOf)}</small> : null}</h3>
+    <h3 className="cm-h">Next departures {asOf ? <small>live, {clock(asOf)}</small> : null}</h3>
     {!data && !failed && <p className="muted">Loading…</p>}
     {failed && <p className="notice warn">Departures are unavailable right now.</p>}
-    {data && !data.arrivals.live && <p className="notice warn">The live feed is stale; no times shown.</p>}
-    {data && data.arrivals.live && groups.length === 0 && <p className="muted">No departures predicted right now.</p>}
+    {times && !asOf && <p className="notice warn">{groups.length ? 'No live times right now. These are from the timetable.' : 'No live times right now.'}</p>}
+    {times && asOf && groups.length === 0 && <p className="muted">Nothing leaves here in the next hour and a half.</p>}
     {groups.length > 0 && <ul className="cm-deps">{groups.map(([k, list]) => {
       const l = net.lineById.get(list[0].route);
       return <li key={k}>
         <span className={`cm-mini${!l || l.mode === 'bus' ? ' bus' : ''}`} style={l && l.mode !== 'bus' ? { background: l.color, color: l.text } : undefined}>{l ? miniLabel(l) : list[0].route}</span>
         <span className="cm-dep-to">{list[0].to || '—'}</span>
-        <span className="cm-dep-times">{list.map((a, i) => <span key={i} className={a.status !== 'predicted' ? 'off' : ''}>{a.status === 'cancelled' ? 'cancelled' : untilNow(a.time)}</span>)}</span>
+        <span className="cm-dep-times">{list.map((a, i) => <span key={i} className={a.status === 'cancelled' || a.status === 'skipped' ? 'off' : ''} title={a.status === 'unseen' ? 'The MBTA does not see this one, so it may not come' : undefined}>{a.status === 'cancelled' ? 'cancelled' : untilNow(a.time)}{a.status === 'scheduled' && '*'}{a.status === 'unseen' && '?'}</span>)}</span>
       </li>;
     })}</ul>}
+    {asOf && groups.some(([, l]) => l.some(a => a.status === 'scheduled')) && <p className="muted">* from the timetable, no live time yet</p>}
+    {asOf && groups.some(([, l]) => l.some(a => a.status === 'unseen')) && <p className="muted">? in the timetable, but the MBTA does not see it: it may not come</p>}
   </div>;
 }
 
