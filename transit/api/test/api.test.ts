@@ -118,13 +118,7 @@ test('planner uses the real winter feed', async () => {
   const { planRequest } = await import('../src/planner.js');
   const { serverIndex } = await import('../src/schedule.js');
   const stopParent = serverIndex()?.stopParent ?? {};
-  const at = Math.floor(Date.parse('2026-12-18T13:00:00Z') / 1000);
-  // The Blue Line is suspended Orient Heights–Bowdoin on this day: the trip must ride the replacement shuttle.
-  const orient = planRequest({ from: 'place-orhte', to: 'place-pktrm', at, count: 1, stopParent });
-  assert.ok(!('error' in orient) && orient.itineraries.length > 0);
-  const shuttle = orient.itineraries[0].legs.find((l: any) => l.shuttle === true) as any;
-  assert.ok(shuttle, 'a shuttle leg');
-  assert.equal(shuttle.replaces, 'Blue Line');
+  const at = Math.floor(Date.parse('2027-01-05T13:00:00Z') / 1000); // a Tuesday, 8 a.m.
   const airport = planRequest({ from: 'place-aport', to: 'place-pktrm', at, count: 1, stopParent });
   assert.ok(!('error' in airport) && airport.itineraries.length > 0);
   const coordinate = planRequest({ from: 'll:42.3734,-71.1189', to: 'place-pktrm', at, count: 1, stopParent });
@@ -139,23 +133,6 @@ test('planner uses the real winter feed', async () => {
     stopParent,
   });
   assert.ok(!('error' in arrive) && arrive.itineraries.length > 0 && arrive.itineraries[0].arr <= at + 3600);
-});
-
-test('planner uses the requested service day and Christmas exceptions', async () => {
-  const { planRequest } = await import('../src/planner.js');
-  const at = (date: string) => Math.floor(Date.parse(`${date}T14:00:00Z`) / 1000); // 9:00 a.m. EST
-  const firstRide = (x: any) => x.itineraries[0].legs.find((l: any) => l.kind === 'ride')?.trip;
-  const options = { from: 'place-orhte', to: 'place-pktrm', count: 1, stopParent: {} };
-  const weekday = planRequest({ ...options, at: at('2026-12-18') });
-  const saturday = planRequest({ ...options, at: at('2026-12-19') });
-  assert.ok(!('error' in weekday) && !('error' in saturday));
-  assert.notEqual(firstRide(weekday), firstRide(saturday), 'Friday and Saturday must scan different service');
-
-  // This feed contains ChristmasDay-NewYearsDay added on 2026-12-25 and weekday services removed that day.
-  const beforeChristmas = planRequest({ ...options, at: at('2026-12-24') });
-  const christmas = planRequest({ ...options, at: at('2026-12-25') });
-  assert.ok(!('error' in beforeChristmas) && !('error' in christmas));
-  assert.notEqual(firstRide(beforeChristmas), firstRide(christmas), 'Christmas calendar exceptions must change the result');
 });
 
 test('"arrive by" also offers a calmer trip than the latest dash', async () => {

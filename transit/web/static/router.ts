@@ -12,12 +12,13 @@ export const router: any = {
   post() {}, put() {}, patch() {}, delete() {},
 };
 
-export async function answer(path: string, query: URLSearchParams): Promise<Reply> {
+/** `extra` is put on the request: what this copy knows and a browser cannot ask for. */
+export async function answer(path: string, query: URLSearchParams, extra?: object): Promise<Reply> {
   for (const { re, keys, handler } of routes) {
     const m = re.exec(path);
     if (!m) continue;
     const req = {
-      path, query: Object.fromEntries(query), headers: {}, get: () => undefined,
+      ...extra, path, query: Object.fromEntries(query), headers: {}, get: () => undefined,
       params: Object.fromEntries(keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])),
     };
     return new Promise<Reply>((done, fail) => {

@@ -43,7 +43,7 @@ test('the shared itinerary is found by its rides, in order', () => {
   assert.equal(matchShared([it], { trips: ['T2', 'T1'], dep: 1000 }), null);
 });
 
-test('plan from ten minutes before the shared train', () => {
-  const t = Math.floor(new Date(2027, 0, 5, 8, 30, 0).getTime() / 1000);
+test('plan from ten minutes before the shared train, in Boston time wherever the test runs', () => {
+  const t = Math.floor(Date.UTC(2027, 0, 5, 13, 30) / 1000);
   assert.equal(departTime(t), '08:20');
 });

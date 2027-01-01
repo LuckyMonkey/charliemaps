@@ -41,7 +41,7 @@ html .cm-rb .cm-rb-stops button { min-height: 44px; padding-left: 14px; border-l
 .cm-rb-stops .none { padding: 10px 0; color: #55534c; }
 .cm-rb-day { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; }
 .cm-rb-times li { display: flex; align-items: center; gap: 10px; min-height: 40px; border-bottom: 1px solid #ece8de; }
-.cm-rb-times time { flex: none; width: 82px; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cm-rb-times time { flex: none; width: 92px; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .cm-rb-times .gone { color: #6f6b60; }
 .cm-rb-times .gone time { font-weight: 500; }
 @media (max-width: 760px) {

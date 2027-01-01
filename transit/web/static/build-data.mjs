@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, wri
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { timetablePieces } from './pieces.mjs';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const feed = path.resolve(process.env.CM_DATA || path.join(web, 'public/data'));
@@ -55,10 +56,14 @@ function main() {
   delete server.stopName; // the page never asks for it
   mkdirSync(out, { recursive: true });
   write('index.json', server);
-  for (const f of ['network.json', 'schedule.json', 'fares.json', 'stations']) cpSync(path.join(feed, f), path.join(out, f), { recursive: true });
+  for (const f of ['network.json', 'fares.json', 'stations']) cpSync(path.join(feed, f), path.join(out, f), { recursive: true, filter: from => path.basename(from) !== '.builder' });  // .builder: refresh-feed.py's own note
   cpSync(path.resolve(web, '../data/basemap.json'), path.join(out, 'basemap.json'));
   const raw = read('schedule.json');
   const starts = tripStarts(raw);
+  const season = { version: server.feed.version, start: server.feed.start ?? server.feed.feed_start_date, end };
+  const { version, files } = timetablePieces(raw, starts, season, server.generatedAt);
+  for (const [file, body] of files) { mkdirSync(path.join(out, 'timetable'), { recursive: true }); writeFileSync(path.join(out, 'timetable', file), body); }
+  write('timetable/version.json', version);
   const routes = read('network.json').lines.map(l => l.id); // the lines the page can open
   for (const r of routes) {
     if (!/^[\w-]+$/.test(r)) throw new Error(`route id ${r} cannot be a file name`);

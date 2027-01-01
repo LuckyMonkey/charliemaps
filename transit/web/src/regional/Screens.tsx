@@ -220,11 +220,11 @@ function StopCard({ p, stop, onRoute, onBack, onClose }: { p: Loaded; stop: numb
     {useful && state === 'ok' && holiday(date) && <p className="cm-rb-warn" role="status">This is a holiday. Fewer buses may run than this timetable says, or none. <a href={m.site} target="_blank" rel="noreferrer">See {m.short}'s own page</a></p>}
     {useful && !got && <p className="cm-rb-intro" role="status">Loading the times…</p>}
     {got && got.missing.length > 0 && <p className="cm-rb-warn" role="alert">The times of {got.missing.map(i => routeLabel(map.routes[i])).join(', ')} could not be loaded. <button className="link" onClick={() => setRound(r => r + 1)}>Try again</button></p>}
+    {useful && <p className="cm-rb-intro">* Timetable only. There are no live times here for these buses. {until(m, now.date)}.</p>}
     {got && state === 'ok' && rows.length > 0 && <ol className="cm-rb-times">{rows.map((d, i) => <li key={i} className={date === now.date && d.minute < now.minute ? 'gone' : ''}>
-      <time>{clockOf(d.minute)}</time><Mark p={p} route={d.route} /><span>to {d.to}{d.minute >= 1440 && ' (after midnight)'}</span></li>)}</ol>}
+      <time title="From the timetable, not live">{clockOf(d.minute)}*</time><Mark p={p} route={d.route} /><span>to {d.to}{d.minute >= 1440 && ' (after midnight)'}</span></li>)}</ol>}
     {got && got.missing.length === 0 && state === 'ok' && rows.length === 0 && <p className="cm-rb-intro">{mine.length ? 'No more buses from this stop today.' : 'No times are listed here for this day. The stop may be drop off only, or the buses may not run.'}</p>}
     {got && mine.length > rows.length && <button className="cm-rb-chip wide" onClick={() => setWhole(true)}>Show the whole day ({mine.length})</button>}
-    {useful && <p className="cm-rb-intro">Times are from the timetable, not live. {until(m, now.date)}.</p>}
     <Credit m={m} />
   </>;
 }
