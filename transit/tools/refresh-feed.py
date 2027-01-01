@@ -126,11 +126,12 @@ def stations_stamp() -> str:
 
 
 def feed_folder(info: dict, digest: str) -> str:
-    """The folder of this feed as today's timetable builder makes it. The builder's fingerprint is part of the name, so a
+    """The folder of this feed as today's timetable and fare builders make it. Their fingerprint is part of the name, so a
     changed builder gives a new folder on the next run although the feed is the same. It has to be a new folder: the API
     reloads when the pointer moves, and would never notice a schedule.json changed in place."""
     version = re.sub(r"[^a-z0-9]+", "-", info.get("feed_version", "feed").lower()).strip("-")[:60]
-    return f"{version}-{digest}-{hashlib.sha256((TOOLS / 'build-schedule.py').read_bytes()).hexdigest()[:8]}"
+    builders = b"".join((TOOLS / tool).read_bytes() for tool in ("build-schedule.py", "build-fares.py"))
+    return f"{version}-{digest}-{hashlib.sha256(builders).hexdigest()[:8]}"
 
 
 def stations_current(stations: Path) -> bool:

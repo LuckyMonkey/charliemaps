@@ -38,8 +38,8 @@ def main():
     for r in rows(read, 'stop_areas.txt'):
         s = stops.get(r['stop_id'])
         if s:
-            station = s.get('parent_station') or (r['stop_id'] if s.get('location_type') == '1' else '')
-            if station: areas[station].add(r['area_id'])
+            # a stop without a station is a place of its own: the airport terminals, where the Silver Line is free
+            areas[s.get('parent_station') or r['stop_id']].add(r['area_id'])
     # Keep stations with no explicit stop_areas row too. An empty set is meaningful: the
     # fare rules may contain wildcard area rows, but the feed did not assign a named area.
     for s in stops.values():
