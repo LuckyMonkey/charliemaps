@@ -67,13 +67,13 @@ export function layPlates(model: Model, P: ToScreen, zoom: number, from: number,
   const over = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   const pinBox = pins.map((p): Box => [p.x - p.r, p.y - p.r, p.x + p.r, p.y + p.r]);
   for (const w of wishes) {
-    const level = w.cls === 'level' || w.cls === 'street', plat = !!w.color, h = level ? 14 : plat ? 17 : 15, rr = (w.pin?.r ?? 0) + 4, [x, y] = w.at;
+    const level = w.cls === 'level' || w.cls === 'street', plat = !!w.color, h = level ? 15 : plat ? 18 : 17, rr = (w.pin?.r ?? 0) + 4, [x, y] = w.at;
     let best = null as Plate | null;
     // the full name on any side of its pin, then the short one; a name may cover a far pin but never another name
     const off = !all && !level && w.cls !== 'sign on';
     for (const pass of off ? [0] : w.cls === 'sign on' ? [0, 1, 2] : [0, 1]) for (const text of w.texts) {
       const clear = pass === 0;
-      const wide = text.length * (level ? 7 : plat ? 7.1 : 6.3) + 8 + (plat ? 13 : 0);
+      const wide = text.length * (level ? 7.6 : plat ? 7.7 : 7.2) + 8 + (plat ? 13 : 0);
       const spots: [number, number][] = level ? [[x - 6 - wide, y - h / 2], [x - 6 - wide, y - h * 1.4], [x - 6 - wide, y + h * 0.4], [x + 4, y + 2]]
         : [[x + rr, y - h / 2], [x - rr - wide, y - h / 2], [x - wide / 2, y - rr - h], [x - wide / 2, y + rr], [x + rr - 4, y - h - 5], [x + rr - 4, y + 5], [x - rr + 4 - wide, y - h - 5], [x - rr + 4 - wide, y + 5]];
       // the two ends are never left out: when nothing near is free, further up or down with a line to the pin
