@@ -40,8 +40,8 @@ html .cm-rb .cm-rb-route, html .cm-rb .cm-rb-stops button { display: flex; align
 html .cm-rb .cm-rb-stops button { min-height: var(--tap); padding-left: var(--s3); border-left: 3px solid var(--cm-edge); border-radius: 0; font-size: var(--t1); }
 .cm-rb-stops .none { padding: var(--s2) 0; color: var(--dim); }
 .cm-rb-day { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: var(--s3); }
-.cm-rb-times li { display: flex; align-items: center; gap: var(--s2); min-height: 40px; border-bottom: 1px solid var(--cm-edge); }
-.cm-rb-times time { flex: none; width: 92px; font-size: var(--t3); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cm-rb-times li { display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: var(--s1) 0; line-height: 1.25; border-bottom: 1px solid var(--cm-edge); }
+.cm-rb-times time { flex: none; min-width: 92px; white-space: nowrap; font-size: var(--t3); font-weight: 700; font-variant-numeric: tabular-nums; }
 .cm-rb-times .gone { color: #6f6b60; }
 .cm-rb-times .gone time { font-weight: 500; }
 @media (max-width: 760px) {
