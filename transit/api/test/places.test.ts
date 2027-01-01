@@ -27,3 +27,7 @@ test('places are in both answers, and pages hold what was asked for without repe
   assert.ok(first.results.length <= 5);
   assert.equal(new Set(seen).size, seen.length);
 });
+test('a place whose own name was asked for comes before stations that only mention it', () => {
+  const { items } = searchNode('fenway park', 5) as Node;
+  assert.equal(items[0].link, '/transit/?place=fenway-park');
+});

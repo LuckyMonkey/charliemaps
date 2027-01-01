@@ -141,9 +141,11 @@ export function searchNode(q: string, limit = 30, cursor = '') {
       path: h.type === 'route' ? ['Routes', h.detail] : [h.type === 'stop' ? 'Bus stops' : 'Stations'],
     };
   });
-  // Places to visit follow the two best stations, as in the app's own list.
-  const places = offset ? [] : findPlaces(q);
-  items.splice(2, 0, ...places.map(p => ({ title: `📍 ${p.name}`, type: 'landmark' as const, link: p.link, detail: 'Place to visit · how to get there', path: ['Places'] })) as unknown as typeof items);
+  // The app's own order (web/src/landmarks.ts withLandmarks): stations whose name starts with what was asked, then
+  // places to visit; at most two stations go first.
+  const places = offset ? [] : findPlaces(q), starts = (name: string) => norm(name).startsWith(norm(q));
+  const ahead = (names: string[]) => places.some(p => starts(p.name)) ? names.slice(0, 2).filter(starts).length : 2;
+  items.splice(ahead(items.map(i => i.title.replace(/^[^\p{L}\p{N}]+/u, ''))), 0, ...places.map(p => ({ title: `📍 ${p.name}`, type: 'landmark' as const, link: p.link, detail: 'Place to visit · how to get there', path: ['Places'] })) as unknown as typeof items);
   // FaaS consumers get stable, metadata-only results in the shared provider shape.
   const pageSize = Math.max(1, Math.min(30, limit));
   const marks = places.slice(0, pageSize - 1), stops = pageSize - marks.length;   // a page never holds more than was asked for
@@ -158,7 +160,7 @@ export function searchNode(q: string, limit = 30, cursor = '') {
     href: h.type === 'route' ? `/transit/?line=${encodeURIComponent(h.id)}` : `/transit/?station=${encodeURIComponent(h.id)}`,
     path: h.type === 'route' ? ['Routes', h.detail] : [h.type === 'stop' ? 'Bus stops' : 'Stations'],
   }));
-  results.splice(2, 0, ...marks.map(p => ({ id: `charlie-maps:landmark:${p.id}`, type: 'landmark', title: p.name, summary: 'Place to visit', application: 'charlie-maps', href: p.link, path: ['Places'] })));
+  results.splice(ahead(results.map(x => x.title)), 0, ...marks.map(p => ({ id: `charlie-maps:landmark:${p.id}`, type: 'landmark', title: p.name, summary: 'Place to visit', application: 'charlie-maps', href: p.link, path: ['Places'] })));
   const next_cursor = hasMore
     ? Buffer.from(JSON.stringify({ v: 1, q, offset: offset + stops })).toString('base64url')
     : null;
