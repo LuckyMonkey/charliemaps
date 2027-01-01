@@ -998,7 +998,7 @@ html body.cm .cm-panel .link, html body.cm .cm-maphint .link { color: #157a67; }
   body.cm-moving .cm-panel:has(.cm-places) { background: transparent !important; background-image: none !important; box-shadow: none !important; pointer-events: none; }
   body.cm-moving .cm-panel:has(.cm-places) :is(.cm-panel-top, .cm-registered-panels > :not(.cm-planner), .cm-planner > :not(.cm-places), .cm-swap, .cm-place-clear),
   body.cm-moving .cm-panel:has(.cm-places)::before, body.cm-moving .cm-places::before { opacity: 0; }
-  html body.cm.cm-moving .cm-places .cm-place-btn { position: relative; width: min(56%, 200px); min-height: 32px; margin: var(--s2) 0; padding: 0 var(--s3) 0 var(--s2); gap: var(--s2); pointer-events: auto;
+  html body.cm.cm-moving .cm-places .cm-place-btn { position: relative; width: clamp(152px, 56%, 200px); min-height: 32px; margin: var(--s2) 0; padding: 0 var(--s3) 0 var(--s2); gap: var(--s2); pointer-events: auto;
     border: 1.5px solid var(--cm-ink); border-radius: 999px; background-color: rgba(255, 255, 255, .76) !important; color: var(--cm-ink); font-size: var(--t1); font-weight: 650; }
   html body.cm.cm-moving .cm-places .cm-place-btn::after { --hit: 1; content: ""; position: absolute; left: 0; width: 100%; top: 50%; height: var(--tap); transform: translateY(-50%); }
 }
@@ -1007,11 +1007,12 @@ html body.cm .cm-panel .link, html body.cm .cm-maphint .link { color: #157a67; }
 }
 .cm-map-options label { margin: 0; }
 .cm-map-options input[type=checkbox] { width: 22px; height: 22px; min-height: 0; margin: 0; flex: none; }
-.cm-map-options .link { min-height: var(--tap); text-align: left; }
-.cm-map-options .cm-osm { display: flex; align-items: center; color: #157a67; }
+.cm-map-options .link:not(.cm-toggle) { min-height: var(--tap); text-align: left; color: #157a67; }
+.cm-map-options .cm-osm { display: flex; align-items: center; }
 .fsearch-list .cm-lm-icon { fill: #e6c9a8; }   /* the list is dark */
 /* Phones: the answers get the whole width, so names are not cut short. */
 @media (max-width: 760px) {
+  .cm-map-options { position: fixed; top: calc(env(safe-area-inset-top) + 70px); right: 60px; max-height: calc(100vh - 78px); max-height: calc(100dvh - 78px - env(safe-area-inset-top)); }   /* all of it on the screen, beside its button */
   .cm-grip::after { --hit: 1; content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap); transform: translateY(-50%); }
   html body.cm .fsearch.cm-fsearch > .fsearch-list { position: fixed; top: calc(env(safe-area-inset-top) + 62px); left: var(--s2); right: var(--s2); width: auto; min-width: 0; }
 }
