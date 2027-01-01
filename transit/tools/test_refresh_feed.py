@@ -45,6 +45,7 @@ class StationCheckTests(unittest.TestCase):
             self.assertEqual(data['routes']['Mattapan'], 'm_rapid_transit')
             for station in ('place-pktrm', 'place-state', 'place-harsq', 'place-sstat'):
                 self.assertIn(station, data['stations'])
+            self.assertEqual(data['stations']['17094'], ['area_sl_logan_terminal'])   # Terminal C: free to board
 
     def test_a_changed_timetable_builder_gives_an_unchanged_feed_a_new_folder(self):
         info = {"feed_version": "Winter 2027, 2026-12-28"}
@@ -52,6 +53,7 @@ class StationCheckTests(unittest.TestCase):
             here, refresh_feed.TOOLS = refresh_feed.TOOLS, Path(tmp)
             try:
                 (Path(tmp) / "build-schedule.py").write_text("one")
+                (Path(tmp) / "build-fares.py").write_text("one")
                 first = refresh_feed.feed_folder(info, "abc")
                 self.assertEqual(first, refresh_feed.feed_folder(info, "abc"))
                 self.assertTrue(first.startswith("winter-2027-2026-12-28-abc-"))
