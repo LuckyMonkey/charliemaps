@@ -110,3 +110,18 @@ test('staying on is paid once, and what follows is a transfer from the whole rid
   assert.equal(fare(ride('Bus1', t), ride('Bus1', t + 600)).cash, one.cash * 2, 'two buses, paid in cash, are two fares');
   assert.equal(fare(ride('Bus1', t), ride('Bus1', t + 600, true), ride('Bus1', t + 1800)).cash, one.cash * 2);
 });
+
+test('arriving first costs a change: staying seated is offered too, when it is at most ten minutes later', () => {
+  const quick: T = ['quick', 1, h(9, 14), '', '2']; // t 9:14, c 9:19
+  useTimetable(timetable([['out', 0, h(9), 'on'], ['on', 1, h(9, 18)], quick]));
+  const all = plan('c').map(brief);
+  assert.deepEqual(all[0], [['out', 'quick'], 19, 1]);
+  assert.deepEqual(all[1], [['out', 'on (stay)'], 23, 0]);
+  assert.equal(all.filter(x => x[2] === 0).length, 1);
+  // the same with live times
+  const now = plan('c', live([{ trip: 'on', calls: calls(NINE + 20 * 60, 't', 'c', 'a') }])).map(brief);
+  assert.deepEqual(now.find(x => x[2] === 0), [['out', 'on (stay)'], 25, 0]);
+  // eleven minutes later is not the better trip
+  useTimetable(timetable([['out', 0, h(9), 'on'], ['on', 1, h(9, 25)], quick]));
+  assert.ok(plan('c').every(it => it.transfers > 0));
+});
