@@ -56,6 +56,15 @@ function main() {
   mkdirSync(out, { recursive: true });
   write('index.json', server);
   for (const f of ['network.json', 'schedule.json', 'fares.json', 'stations']) cpSync(path.join(feed, f), path.join(out, f), { recursive: true });
+  cpSync(path.resolve(web, '../data/basemap.json'), path.join(out, 'basemap.json'));
+  const raw = read('schedule.json');
+  const starts = tripStarts(raw);
+  const routes = read('network.json').lines.map(l => l.id); // the lines the page can open
+  for (const r of routes) {
+    if (!/^[\w-]+$/.test(r)) throw new Error(`route id ${r} cannot be a file name`);
+    write(`lines/${r}.json`, lineSlice(raw, starts, r));
+  }
+
   writeFileSync(path.join(site, 'sw.js'), LEAVE_TEST + readFileSync(path.join(site, 'sw.js'), 'utf8'));
   cpSync(path.join(web, 'public/regional'), path.join(site, 'regional'), { recursive: true }); // the bus plugins (docs/REGIONAL.md)
   if (process.env.CM_TEST) { // the test version: its own storage and its own name when put on a home screen
@@ -65,14 +74,6 @@ function main() {
     for (const f of workers) writeFileSync(f, `${apart}${readFileSync(f, 'utf8')}`);
     const file = path.join(site, 'manifest.webmanifest'), app = JSON.parse(readFileSync(file, 'utf8'));
     writeFileSync(file, JSON.stringify({ ...app, name: 'Charlie Maps Test', short_name: 'Charlie Test' }));
-  }
-  cpSync(path.resolve(web, '../data/basemap.json'), path.join(out, 'basemap.json'));
-  const raw = read('schedule.json');
-  const starts = tripStarts(raw);
-  const routes = read('network.json').lines.map(l => l.id); // the lines the page can open
-  for (const r of routes) {
-    if (!/^[\w-]+$/.test(r)) throw new Error(`route id ${r} cannot be a file name`);
-    write(`lines/${r}.json`, lineSlice(raw, starts, r));
   }
 
   // Refuse what must not be public, or what GitHub Pages will not take.
