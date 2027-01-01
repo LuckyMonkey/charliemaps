@@ -503,7 +503,9 @@ function FullMap() {
 }
 
 function FeedWarning() {
-  const { data } = useJson<{ stale?: boolean; end?: string }>(`${BASE}api/v1/feed`, 300_000);
+  const { data } = useJson<{ stale?: boolean; end?: string; daysLeft?: number | null }>(`${BASE}api/v1/feed`, 300_000);
+  if (data && !data.stale && typeof data.daysLeft === 'number' && data.daysLeft <= 3)
+    return <div className="cm-feed-warning" role="status">This timetable ends {data.daysLeft === 0 ? 'today' : data.daysLeft === 1 ? 'tomorrow' : `in ${data.daysLeft} days`}. Later trips may be missing.</div>;
   if (!data?.stale) return null;
   return <div className="cm-feed-warning" role="status">Timetable out of date{data.end ? ` (ends ${data.end})` : ''}</div>;
 }

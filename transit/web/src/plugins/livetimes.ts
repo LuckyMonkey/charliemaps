@@ -35,6 +35,19 @@ export function rideNow(l: Ride, lv: LiveLeg | undefined): Now {
   return { dep: l.dep, arr: l.arr, live: planned && !lv, old: planned && !!lv, late: planned && sched ? l.dep - sched.dep : null };
 }
 
+/**
+ * Seconds to leave earlier than a late ride's live time asks for, because late buses catch up: the further ahead the
+ * prediction, the more often the bus came before it (measured, docs/TIMING.md). Never more than the delay itself,
+ * and never a moment that has passed (`leave` is when the live time alone says to go).
+ */
+export function catchUp(it: Trip, live: Live | null, now: number, leave: number): number {
+  const first = it.legs.find((l): l is Ride => l.kind === 'ride');
+  if (!first) return 0;
+  const t = rideNow(first, live?.legs[0]);
+  return Math.round(Math.min(Math.max(0, t.late ?? 0), Math.max(0, leave - now), Math.max(0, Math.min(MARGIN_MAX_S, (t.dep - now - MARGIN_FROM_S) * MARGIN_PER_S))));
+}
+const MARGIN_FROM_S = 300, MARGIN_PER_S = .25, MARGIN_MAX_S = 300;
+
 const mins = (s: number) => `${Math.round(Math.abs(s) / 60)} min`;
 /** "on time", "4 min late", "3 min early". */
 export const lateText = (s: number | null) => (s === null ? 'live' : Math.abs(s) < 60 ? 'on time' : `${mins(s)} ${s > 0 ? 'late' : 'early'}`);

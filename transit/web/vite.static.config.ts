@@ -1,5 +1,5 @@
 // `npm run build:static`: Charlie Maps as plain files for GitHub Pages (docs/STATIC-PAGES.md). The normal build does not
-// read this file. Three of the app's modules are swapped, and the API's own source runs in a worker.
+// read this file. Four of the app's modules are swapped, and the API's own source runs in a worker.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
@@ -10,6 +10,7 @@ const at = (p: string) => path.join(web, p);
 const SWAP: Record<string, string> = {
   [at('src/backend.ts')]: at('static/backend.ts'),
   [at('src/AppBar.tsx')]: at('static/AppBar.tsx'),
+  [at('src/plugins/playtest.ts')]: at('static/playtest.ts'),
   [path.resolve(web, '../api/src/feed.ts')]: at('static/feed.ts'),
 };
 

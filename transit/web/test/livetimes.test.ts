@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { age, cardNote, keepKnown, lateText, missedChange, rideNow, worthAsking } from '../src/plugins/livetimes.ts';
+import { age, cardNote, catchUp, keepKnown, lateText, missedChange, rideNow, worthAsking } from '../src/plugins/livetimes.ts';
 
 const ride = (dep: number, arr: number, more = {}) => ({ kind: 'ride' as const, dep, arr, ...more });
 const said = (dep: number | null, arr: number | null = null, status = 'predicted') => ({ status, depPredicted: dep, arrPredicted: arr });
@@ -41,4 +41,14 @@ test('a change that no longer works is named', () => {
   assert.equal(missedChange({ legs }, null), -1);
   assert.equal(missedChange({ legs }, { live: true, asOf: 1, legs: [said(1200, 1800), said(1810)] }), 2);
   assert.equal(missedChange({ legs }, { live: true, asOf: 1, legs: [said(1200, 1800), said(2000)] }), -1);
+});
+test('a late bus may catch up: leave earlier the further ahead it is, never for more than its delay or a moment that passed', () => {
+  const it = { legs: [{ kind: 'walk' as const, seconds: 120 }, ride(10_000, 10_600)] };
+  const late = (dep: number) => ({ live: true, asOf: 1, legs: [said(dep)] });
+  assert.equal(catchUp(it, late(10_600), 10_600 - 1500, 10_300), 300);
+  assert.equal(catchUp(it, late(10_120), 10_120 - 1500, 9_900), 120);
+  assert.equal(catchUp(it, late(10_600), 10_600 - 240, 10_480), 0);
+  assert.equal(catchUp(it, late(10_600), 10_600 - 1500, 10_600 - 1450), 50);
+  assert.equal(catchUp(it, late(9_900), 8_000, 9_700), 0, 'early');
+  assert.equal(catchUp(it, null, 8_000, 9_700), 0, 'timetable');
 });

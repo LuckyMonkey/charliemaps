@@ -27,7 +27,7 @@ import type { Used } from './quickplaces';
 import { learnedStations, loadLearning, recordSignal, recordStation, saveLearning, signalUsuallyLost } from './learn';
 import { atFor, dateFor, dayLabel, hourLabel, hoursFor, stepTime, whenFromUrl } from './when';
 import { GO, tripOpened } from './playtest';
-import { age, cardNote, keepKnown, lateText, missedChange, rideNow, worthAsking, type TimesFrom } from './livetimes';
+import { age, cardNote, catchUp, keepKnown, lateText, missedChange, rideNow, worthAsking, type TimesFrom } from './livetimes';
 
 // ---- shapes of the API --------------------------------------------------------------------------------------
 type Place = { id: string; name: string; lat: number; lon: number };
@@ -521,7 +521,7 @@ function LegChip({ leg }: { leg: Leg }) {
 }
 
 function ItineraryCard({ it, now, today, live, asOf, onOpen }: { net: Network; it: Itinerary; now: number; today: boolean; live: PlanState['live']; asOf: number | null; onOpen: () => void }) {
-  const leave = it.leaveAt ?? it.dep;
+  const live0 = it.leaveAt ?? it.dep, leave = live0 - catchUp(it, null, now, live0);
   const shuttle = it.legs.find((l): l is RideLeg => l.kind === 'ride' && !!l.shuttle);
   const note = cardNote(it, live, asOf, now);
   return (
@@ -583,7 +583,7 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
   let rideNo = -1;
   const rides = it.legs.filter((l): l is RideLeg => l.kind === 'ride');
   const last = rides.length - 1, missed = missedChange(it, live);
-  const leave = (it.leaveAt ?? it.dep) + (live?.legs[0]?.depDelta ?? 0);
+  const asked = (it.leaveAt ?? it.dep) + (live?.legs[0]?.depDelta ?? 0), early = catchUp(it, live, now, asked), leave = asked - early;
   const arrive = it.arr + (last >= 0 ? rideNow(rides[last], live?.legs[last]).arr - rides[last].arr : 0);
   return (
     <div className="cm-trip">
@@ -595,7 +595,7 @@ function TripSteps({ net, it, me, from, to, share, liveAllowed = true, onBack, o
           {liveAllowed && <button className="btn small primary" onClick={onGo}>Go</button>}
         </span>
       </div>
-      <p className="cm-trip-leave"><b>{leaveText(leave, now, liveAllowed)}</b> · Leave {clock(leave)}{it.legs.some(l => l.kind === 'ride') ? ' · 2 min to spare at the stop' : ''} · arrive {clock(arrive)} · {mins(it.duration)}</p>
+      <p className="cm-trip-leave"><b>{leaveText(leave, now, liveAllowed)}</b> · Leave {clock(leave)}{it.legs.some(l => l.kind === 'ride') ? ` · ${2 + Math.round(early / 60)} min to spare at the stop${early >= 60 ? ', because a late ride can catch up' : ''}` : ''} · arrive {clock(arrive)} · {mins(it.duration)}</p>
       {it.fare && <p className="cm-trip-fare"><b>{fareLine(it.fare)}</b></p>}
       {saving && from && to && <SaveTrip from={from} to={to} arrive={it.arr} onDone={() => { setSaving(false); onSaved(); }} />}
       <ol className="cm-legs">
@@ -758,7 +758,7 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
   // arrival counted from where you really are (GPS, your train, or the schedule from the last sure place), not the planned departure
   const arrAt = leg && ride.position ? estimatedDestinationAt(leg, ride.position) : (leg?.arr ?? it.arr) + confirmedArrival.value;
   const depAt = (leg?.dep ?? it.dep) + delay;
-  const leave = (it.leaveAt ?? it.dep) + (rideNo(ride.leg) === 0 ? delay : 0);
+  const asked = (it.leaveAt ?? it.dep) + (rideNo(ride.leg) === 0 ? delay : 0), leave = asked - (rideNo(ride.leg) === 0 ? catchUp(it, live, now, asked) : 0);
   const name = leg ? (leg.shuttle ? 'Shuttle bus' : leg.short || leg.routeName) : '';
   let label: string, target: number | null;
   switch (ride.state) {
@@ -811,7 +811,7 @@ export function GoMode({ net, it, from, to, onBack, onCancel, onExpire, demo }: 
         </li>)}
         <li className={ride.state === 'arrived' ? 'next' : ''}><b>{clock(ride.state === 'arrived' ? it.arr : eta)}</b> Arrive</li>
       </ol>
-      <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>{ride.state === 'arrived' ? 'Done' : 'Map'}</button>{from && to && <ShareButton it={it} from={from} to={to} className="k-back" />}{!demo && <TripDing it={it} leave={(it.leaveAt ?? it.dep) + (live?.legs[0]?.depDelta ?? 0)} tripKey={tripKey} />}<button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
+      <div className="k-foot"><button className="k-back" onClick={() => onBack(ride.state === 'arrived')}>{ride.state === 'arrived' ? 'Done' : 'Map'}</button>{from && to && <ShareButton it={it} from={from} to={to} className="k-back" />}{!demo && <TripDing it={it} leave={leave} tripKey={tripKey} />}<button className="k-cancel" onClick={() => { try { localStorage.removeItem(tripKey); } catch { /* private mode */ } onCancel(); }}>Cancel</button></div>
     </div>
   );
 }
@@ -840,7 +840,7 @@ function CommuteCard({ trip, now, onOpen }: { trip: SavedTrip; now: number; onOp
   }, [trip.id, Math.floor(now / 300)]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <button className="cm-card cm-commute" onClick={onOpen}>
-      <span className="cm-card-top"><b>{trip.name}</b>{it && <span className="cm-leave">{leaveText(it.leaveAt ?? it.dep, now)}</span>}</span>
+      <span className="cm-card-top"><b>{trip.name}</b>{it && <span className="cm-leave">{leaveText((it.leaveAt ?? it.dep) - catchUp(it, null, now, it.leaveAt ?? it.dep), now)}</span>}</span>
       <span className="cm-card-times">{trip.from.label} → {trip.to.label}{trip.arriveBy ? ` · arrive by ${trip.arriveBy}` : ''}</span>
       {it && <span className="cm-card-legs">{it.legs.map((l, i) => <LegChip key={i} leg={l} />)}</span>}
       {it === null && <span className="muted">No trip found right now.</span>}
