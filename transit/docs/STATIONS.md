@@ -44,7 +44,7 @@ walking around it; inside, show the path through the station by level. Reusable 
 - **SketchUp look** (owner 24 Dec): flat pale faces with crisp dark outlines, a sky-to-ground backdrop. No lighting.
 - **Cheap** (owner 24 Dec: "make it cheap", "we don't want it to lag", "should be like svg"): SVG, not WebGL; no
   animation loop. The model is built once; a redraw (one projection, one back-to-front sort of a few hundred flat
-  shapes) happens only when the view or the walk changes. The explorer is its own lazy chunk (~8 KB gzipped) and
+  shapes) happens only when the view or the walk changes. The explorer is its own lazy chunk (~13 KB gzipped) and
   three.js is gone from the app.
 - **Pins** (owner 24 Dec): a white disc with a dark ring in the T logo's proportions (ring 0.28 of the radius), the
   thing inside drawn from our own glyph font (tools/make-station-glyphs.py -> glyphs.woff2, 624 bytes, inlined):
@@ -70,6 +70,31 @@ walking around it; inside, show the path through the station by level. Reusable 
   on that change), and a link: `?inside=place-state`, or `?stationdemo=place-state&fr=Orange&ft=Forest Hills&tr=Blue&tt=Bowdoin`.
 - Still to draw from the owner's fire-annunciator photos (24 Dec; private refs, never in a repo): headhouse shapes,
   vent shafts, the North Station tunnel to the Commuter Rail, platform-end rooms as greyed boxes.
+
+## Checking the stations
+
+`node --experimental-strip-types tools/audit-stations.mjs GTFS_DIR STATIONS_DIR` (Node 24 needs no flag) goes through
+every station: floors, platforms, doors, stairs, elevators, signs, names on a phone, and a walk between every platform
+and every other platform and door. It counts each kind of problem and lists the 15 worst stations; `--list KIND` prints
+the cases. It reads the page's own code, so it counts what a rider meets. Run it after changing the builder or `route.ts`.
+
+What stays, because the MBTA's data says so: platforms that are not joined inside (Kendall/MIT, Central, Copley, ...),
+doors that are exits only, and doors the MBTA calls just "Parking" or "Buses". The page says it instead of hiding it.
+
+## Words and signs
+
+- A sign is quoted only when it names the line (not another direction of it), the direction, the track, the exit or its
+  street. The feed gives a hallway one sign text for everybody, so a sign for somewhere else is left out.
+- Exits go by the MBTA's number ("Exit 7, Franklin St"); elevators by theirs ("elevator 804"), as on the door.
+- No walk goes through one more fare gate to save a few metres.
+
+## Out of service
+
+The explorer asks `api/v1/alerts?station=...` when it opens and every two minutes while it is on the screen. On the
+static site that is the one alerts answer the page already keeps for two minutes: at most one MBTA request in two
+minutes, none when the station card or the map asked just before. On a server it costs the MBTA nothing. An alert is
+matched to an elevator or escalator by the MBTA's number (`informed_entity.facility` = `pathways.facility_id`). Walks go
+around what is broken; when nothing else is left the step says so and the MBTA's own advice is shown.
 
 ## Where station layouts come from
 

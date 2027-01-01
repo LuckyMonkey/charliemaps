@@ -35,7 +35,7 @@ export type Arrival = {
 };
 export type Alert = {
   id: string; effect: string; severity: number; lifecycle: string; header: string; description: string;
-  timeframe: string; url: string; routes: string[]; stations: string[]; updated: number;
+  timeframe: string; url: string; routes: string[]; stations: string[]; facilities: string[]; updated: number;
 };
 
 const states = new Map<FeedKey, FeedState>();
@@ -150,7 +150,9 @@ function parseAlerts(body: any) {
     if (!active) continue;
     const routes = new Set<string>();
     const stations = new Set<string>();
+    const facilities = new Set<string>();           // the elevators and escalators it is about, by the MBTA's number
     for (const ie of a.informed_entity ?? []) {
+      if (ie.facility_id) facilities.add(String(ie.facility_id));
       if (ie.route_id) routes.add(String(ie.route_id));
       const st = stationOf(ie.stop_id);
       if (st) stations.add(st);
@@ -158,7 +160,7 @@ function parseAlerts(body: any) {
     out.push({
       id: String(e.id), effect: String(a.effect_detail ?? a.effect ?? ''), severity: Number(a.severity) || 0,
       lifecycle: String(a.alert_lifecycle ?? ''), header: text(a.header_text), description: text(a.description_text),
-      timeframe: text(a.timeframe_text), url: text(a.url), routes: [...routes], stations: [...stations],
+      timeframe: text(a.timeframe_text), url: text(a.url), routes: [...routes], stations: [...stations], facilities: [...facilities],
       updated: Number(a.last_modified_timestamp) || 0,
     });
   }
