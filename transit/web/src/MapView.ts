@@ -250,6 +250,9 @@ export class MapView {
     this.flyTo({ cx: (x0 + x1) / 2 - offX, cy: (y0 + y1) / 2 - offY, scale }, animate);
   }
 
+  /** The map's size on screen and what the panel covers of it. */
+  room() { return { w: this.w, h: this.h, ...this.panelInset() }; }
+
   fitCore(animate = true) {
     const rapid = this.net.lines.filter(l => l.mode === 'subway' || l.mode === 'mattapan');
     const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];

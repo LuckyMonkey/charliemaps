@@ -31,7 +31,9 @@ html .cm-rb .cm-rb-chip { display: inline-flex; align-items: center; min-height:
 html .cm-rb .cm-rb-chip.wide { width: 100%; justify-content: center; margin-top: 8px; }
 html .cm-rb .cm-rb-filter { min-width: 44px; min-height: 44px; padding: 6px; border: 2px solid transparent; border-radius: 12px; background: #f4f1e8; box-shadow: none; cursor: pointer; }
 html .cm-rb .cm-rb-filter.on { border-color: #1d1d1f; background: #fff; }
+.cm-rb-route .cm-rb-dot, .cm-rb-times .cm-rb-dot { margin-top: 0; }
 .cm-rb-pill { display: inline-block; flex: none; min-width: 26px; max-width: 110px; box-sizing: border-box; padding: 2px 7px; border-radius: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: 14px; font-weight: 700; }
+.cm-rb-filter .cm-rb-pill { max-width: 240px; }
 .cm-rb-find { width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px 12px; border: 1px solid #c9c4b6; border-radius: 12px; background: #fff; color: #1d1d1f; font-size: 16px; }
 .cm-rb-routes > li { border-bottom: 1px solid #ece8de; }
 html .cm-rb .cm-rb-route, html .cm-rb .cm-rb-stops button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 48px; padding: 8px 0; border: 0; background: none; color: #1d1d1f; font-size: 16px; font-weight: 500; text-align: left; box-shadow: none; cursor: pointer; }

@@ -26,6 +26,20 @@ const loadFarLand = () => farLand ??= getJson('land.json').then(v => {
   return { land: raw.land.map(decode), water: raw.water.map(decode), borders: raw.borders.map(decode), inside: raw.inside };
 }).catch(() => { farLand = null; return null; });
 
+/** Move the map so these places are in the part of it that this card leaves free. */
+function lookAt(net: Network, pts: [number, number][], closest: number) {
+  const map = theMap(), card = document.querySelector('.cm-rb')?.getBoundingClientRect();
+  if (!map || !pts.length) return;
+  const xy = pts.map(([lat, lon]) => project(net, lat, lon)), xs = xy.map(a => a[0]), ys = xy.map(a => a[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const p = map.room(), all = { w: Math.max(120, p.w - p.left - p.right - 48), h: Math.max(120, p.h - p.top - p.bottom - 48) };
+  const phone = !!card && card.width > p.w * 0.8;
+  const right = card && !phone ? Math.min(card.width, all.w - 120) : 0, below = card && phone ? Math.min(Math.max(0, card.height - p.bottom), all.h - 120) : 0;
+  const scale = Math.min(closest, (all.w - right) / Math.max(1, x1 - x0), (all.h - below) / Math.max(1, y1 - y0));
+  const left = (x0 + x1) / 2 - (all.w - right) / 2 / scale, top = (y0 + y1) / 2 - (all.h - below) / 2 / scale;
+  map.fit([left, top, left + all.w / scale, top + all.h / scale], true, scale);
+}
+
 type Screen = { at: 'list' } | { at: 'company'; id: string; route: number | null } | { at: 'stop'; id: string; stop: number; back: Screen | null };
 const size = (bytes: number) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
 const until = (m: Manifest, today: string) => {
@@ -68,7 +82,7 @@ export default function Screens({ net, open }: { net: Network; open: number }) {
   return <section ref={box} className={`cm-rb${screen.at === 'list' ? ' tall' : ''}`} tabIndex={-1} role="dialog" aria-label="More buses">
     {screen.at === 'list' || !p ? <List onOpen={id => show({ at: 'company', id, route: null })} onClose={close} />
       : screen.at === 'company' ? <Company key={p.manifest.id} p={p} route={screen.route} net={net}
-          onRoute={route => show({ at: 'company', id: p.manifest.id, route })} onStop={stop => show({ at: 'stop', id: p.manifest.id, stop, back: screen })}
+          onRoute={route => show({ at: 'company', id: p.manifest.id, route })} onStop={stop => { const s = p.map.stops[stop]; show({ at: 'stop', id: p.manifest.id, stop, back: screen }); window.requestAnimationFrame(() => lookAt(net, [[s.lat, s.lon]], 0.1)); }}
           onBack={() => show({ at: 'list' })} onClose={close} />
         : <StopCard key={`${p.manifest.id}/${screen.stop}`} p={p} stop={screen.stop} onRoute={route => show({ at: 'company', id: p.manifest.id, route })}
             onBack={screen.back ? () => show(screen.back) : undefined} onClose={close} />}
@@ -117,7 +131,7 @@ function Row({ m, today, onOpen }: { m: Manifest; today: string; onOpen: () => v
     <div className="cm-rb-what">
       <b>{m.name}</b>
       <span>{m.covers}</span>
-      <small className={coverage(m, today) === 'ended' ? 'over' : ''}>{until(m, today)} · {size(m.data.mapBytes)}{s.busy ? ' · loading…' : ''}</small>
+      <small className={coverage(m, today) === 'ended' ? 'over' : ''}>{until(m, today)} · {size(m.data.mapBytes).replace(' ', '\u00a0')}{s.busy ? ' · loading…' : ''}</small>
       {s.error && <small className="over" role="alert">{s.error} <button className="link" onClick={() => void store.turn(m.id, true)}>Try again</button></small>}
       {s.on && s.loaded && <button className="link" onClick={onOpen}>Routes and stops</button>}
     </div>
@@ -139,16 +153,15 @@ function Credit({ m }: { m: Manifest }) {
     {m.note ? ` ${m.note}` : ''} Not an official product of {m.name}. It may be wrong: check before you travel.
   </p>;
 }
-const Pill = ({ p, route }: { p: Loaded; route: number }) => { const r = p.map.routes[route]; return <span className="cm-rb-pill" style={{ background: r.color, color: ink(r.color) }}>{r.short || p.manifest.short}</span>; };
+const Pill = ({ p, route }: { p: Loaded; route: number }) => { const r = p.map.routes[route]; return <span className="cm-rb-pill" style={{ background: r.color, color: ink(r.color) }}>{r.short || r.name}</span>; };
+/** A route without a number: its colour, since its name stands beside it. */
+const Mark = ({ p, route }: { p: Loaded; route: number }) => (p.map.routes[route].short ? <Pill p={p} route={route} /> : <span className="cm-rb-dot" style={{ background: p.map.routes[route].color }} aria-hidden="true" />);
 function Company({ p, route, net, onRoute, onStop, onBack, onClose }: {
   p: Loaded; route: number | null; net: Network; onRoute: (r: number | null) => void; onStop: (s: number) => void; onBack: () => void; onClose: () => void;
 }) {
   const { manifest: m, map } = p, today = bostonNow().date;
   const [find, setFind] = useState('');
-  const fit = (pts: [number, number][]) => {
-    const xy = pts.map(([lat, lon]) => project(net, lat, lon)), xs = xy.map(a => a[0]), ys = xy.map(a => a[1]);
-    theMap()?.fit([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], true, 0.3);
-  };
+  const fit = (pts: [number, number][]) => lookAt(net, pts, 0.3);
   const word = find.trim().toLowerCase();
   const found = word.length > 1 ? map.stops.flatMap((s, i) => (s.name.toLowerCase().includes(word) ? [i] : [])).slice(0, 30) : [];
   return <>
@@ -162,7 +175,7 @@ function Company({ p, route, net, onRoute, onStop, onBack, onClose }: {
     <input className="cm-rb-find" type="search" value={find} onChange={e => setFind(e.target.value)} placeholder="Find a stop" aria-label={`Find a stop of ${m.name}`} />
     {word.length > 1 && <ul className="cm-rb-stops">{found.map(i => <li key={i}><button onClick={() => onStop(i)}>{map.stops[i].name}</button></li>)}{!found.length && <li className="none">No stop with that name.</li>}</ul>}
     {word.length <= 1 && <ul className="cm-rb-routes">{map.routes.map((r, i) => <li key={i}>
-      <button className="cm-rb-route" aria-expanded={route === i} onClick={() => { onRoute(route === i ? null : i); if (route !== i) fit(r.paths.flat()); }}><Pill p={p} route={i} /><span>{r.name || routeLabel(r)}</span></button>
+      <button className="cm-rb-route" aria-expanded={route === i} onClick={() => { onRoute(route === i ? null : i); if (route !== i) fit(r.paths.flat()); }}><Mark p={p} route={i} /><span>{r.name || routeLabel(r)}</span></button>
       {route === i && <ul className="cm-rb-stops">{r.stops.map(s => <li key={s}><button onClick={() => onStop(s)}>{map.stops[s].name}</button></li>)}</ul>}
     </li>)}</ul>}
     <Credit m={m} />
@@ -207,7 +220,7 @@ function StopCard({ p, stop, onRoute, onBack, onClose }: { p: Loaded; stop: numb
     {useful && !got && <p className="cm-rb-intro" role="status">Loading the times…</p>}
     {got && got.missing.length > 0 && <p className="cm-rb-warn" role="alert">The times of {got.missing.map(i => routeLabel(map.routes[i])).join(', ')} could not be loaded. <button className="link" onClick={() => setRound(r => r + 1)}>Try again</button></p>}
     {got && state === 'ok' && rows.length > 0 && <ol className="cm-rb-times">{rows.map((d, i) => <li key={i} className={date === now.date && d.minute < now.minute ? 'gone' : ''}>
-      <time>{clockOf(d.minute)}</time><Pill p={p} route={d.route} /><span>to {d.to}{d.minute >= 1440 && ' (after midnight)'}</span></li>)}</ol>}
+      <time>{clockOf(d.minute)}</time><Mark p={p} route={d.route} /><span>to {d.to}{d.minute >= 1440 && ' (after midnight)'}</span></li>)}</ol>}
     {got && got.missing.length === 0 && state === 'ok' && rows.length === 0 && <p className="cm-rb-intro">{mine.length ? 'No more buses from this stop today.' : 'No times are listed here for this day. The stop may be drop off only, or the buses may not run.'}</p>}
     {got && mine.length > rows.length && <button className="cm-rb-chip wide" onClick={() => setWhole(true)}>Show the whole day ({mine.length})</button>}
     {useful && <p className="cm-rb-intro">Times are from the timetable, not live. {until(m, now.date)}.</p>}

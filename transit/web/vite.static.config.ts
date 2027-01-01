@@ -30,7 +30,7 @@ function swap(): Plugin {
 function testVersion(): Plugin {
   return {
     name: 'charlie-test-version',
-    transformIndexHtml: html => html.replace('<title>Charlie Maps</title>', '<title>Charlie Maps Test</title>\n<meta name="robots" content="noindex">\n<script src="./testing.js"></script>\n<style>.app-name::after { content: " Test"; color: #b3261e; }</style>')
+    transformIndexHtml: html => html.replace('<title>Charlie Maps</title>', '<title>Charlie Maps Test</title>\n<meta name="robots" content="noindex">\n<script src="./testing.js"></script>\n<style>.appbar .brand::after { content: "Test"; margin-left: 6px; padding: 2px 7px; border-radius: 7px; background: #b3261e; color: #fff; font-size: 13px; font-weight: 700; }</style>')
       .replace('name="apple-mobile-web-app-title" content="Charlie Maps"', 'name="apple-mobile-web-app-title" content="Charlie Test"'),
   };
 }
