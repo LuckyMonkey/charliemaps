@@ -10,6 +10,11 @@ on:
         description: Put the result on the gh-pages branch
         type: boolean
         default: false
+      target:
+        description: The live site, or the test version in its dev folder
+        type: choice
+        options: [live, test]
+        default: live
 concurrency: { group: charlie-maps-pages, cancel-in-progress: false }
 env: { TZ: America/New_York }   # the app's clock; some tests build local times
 permissions: { contents: read }
@@ -28,6 +33,11 @@ jobs:
         env:
           FEED_ROOT: ${{ runner.temp }}/feed
           GTFS_DIR: ${{ runner.temp }}/gtfs
+      - name: Other bus companies (a company whose feed fails keeps the copy in the repository)
+        run: |
+          python3 transit/tools/build-regional.py || echo "::warning::some bus feeds could not be refreshed"
+          cd transit/web && node --experimental-strip-types --test test/regional-data.test.ts || {
+            echo "::warning::the refreshed bus plugins are not sound: using the repository's"; git checkout -- public/regional; git clean -fdq public/regional; }
       - name: Tests and build
         working-directory: transit/web
         run: |
@@ -36,14 +46,10 @@ jobs:
           npm run build:static
         env:
           CM_DATA: ${{ runner.temp }}/feed/current
+          CM_TEST: ${{ inputs.target == 'test' && '1' || '' }}
       - name: Publish
         if: inputs.publish
-        working-directory: transit/web/dist-static
-        run: |
-          git init -q -b gh-pages
-          git add -A
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -q -m "Charlie Maps, built from ${GITHUB_SHA}"
-          git push -q --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+        run: bash transit/tools/publish-pages.sh "$TARGET" transit/web/dist-static "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
         env:
+          TARGET: ${{ inputs.target }}
           TOKEN: ${{ github.token }}

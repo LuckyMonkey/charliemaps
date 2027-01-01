@@ -53,6 +53,12 @@ function main() {
   mkdirSync(out, { recursive: true });
   write('index.json', server);
   for (const f of ['network.json', 'schedule.json', 'fares.json', 'stations']) cpSync(path.join(feed, f), path.join(out, f), { recursive: true });
+  cpSync(path.join(web, 'public/regional'), path.join(site, 'regional'), { recursive: true }); // the bus plugins (docs/REGIONAL.md)
+  if (process.env.CM_TEST) { // the test version: its own storage and its own name when put on a home screen
+    cpSync(path.join(web, 'static/testing.js'), path.join(site, 'testing.js'));
+    const file = path.join(site, 'manifest.webmanifest'), app = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...app, name: 'Charlie Maps Test', short_name: 'Charlie Test' }));
+  }
   cpSync(path.resolve(web, '../data/basemap.json'), path.join(out, 'basemap.json'));
   const raw = read('schedule.json');
   const starts = tripStarts(raw);
@@ -83,6 +89,6 @@ function main() {
     if (!existsSync(path.join(site, file))) wrong.push(`index.html needs ${file}, which is missing`);
   if (total > 500e6) wrong.push(`the site is ${total} bytes`);
   if (wrong.length) throw new Error(`not fit to publish:\n  ${wrong.join('\n  ')}`);
-  console.log(`static site: ${(total / 1e6).toFixed(1)} MB (${(packed / 1e6).toFixed(1)} MB compressed), ${routes.length} lines, timetable to ${end}`);
+  console.log(`${process.env.CM_TEST ? 'TEST VERSION, ' : ''}static site: ${(total / 1e6).toFixed(1)} MB (${(packed / 1e6).toFixed(1)} MB compressed), ${routes.length} lines, timetable to ${end}`);
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

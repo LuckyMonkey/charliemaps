@@ -89,6 +89,7 @@ cd ../api && TRANSIT_DATA_DIR=<feed> npx tsx ../web/static/compare-live.ts <reco
   the data, not to speak for them, and not to claim the data. The About box does this.
 - Land, water and platform sides (`basemap.json`, `doors-data.json`): © OpenStreetMap contributors, ODbL. Credited on the
   map and in About; the shapes can be downloaded.
+- Buses of other companies: REGIONAL.md. Far land (`regional/land.json`): Natural Earth, public domain.
 - The station drawings, ribbons and station glyphs are the app's own.
 - `docs/reference/` (photos of a station's fire panel) is not part of the site.
 
@@ -101,6 +102,22 @@ cd ../api && TRANSIT_DATA_DIR=<feed> npx tsx ../web/static/compare-live.ts <reco
 4. Settings, Pages: deploy from a branch, `gh-pages`, `/ (root)`.
 5. Open the address, plan one trip, and look at one line's live vehicles.
 6. When it has run well by hand a few times, add the `schedule` shown at the top of the workflow file.
+
+## The test version
+
+One build the owner can open beside the live site, at `<live site>/dev/`. Not published yet.
+
+- `npm run build:test` makes it: the same app, marked "Test", not for search engines.
+- **Saved data:** both versions are on one web address, so a browser gives them one storage. `static/testing.js` runs first
+  and puts a prefix on every saved name. The test version can neither read nor change what the live site saved.
+- **Offline copy:** its service worker is registered for its own folder only. The live site's worker covers `dev/` until the
+  test version has its own; neither keeps any files.
+- To publish: Actions, "Charlie Maps pages", choose the branch to test, target `test`, "publish" on.
+- `tools/publish-pages.sh` replaces only `dev/` for `test`, and everything except `dev/` for `live`. Each refuses a build
+  made for the other.
+- The branch that publishes the live site must have this workflow before the first test is published: the older one
+  replaces the whole branch and would remove `dev/`.
+- The timetables in the test version end like the live ones. To remove it, delete `dev/` on `gh-pages`.
 
 ## Retiring the server copy, in order
 

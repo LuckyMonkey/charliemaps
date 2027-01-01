@@ -25,12 +25,21 @@ function swap(): Plugin {
   };
 }
 
+/** The test version (npm run build:test, docs/STATIC-PAGES.md): the same page, marked, with its own storage. */
+function testVersion(): Plugin {
+  return {
+    name: 'charlie-test-version',
+    transformIndexHtml: html => html.replace('<title>Charlie Maps</title>', '<title>Charlie Maps Test</title>\n<meta name="robots" content="noindex">\n<script src="./testing.js"></script>\n<style>.app-name::after { content: " Test"; color: #b3261e; }</style>')
+      .replace('name="apple-mobile-web-app-title" content="Charlie Maps"', 'name="apple-mobile-web-app-title" content="Charlie Test"'),
+  };
+}
+
 export default defineConfig({
   root: at('static'),
   base: './',
   publicDir: at('static/public'),
   define: { 'process.env': '{}' },
-  plugins: [swap(), react()],
+  plugins: [swap(), react(), ...(process.env.CM_TEST ? [testVersion()] : [])],
   worker: { format: 'es', plugins: () => [swap()] },
   build: { outDir: at('dist-static'), emptyOutDir: true },
 });

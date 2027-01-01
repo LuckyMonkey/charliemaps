@@ -9,6 +9,8 @@
 // Every page of Charlie Maps is the front page plus a query, so an unknown path keeps its query and goes there.
 // On <name>.github.io the site is the first folder; on its own domain it is the root.
 var folder = /\.github\.io$/.test(location.hostname) ? '/' + location.pathname.split('/')[1] + '/' : '/';
+// The test version is a folder inside it, and keeps its own unknown paths.
+if (location.pathname.indexOf(folder + 'dev/') === 0) folder += 'dev/';
 var home = folder + location.search + location.hash;
 document.getElementById('home').href = home;
 if (location.pathname !== folder) location.replace(home);
